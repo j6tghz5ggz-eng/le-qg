@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rouge &amp; Bleu · Objectif été</title>
-<meta name="claude:search" content="Application mobile de musculation au poids du corps pour un duo d’amis : questionnaire de profil, séances guidées avec vrai échauffement, progression qui s’adapte à chaque réussite ou échec, pesée du dimanche et suivi partagé du poids. Thème rouge et bleu façon appli de sport, en français. Aussi : coach calisthenics, programme de prise de muscle naturelle, tracker d’entraînement à deux.">
+<meta name="claude:search" content="Application mobile de musculation au poids du corps pour un duo d’amis : questionnaire de profil, séances guidées avec vrai échauffement, progression qui s’adapte à chaque réussite ou échec, échauffement guidé à la voix, pesée du dimanche, suivi partagé du poids, duel de la semaine, trophées et exemples de repas. Thème rouge et bleu façon appli de sport, en français. Aussi : coach calisthenics, programme de prise de muscle naturelle, tracker d’entraînement à deux.">
 <meta name="theme-color" content="#d9142c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -104,6 +104,7 @@ input.in:focus,textarea.in:focus{border-color:var(--me);outline:none}
 .tag.bad{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
 .tag.up{background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue)}
 .tag.wn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+p>.tag{white-space:normal}
 .dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--c)}
 
 /* listes */
@@ -192,6 +193,20 @@ details[open] summary::after{content:"–"}
 .dots{display:flex;gap:5px;margin:4px 0 10px}
 .dots i{flex:1;height:5px;border-radius:9px;background:var(--sf2)}
 .dots i.on{background:var(--me)}.dots i.cur{background:var(--ink)}
+.guide h2{margin-top:2px}
+.gv{font-size:clamp(64px,22vw,96px);font-weight:900;font-stretch:68%;line-height:1;margin:12px 0 10px;font-variant-numeric:tabular-nums}
+.bar.gb{background:rgba(255,255,255,.28)}
+.bar.gb i{background:#fff;transition:width .25s linear}
+.wi.cur{background:color-mix(in srgb,var(--me) 10%,transparent);border-radius:14px;margin:0 -8px;padding-left:8px;padding-right:8px}
+.dl{margin-top:12px}
+.dl .v{font-size:26px;font-weight:900;font-stretch:72%;line-height:1}
+.dl .v small{font-size:14px;font-weight:700;font-stretch:100%;color:var(--mut)}
+.dl .bar{margin:6px 0 4px}
+.bdg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 8px;padding-top:4px}
+.bdg>div{text-align:center;font-size:14px;line-height:1.2;display:flex;flex-direction:column;align-items:center;gap:3px}
+.bdg i{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--sf2);color:var(--mut);font-style:normal;font-weight:900;font-stretch:72%;font-size:19px;margin-bottom:3px}
+.bdg .on i{background:var(--c);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 22%,transparent)}
+.bdg .off{opacity:.6}
 .dec{padding:12px 0;border-top:1px solid var(--line)}
 .dec:first-child{border-top:0}
 
