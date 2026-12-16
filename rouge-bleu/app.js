@@ -107,16 +107,19 @@ function locWrite(path, data, mode) {
 async function put(path, data) {
   if (ST.readOnly) throw { code: 'invalid_argument' };
   if (ST.mode === 'local') return locWrite(path, data, 'set');
+  if (ST.fb) return fbWrite(path, data, 'set');
   return queue(path, () => retry(() => ST.db.doc(path).set(data)));
 }
 async function upd(path, data) {
   if (ST.readOnly) throw { code: 'invalid_argument' };
   if (ST.mode === 'local') return locWrite(path, data, 'upd');
+  if (ST.fb) return fbWrite(path, data, 'upd');
   return queue(path, () => retry(() => ST.db.doc(path).update(data)));
 }
 async function del(path) {
   if (ST.readOnly) throw { code: 'invalid_argument' };
   if (ST.mode === 'local') return locWrite(path, null, 'del');
+  if (ST.fb) return fbWrite(path, null, 'del');
   return queue(path, () => retry(() => ST.db.doc(path).delete()));
 }
 function wErr(e) {
@@ -156,6 +159,160 @@ function afterData() {
   render();
   if (ST.ov && (ST.ov.kind === 'ath' || ST.ov.kind === 'profile')) renderOv(true);
 }
+
+/* ---------- Firebase : base de données gratuite, hors de Claude ----------
+   Realtime Database par son API REST (aucune bibliothèque). Données sous /<clé du groupe>/ :
+   A/<id> = profil, S/<id>/<sid> = séance, W/<id>/<wid> = pesée, chaque document en texte JSON
+   (la base efface sinon les listes vides et les valeurs nulles).
+   Chaque écriture part d'abord dans une file gardée sur le téléphone : sans réseau rien n'est
+   perdu, tout part dès que la connexion revient. */
+const FB_DB = (typeof window !== 'undefined' && window.RB_FB_DB) || '';
+const G_RE = /^[a-z0-9]{16,64}$/;
+const FB = { g: null, raw: {}, out: [], es: null, timer: null, slowT: null, cacheT: null, wait: 0, online: true, denied: false, first: false, busy: false };
+function groupKey() {
+  const m = /[#&?]g=([a-z0-9]{16,64})(?:&|$)/.exec((location.hash || '') + '&' + (location.search || ''));
+  if (m) { LS.set('rb.g', m[1]); return m[1]; }
+  const s = LS.get('rb.g', null);
+  if (s && G_RE.test(s)) { try { history.replaceState(null, '', location.pathname + location.search + '#g=' + s); } catch (e) {} return s; }
+  return null;
+}
+const fbPath = path => { const s = path.split('/'); return s.length === 2 ? `A/${s[1]}` : `${s[2] === 'sessions' ? 'S' : 'W'}/${s[1]}/${s[3]}`; };
+function fbUrl(p, q) {
+  const i = FB_DB.indexOf('?'), base = (i < 0 ? FB_DB : FB_DB.slice(0, i)).replace(/\/+$/, '');
+  const qs = [i < 0 ? '' : FB_DB.slice(i + 1), q || ''].filter(Boolean).join('&');
+  return `${base}/${FB.g}${p ? '/' + p : ''}.json${qs ? '?' + qs : ''}`;
+}
+const fbLink = () => location.origin + location.pathname + '#g=' + FB.g;
+function fbSet(tree, segs, v) {
+  if (!segs.length) return v && typeof v === 'object' ? v : {};
+  let n = tree;
+  for (let i = 0; i < segs.length - 1; i++) { if (!n[segs[i]] || typeof n[segs[i]] !== 'object') n[segs[i]] = {}; n = n[segs[i]]; }
+  const k = segs[segs.length - 1];
+  if (v == null) delete n[k]; else n[k] = v;
+  return tree;
+}
+const fbDoc = v => { if (typeof v !== 'string') return null; try { const d = JSON.parse(v); return d && typeof d === 'object' ? d : null; } catch (e) { return null; } };
+function fbView() {
+  const R = FB.raw || {}, V = { A: {}, S: {}, W: {} };
+  for (const id in R.A || {}) { const d = fbDoc(R.A[id]); if (d) V.A[id] = d; }
+  for (const c of ['S', 'W']) for (const id in R[c] || {}) {
+    const box = R[c][id]; if (!box || typeof box !== 'object') continue;
+    V[c][id] = {}; for (const k in box) { const d = fbDoc(box[k]); if (d) V[c][id][k] = d; }
+  }
+  for (const o of FB.out) {
+    const [c, id, k] = o.p.split('/'), d = o.v == null ? null : fbDoc(o.v);
+    if (c === 'A') { if (d) V.A[id] = d; else delete V.A[id]; }
+    else { V[c][id] = V[c][id] || {}; if (d) V[c][id][k] = d; else delete V[c][id][k]; }
+  }
+  return V;
+}
+function fbShow() {
+  const V = fbView();
+  ST.A = V.A; ST.S = {}; ST.W = {};
+  for (const id in V.A) {
+    ST.S[id] = Object.values(V.S[id] || {}).filter(x => x && x.ts).sort((a, b) => b.ts - a.ts).slice(0, 500);
+    ST.W[id] = Object.entries(V.W[id] || {}).map(([k, w]) => ({ ...w, id: k })).filter(x => x.date && isFinite(x.kg)).sort(wSort);
+  }
+  afterData();
+}
+const fbSaveOut = () => LS.set('rb.out', { g: FB.g, out: FB.out });
+const fbCache = () => { clearTimeout(FB.cacheT); FB.cacheT = setTimeout(() => LS.set('rb.fbc', { g: FB.g, raw: FB.raw }), 1200); };
+function fbWrite(path, data, mode) {
+  const p = fbPath(path), [c, id, k] = p.split('/');
+  let v = null;
+  if (mode !== 'del') {
+    const V = fbView(), cur = c === 'A' ? V.A[id] : (V[c][id] || {})[k];
+    const doc = JSON.parse(JSON.stringify(data));
+    v = JSON.stringify(mode === 'upd' && cur ? merge(cur, doc) : doc);
+  }
+  FB.out = FB.out.filter(o => o.p !== p);
+  FB.out.push({ n: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), p, v });
+  fbSaveOut(); fbShow(); fbFlush();
+  return Promise.resolve();
+}
+function fbRetry() {
+  FB.online = false; FB.wait = Math.min(30000, FB.wait ? FB.wait * 2 : 2000);
+  clearTimeout(FB.timer); FB.timer = setTimeout(fbFlush, FB.wait); renderTop();
+}
+function fbDenied() {
+  if (FB.denied) return;
+  FB.denied = true; renderTop();
+  toast('La base de données refuse l’accès : vérifie les règles dans Firebase (onglet Règles).', 9000);
+}
+async function fbFlush() {
+  if (FB.busy || FB.denied || !FB.g) return;
+  FB.busy = true;
+  try {
+    while (FB.out.length) {
+      const o = FB.out[0];
+      let r;
+      try { r = await fetch(fbUrl(o.p), { method: o.v == null ? 'DELETE' : 'PUT', body: o.v == null ? undefined : JSON.stringify(o.v), cache: 'no-store' }); }
+      catch (e) { fbRetry(); return; }
+      if (r.status === 401 || r.status === 403) { fbDenied(); return; }
+      if (r.status >= 500 || r.status === 429) { fbRetry(); return; }
+      if (r.ok) FB.raw = fbSet(FB.raw, o.p.split('/'), o.v);
+      FB.out = FB.out.filter(x => x.n !== o.n);
+      FB.wait = 0; FB.online = true; fbSaveOut(); fbCache(); renderTop();
+    }
+  } finally { FB.busy = false; }
+}
+function fbListen() {
+  try { if (FB.es) FB.es.close(); } catch (e) {}
+  let es;
+  try { es = new EventSource(fbUrl('')); } catch (e) { return; }
+  FB.es = es;
+  const on = (ev, patch) => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m || typeof m.path !== 'string') return;
+    const base = m.path.split('/').filter(Boolean);
+    if (patch) { for (const k in m.data || {}) FB.raw = fbSet(FB.raw, base.concat(k.split('/').filter(Boolean)), m.data[k]); }
+    else FB.raw = fbSet(FB.raw, base, m.data);
+    if (!FB.first) { FB.first = true; clearTimeout(FB.slowT); ST.slow = false; ST.loaded = true; }
+    FB.online = true; FB.wait = 0;
+    fbCache(); fbShow();
+    if (FB.out.length) fbFlush();
+  };
+  es.addEventListener('put', e => on(e, false));
+  es.addEventListener('patch', e => on(e, true));
+  es.addEventListener('cancel', () => { es.close(); fbDenied(); });
+  es.onerror = () => {
+    if (es.readyState !== 2) { FB.online = false; renderTop(); return; }
+    FB.online = false; renderTop();
+    fetch(fbUrl('', 'shallow=true'), { cache: 'no-store' })
+      .then(r => { if (r.status === 401 || r.status === 403) fbDenied(); else setTimeout(() => { if (FB.es === es) fbListen(); }, 3000); })
+      .catch(() => setTimeout(() => { if (FB.es === es) fbListen(); }, 8000));
+  };
+}
+function startFb(g) {
+  FB.g = g; ST.fb = true; ST.mode = 'remote'; ST.isOwner = true; ST.uid = null; DL = DL_LOCAL;
+  const o = LS.get('rb.out', null); FB.out = o && o.g === g && Array.isArray(o.out) ? o.out.filter(x => x && x.n && typeof x.p === 'string') : [];
+  const c = LS.get('rb.fbc', null); if (c && c.g === g && c.raw && typeof c.raw === 'object') { FB.raw = c.raw; ST.loaded = true; }
+  FB.slowT = setTimeout(() => { if (!FB.first) { ST.slow = true; render(); } }, 10000);
+  fbShow(); fbListen(); fbFlush();
+  window.addEventListener('online', () => { FB.wait = 0; fbFlush(); if (!FB.es || FB.es.readyState === 2) fbListen(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { FB.wait = 0; fbFlush(); if (!FB.es || FB.es.readyState === 2) fbListen(); } });
+  $('#shareBtn').addEventListener('click', shareLink);
+  renderTop();
+}
+async function shareLink() {
+  const url = fbLink();
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Rouge & Bleu', text: 'Notre appli muscu Rouge & Bleu : ouvre ce lien et choisis ton profil.', url }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast('Lien copié : envoie-le à ton binôme.'); }
+  catch (e) { window.prompt('Copie ce lien et envoie-le à ton binôme :', url); }
+}
+// Enregistrer un fichier (rappels .ics) hors de Claude : téléchargement classique.
+const DL_LOCAL = {
+  save({ filename, data }) {
+    const blob = new Blob([data], { type: /\.ics$/.test(filename) ? 'text/calendar;charset=utf-8' : 'application/octet-stream' });
+    const u = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+    return Promise.resolve();
+  }
+};
 
 /* ---------- moteur du programme ---------- */
 const has = (a, r) => String(r).split('|').some(x => (a.q.equip || []).includes(x));
@@ -616,8 +773,15 @@ function renderTop() {
   document.documentElement.style.setProperty('--me', a ? colOf(a) : 'var(--red)');
   const s = $('#sync');
   s.hidden = ST.mode === 'loading';
-  s.className = 'sync' + (ST.mode !== 'remote' || ST.readOnly || ST.slow ? ' off' : '');
-  s.innerHTML = '<i></i>' + esc(ST.mode === 'local' ? 'Sur ce tel' : ST.readOnly ? 'Lecture seule' : ST.slow ? 'Connexion…' : 'Synchro');
+  if (ST.fb) {
+    const n = FB.out.length, lab = FB.denied ? 'Accès refusé' : !FB.online ? (n ? `En attente (${n})` : 'Hors ligne') : n ? 'Envoi…' : (ST.slow && !FB.first) ? 'Connexion…' : 'Synchro';
+    s.className = 'sync' + (lab === 'Synchro' ? '' : ' off');
+    s.innerHTML = '<i></i>' + esc(lab);
+    $('#shareBtn').hidden = athletes().length >= 2;
+  } else {
+    s.className = 'sync' + (ST.mode !== 'remote' || ST.readOnly || ST.slow ? ' off' : '');
+    s.innerHTML = '<i></i>' + esc(ST.mode === 'local' ? 'Sur ce tel' : ST.readOnly ? 'Lecture seule' : ST.slow ? 'Connexion…' : 'Synchro');
+  }
   const b = $('#meBtn'); b.hidden = !a; if (a) b.textContent = (a.name || '?').trim().charAt(0).toUpperCase();
   const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = a && a.color === 'bleu' ? '#1747d4' : '#d9142c';
 }
@@ -634,7 +798,7 @@ function render() {
   m.innerHTML = (V[ST.view] || V.home)();
   drawCharts(m); animScan(m);
 }
-const splashV = () => `<div class="splash"><div><h1>Rouge &amp; Bleu</h1><p class="mut">${ST.slow ? 'La connexion prend du temps… vérifie ton réseau, ça va arriver.' : 'Connexion à ton compte…'}</p></div></div>`;
+const splashV = () => `<div class="splash"><div><h1>Rouge &amp; Bleu</h1><p class="mut">${ST.slow ? 'La connexion prend du temps… vérifie ton réseau, ça va arriver.' : ST.fb ? 'Connexion…' : 'Connexion à ton compte…'}</p></div></div>`;
 const localNote = () => ST.mode === 'local' ? `<div class="card warn"><p class="kick" style="color:var(--warn)">Mode hors connexion</p><p class="sm">${esc(ST.localMsg)}</p></div>` : '';
 const roNote = () => ST.readOnly ? `<div class="card warn"><p class="kick" style="color:var(--warn)">Lecture seule</p><p class="sm">Tu vois tout, mais ton compte ne peut pas enregistrer. Le propriétaire de l’appli doit t’inviter comme <b>Éditeur</b> (bouton Inviter, en haut de son écran). Ensuite, rouvre le lien.</p></div>` : '';
 
@@ -824,7 +988,7 @@ function histHTML(a, lim = 40) {
 V.duo = () => {
   const L = athletes();
   let h = `<section class="sec" style="margin-top:16px"><h1>Le duo</h1><p class="mut">Tout ce que fait l’un, l’autre le voit en direct : poids, dates, séances réussies ou ratées.</p></section>`;
-  if (L.length < 2) h += `<div class="card warn"><p class="kick" style="color:var(--warn)">Il manque ton binôme</p><p class="sm">${ST.isOwner ? 'Touche <b>Inviter</b> en haut, ajoute son adresse e-mail et choisis le rôle <b>Éditeur</b>. Il ouvre le lien connecté à son compte Claude, remplit son questionnaire, et c’est parti.' : 'Le propriétaire de l’appli doit l’inviter comme Éditeur.'}</p></div>`;
+  if (L.length < 2) h += `<div class="card warn"><p class="kick" style="color:var(--warn)">Il manque ton binôme</p><p class="sm">${ST.fb ? 'Touche <b>Inviter</b> en haut pour lui envoyer le lien de l’appli. Il l’ouvre, choisit son profil, remplit son questionnaire, et c’est parti.' : ST.isOwner ? 'Touche <b>Inviter</b> en haut, ajoute son adresse e-mail et choisis le rôle <b>Éditeur</b>. Il ouvre le lien connecté à son compte Claude, remplit son questionnaire, et c’est parti.' : 'Le propriétaire de l’appli doit l’inviter comme Éditeur.'}</p></div>`;
   h += duelCard();
   const cell = f => L.map(a => `<td>${f(a)}</td>`).join('');
   const lastS = a => { const s = sessOf(a.id)[0]; return s ? `${esc(SHORT[s.key] || s.title)} · ${s.ok}/${s.n}<br><span class="xs mut">${esc(fDs(s.date))}</span>` : '—'; };
@@ -1199,7 +1363,7 @@ function ovProfile() {
   if (!s.length) h += `<p class="sm">Aucun complément : tout passe par l’assiette, et c’est très bien.</p>`;
   h += `<p class="sm mut">${q.brand ? esc(q.brand) + ' · ' : ''}Les compléments complètent l’assiette, ils ne la remplacent pas.</p></div></section>`;
   h += `<section class="sec"><h2>100 % naturel</h2><div class="card"><p class="sm">Ici, le muscle se construit à la sueur : progression des exercices, assiette, sommeil de 8 h, et rien d’autre. Créatine et protéines, c’est de la nourriture. Une prise propre, c’est 1 à 2 kg par mois : moins vite, mais tout ce que tu prends, tu le gardes.</p></div></section>`;
-  h += `<section class="sec"><h2>Synchro</h2><div class="card"><p class="sm">${ST.mode === 'remote' ? `Connecté automatiquement par ton compte Claude${ST.readOnly ? ', en lecture seule' : ''}. Tout est enregistré en ligne et partagé en direct avec ton binôme, sur n’importe quel téléphone où tu ouvres le lien.` : esc(ST.localMsg)}</p>${ST.isOwner ? '<p class="sm">Pour inviter ton binôme : bouton <b>Inviter</b> en haut, son adresse e-mail, rôle <b>Éditeur</b>.</p>' : ''}<button class="lnk" data-act="forget">Ce n’est pas mon profil : changer sur ce téléphone</button></div></section>`;
+  h += `<section class="sec"><h2>Synchro</h2><div class="card"><p class="sm">${ST.fb ? 'Tout est enregistré en ligne et partagé en direct avec ton binôme. Sans réseau, tes séances et tes pesées restent sur le téléphone et partent toutes seules dès que la connexion revient.' : ST.mode === 'remote' ? `Connecté automatiquement par ton compte Claude${ST.readOnly ? ', en lecture seule' : ''}. Tout est enregistré en ligne et partagé en direct avec ton binôme, sur n’importe quel téléphone où tu ouvres le lien.` : esc(ST.localMsg)}</p>${ST.fb ? '<p class="sm">Pour inviter ton binôme ou ouvrir l’appli sur un autre téléphone, envoie le lien avec le bouton ci-dessous. Garde-le entre vous deux : il donne accès à vos données.</p><button class="btn l w" style="margin:4px 0 8px" data-act="shareLink">Envoyer le lien de l’appli</button>' : ST.isOwner ? '<p class="sm">Pour inviter ton binôme : bouton <b>Inviter</b> en haut, son adresse e-mail, rôle <b>Éditeur</b>.</p>' : ''}<button class="lnk" data-act="forget">Ce n’est pas mon profil : changer sur ce téléphone</button></div></section>`;
   return h + `</div>`;
 }
 
@@ -1219,6 +1383,7 @@ const curIt = () => ST.live.items[ST.live.cur];
 const ACT = {
   go(b) { ST.view = b.dataset.v; render(); window.scrollTo(0, 0); },
   profile() { openOv('profile'); },
+  shareLink() { shareLink(); },
   async claim(b) {
     const id = b.dataset.id, a = ST.A[id]; if (!a) return;
     setMe(id); render(); window.scrollTo(0, 0);
@@ -1398,8 +1563,15 @@ function goLocal(msg) { ST.mode = 'local'; ST.localMsg = msg; locLoad(); locSync
 async function boot() {
   const lv = LS.get('rb.live', null); if (lv && lv.items && lv.aid) ST.live = lv;
   render();
-  const C = window.claude;
-  if (!C || typeof C.use !== 'function') { goLocal('Aperçu hors de Claude : les données restent sur ce téléphone et ne sont pas partagées.'); return; }
+  const C = window.claude, inClaude = !!(C && typeof C.use === 'function');
+  if (!inClaude && FB_DB) {
+    const g = groupKey();
+    if (g) { startFb(g); return; }
+    DL = DL_LOCAL;
+    goLocal('Il manque la clé de votre groupe : ouvre le lien complet de l’appli (celui que ton binôme t’a envoyé). En attendant, tes données restent sur ce téléphone.');
+    return;
+  }
+  if (!inClaude) { DL = DL_LOCAL; goLocal('Aperçu hors de Claude : les données restent sur ce téléphone et ne sont pas partagées.'); return; }
   C.use('downloads').then(d => { DL = d || null; if (DL && ST.ov && ST.ov.kind === 'profile') renderOv(); }).catch(() => {});
   const tm = setTimeout(() => { ST.slow = true; render(); }, 10000);
   let db = null, user = null;
@@ -1415,4 +1587,8 @@ async function boot() {
   startRemote(); setupShare();
 }
 boot();
+// Hors de Claude : copie de l'appli sur le téléphone pour l'ouvrir même sans réseau.
+if (!(window.claude && typeof window.claude.use === 'function') && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
 }

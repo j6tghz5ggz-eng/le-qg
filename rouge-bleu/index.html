@@ -7,6 +7,9 @@
 <meta name="claude:search" content="Application mobile de musculation au poids du corps pour un duo d’amis : questionnaire de profil, séances guidées avec vrai échauffement, progression qui s’adapte à chaque réussite ou échec, échauffement guidé à la voix, mini vidéos animées de chaque mouvement avec un personnage en bâton, pesée du dimanche, suivi partagé du poids, duel de la semaine, trophées, niveaux avec points d’expérience, rappels dans l’agenda du téléphone et exemples de repas. Thème rouge et bleu façon appli de sport, en français. Aussi : coach calisthenics, programme de prise de muscle naturelle, tracker d’entraînement à deux.">
 <meta name="theme-color" content="#d9142c">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rouge & Bleu">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,7 +46,9 @@ a{color:inherit}
 #top .in{max-width:680px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 14px}
 .mk{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--red) 0 50%,var(--blue) 50% 100%);flex:none}
 .logo{display:flex;align-items:center;gap:9px;font-weight:900;font-stretch:75%;font-size:22px;letter-spacing:-.01em}
-.sync{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.sync{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0;overflow:hidden}
+.logo{white-space:nowrap;flex:none}
+.sync i{flex:none}
 .sync i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:block}
 .sync.off i{background:var(--warn)}
 .hbtn{border:1.5px solid var(--line);background:var(--sf);border-radius:12px;min-height:40px;padding:0 12px;font-weight:700;font-size:14px}
@@ -271,6 +276,7 @@ details[open] summary::after{content:"–"}
 <div id="ov"></div>
 <div id="md"></div>
 <div id="toast" role="status" hidden></div>
+<script src="config.js"></script>
 <script src="data.js"></script>
 <script src="anim.js"></script>
 <script src="app.js"></script>
