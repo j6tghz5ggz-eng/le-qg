@@ -33,7 +33,7 @@ export class Fight {
     this.counter = 0;
     this.slipping = false;
     this.t = 0;
-    this.ratio = Math.min(1.6, this.kg / rod.line);
+    this.ratio = Math.min(2.6, this.kg / rod.line);   // poisson lourd pour la ligne : il tire plus fort et part plus loin
     this.endurance = (0.35 + this.sp.fight * 0.9) * (0.55 + 0.6 * Math.pow(this.kg, 0.75));
     this.events = [];
   }
@@ -91,7 +91,7 @@ export class Fight {
     // vitesse radiale voulue par le poisson (+ : s'éloigne)
     let vF, pull;
     if (this.mode === 'rush') {
-      vF = (1.1 + 2.2 * sp.fight * Math.min(1, this.ratio + 0.35)) * (0.35 + 0.65 * st);
+      vF = (1.1 + 2.2 * sp.fight * Math.min(1, this.ratio + 0.35)) * (0.35 + 0.65 * st) * (1 + 0.35 * Math.max(0, this.ratio - 1));
       pull = (0.5 + 0.55 * this.ratio) * (0.45 + 0.55 * st) * (0.75 + 0.25 * sp.fight);
     } else if (this.mode === 'charge') {
       vF = -(1.3 + 0.9 * sp.fight);

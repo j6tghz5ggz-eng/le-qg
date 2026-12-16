@@ -11,6 +11,8 @@ export const U = {
   uMacro: { value: null },      // bruit basse fréquence pour varier les couleurs
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunCol: { value: new THREE.Color(1, 1, 1) },
+  uMoonDir: { value: new THREE.Vector3(-0.056, 0.259, -0.96).normalize() },
+  uMoonCol: { value: new THREE.Color(0, 0, 0) },  // lumière de la lune (nulle le jour)
   uFogAway: { value: new THREE.Color() },
   uFogSide: { value: new THREE.Color() },
   uFogSun: { value: new THREE.Color() },

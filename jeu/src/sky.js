@@ -36,6 +36,24 @@ function skyParts(dir, sun) {
 
 export function skyRadiance(dir, sun) { return skyParts(dir, sun).L; }
 
+// Pleine lune dessinée : disque clair, mers sombres, bord adouci.
+function moonTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const halo = g.createRadialGradient(64, 64, 20, 64, 64, 64);
+  halo.addColorStop(0, 'rgba(190,205,255,0.35)'); halo.addColorStop(1, 'rgba(190,205,255,0)');
+  g.fillStyle = halo; g.fillRect(0, 0, 128, 128);
+  g.beginPath(); g.arc(64, 64, 22, 0, Math.PI * 2); g.fillStyle = '#f2f0e6'; g.fill();
+  g.save(); g.clip();
+  for (const [x, y, r, a] of [[56, 56, 8, 0.22], [70, 60, 6, 0.18], [62, 72, 7, 0.16], [74, 74, 4, 0.2], [52, 68, 4, 0.12], [69, 50, 3, 0.15]]) {
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = `rgba(110,110,120,${a})`; g.fill();
+  }
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class SkySystem {
   constructor(renderer, scene) {
     this.renderer = renderer;
@@ -68,6 +86,16 @@ export class SkySystem {
     this.sun.shadow.normalBias = 0.06;
     this.sun.shadow.radius = 2.5;
     scene.add(this.sun, this.sun.target);
+    // la nuit : clair de lune (lumière froide, sans ombres) + disque de la lune
+    this.moon = new THREE.DirectionalLight(0x9fb3ff, 0);
+    this.moon.position.copy(U.uMoonDir.value).multiplyScalar(1000);
+    this.moonFill = new THREE.HemisphereLight(0x6f86c8, 0x0b0d12, 0);
+    scene.add(this.moon, this.moon.target, this.moonFill);
+    this.moonDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTexture(), color: new THREE.Color(2.2, 2.3, 2.5), transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    this.moonDisc.position.copy(U.uMoonDir.value).multiplyScalar(1800);
+    this.moonDisc.scale.setScalar(64);
+    this.moonDisc.renderOrder = -1;
+    scene.add(this.moonDisc);
     this.dir = new THREE.Vector3();
     this.hour = 18.9;
     this.exposure = 0.5;
@@ -96,6 +124,12 @@ export class SkySystem {
     this.sun.color.multiplyScalar(1 / Math.max(m, 1e-4));
     this.sun.intensity = k * Math.pow(m, 0.6);
     U.uSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    const night = THREE.MathUtils.smoothstep(-d.y, -0.03, 0.12);
+    this.moon.intensity = 0.9 * night;
+    this.moonFill.intensity = 0.35 * night;
+    U.uMoonCol.value.copy(this.moon.color).multiplyScalar(this.moon.intensity);
+    this.moonDisc.material.opacity = night;
+    this.moonDisc.visible = night > 0.01;
 
     // brouillard : couleur du ciel à l'horizon, vers le soleil / sur le côté / à l'opposé
     const h = 0.035;

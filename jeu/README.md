@@ -1,6 +1,6 @@
 # Lac d'altitude : jeu de pêche réaliste
 
-Un jeu de pêche à la première personne sur un lac de montagne, au coucher du soleil. Tout tourne dans le navigateur, en **HTML + JavaScript** avec la bibliothèque [Three.js](https://threejs.org) (WebGL). Aucune image, aucun modèle 3D ni aucun son n'est téléchargé : le relief, les textures, les arbres, les poissons et l'ambiance sonore sont générés par le code au lancement.
+Un jeu de pêche à la première personne sur un lac de montagne, du lever du soleil jusqu'au clair de lune. Tout tourne dans le navigateur, en **HTML + JavaScript** avec la bibliothèque [Three.js](https://threejs.org) (WebGL). Aucune image, aucun modèle 3D ni aucun son n'est téléchargé : le relief, les textures, les arbres, les poissons et l'ambiance sonore sont générés par le code au lancement.
 
 ## Lancer le jeu
 
@@ -29,7 +29,7 @@ Tu peux passer une étape (P) ou quitter le tuto, et le recommencer depuis le me
 | Clic gauche ou E : maintenir pour lancer et mouliner, cliquer pour ferrer | Bouton « Action » |
 | R : ramener la ligne · R / G sur la fiche : relâcher / garder | Bouton « Ramener », boutons de la fiche |
 | Pendant un combat, souris ou Q / D : pencher la canne | Pendant un combat, glisser le doigt |
-| B : atelier de montage · J : carnet · 1 à 5 (atelier ouvert) : montages tout prêts | Icônes hameçon (atelier) et carnet en haut |
+| B : atelier de montage · J : carnet · 1 à 7 (atelier ouvert) : montages tout prêts | Icônes hameçon (atelier) et carnet en haut |
 | T / Y : avancer ou reculer l'heure | Toucher l'heure en haut, puis glisser le curseur |
 | H : mode photo · M : son · Échap : menu | Icônes appareil photo, son et pause en haut |
 
@@ -38,7 +38,7 @@ La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution bai
 ## Comment on pêche
 
 1. **Lancer** : maintiens le clic ; la jauge monte et descend. Relâche-la en haut pour lancer loin. Lever un peu les yeux allonge le lancer.
-2. **Touche** : au ver, le bouchon tremble quand le poisson goûte, puis il plonge. C'est à ce moment qu'il faut **ferrer**. Ferrer trop tôt fait fuir le poisson. Au vif, le flotteur part d'abord sur le côté : attends qu'il plonge.
+2. **Touche** : au ver, le bouchon tremble quand le poisson goûte, puis il plonge. C'est à ce moment qu'il faut **ferrer**. Ferrer trop tôt fait fuir le poisson. Au vif, le flotteur part d'abord sur le côté : attends qu'il plonge. **Au fond**, il n'y a pas de bouchon : surveille le **scion** (le bout de la canne). Il tape quand le poisson goûte, le grelot tinte, puis il plonge d'un coup : ferre. La nuit, un starlite vert éclaire le scion.
 3. **Combat** :
    - Mouliner rapproche le poisson mais fait monter la tension. Dans le rouge, relâche, sinon la ligne casse. Au-delà du réglage du frein (trait blanc), le fil glisse et le poisson en reprend.
    - Penche la canne du côté opposé au poisson : il se fatigue plus vite et ne peut pas filer dans les herbes.
@@ -52,29 +52,48 @@ Touche **B** (ou l'icône hameçon) : c'est là que tu montes ta ligne, pièce p
 
 | Pièce | Ce qu'elle change |
 |---|---|
-| Canne (bambou 3 m, lancer 2,4 m, carbone 3,6 m) | sa **puissance** (par exemple 2 à 12 g) est le poids qu'elle lance bien. Trop léger, elle lance court ; trop lourd, le montage casse au lancer |
-| Moulinet (1000, 2500, 4000) | combien de fil il contient, la force de son frein, la vitesse de moulinage |
+| Canne (bambou 3 m, lancer 2,4 m, carbone 3,6 m, feeder 3,6 m) | sa **puissance** (par exemple 2 à 12 g) est le poids qu'elle lance bien. Trop léger, elle lance court ; trop lourd, le montage casse au lancer. Le feeder a un scion très sensible qui montre les touches au fond |
+| Moulinet (1000, 2500, 4000, carpe 6000) | combien de fil il contient, la force de son frein, la vitesse de moulinage |
 | Fil (0,14 à 0,35 mm) | plus épais, il est plus solide (2,3 à 12,9 kg), mais plus visible et il lance moins loin |
 | Flotteur (1 à 8 g) | sa **portance** : le poids de plomb qu'il porte |
 | Plombée | entre 85 et 100 % de la portance, seule l'antenne dépasse et les touches se voient bien. Pas assez : il se couche. Trop : il coule |
+| Plomb de fond (10, 20, 40 g) | pêche au fond : il tient l'appât posé sur la vase et donne le poids du lancer. Il doit rester dans la puissance de la canne |
 | Profondeur | à quelle hauteur d'eau pêche l'appât. Chaque espèce a sa couche d'eau, et la sonde donne le fond après chaque lancer |
 | Bas de ligne | fluoro plus fin (plus discret), ou acier contre les dents du brochet |
 | Hameçon (n°16 à n°4) | plus le numéro est grand, plus il est petit. Trop gros, les petits poissons ne mordent pas ; trop petit, les gros se décrochent |
-| Appât | ver, ou alevin vivant (le vif) pour le brochet. Garder un petit gardon ou une petite perche remplit le seau à vifs |
+| Appât | ver, asticots, maïs, bouillette, ou alevin vivant (le vif) pour le brochet. Chaque appât a ses poissons et son hameçon : petit pour l'asticot, gros pour la bouillette. Garder un petit gardon ou une petite perche remplit le seau à vifs |
 | Frein | il doit glisser avant que le fil casse. La règle : **un tiers** de la solidité. En combat, un trait blanc le montre sur la jauge de tension |
 
-Les **conseils du moniteur** expliquent ce qui va et ce qui ne va pas. Cinq **montages tout prêts** (gardon, perche, cuillère, brochet au vif, truite à la mouche) s'adaptent au matériel débloqué. Le guide **Apprendre à monter sa canne** fait tout monter dans l'ordre : canne, moulinet, fil, anneaux, flotteur, plombs, bas de ligne, hameçon, appât, profondeur et frein.
+Les **conseils du moniteur** expliquent ce qui va et ce qui ne va pas. Sept **montages tout prêts** (gardon, perche, cuillère, brochet au vif, truite à la mouche, carpe au fond, chevesne à l'asticot) s'adaptent au matériel débloqué. Le guide **Apprendre à monter sa canne** fait tout monter dans l'ordre : canne, moulinet, fil, anneaux, flotteur, plombs, bas de ligne, hameçon, appât, profondeur et frein.
 
 ## Les poissons
 
-On peut attraper six espèces : gardon, perche, truite fario, brochet, omble chevalier, et la légendaire truite dorée, qu'on ne trouve qu'à l'heure dorée en eau profonde. Le poisson qui mord dépend :
+On peut attraper douze espèces :
 
-- de l'appât (ver, vif, cuillère, mouche) et du montage (discrétion du fil, taille de l'hameçon, profondeur de l'appât) ;
+- gardon, perche, truite fario, brochet, omble chevalier ;
+- chevesne (méfiant, juste sous la surface), tanche (près du fond, à l'aube) ;
+- carpe commune (jusqu'à 15 kg, surtout la nuit) ;
+- cristivomer, le grand omble des eaux les plus profondes ;
+- lotte, qui ne sort que la nuit ;
+- deux légendes : la truite dorée, à l'heure dorée en eau profonde, et **la Reine du lac**, une carpe miroir de plus de 16 kg qui ne sort que la nuit et ne regarde que les bouillettes.
+
+Le poisson qui mord dépend :
+
+- de l'appât (ver, asticot, maïs, bouillette, vif, cuillère, mouche) et du montage (discrétion du fil, taille de l'hameçon, profondeur de l'appât ou pêche au fond) ;
 - de la profondeur de l'eau ;
 - de l'heure ;
 - des gobages, ces ronds qui apparaissent à la surface.
 
-Le matériel se débloque avec les niveaux : canne lancer, cuillères, bas de ligne acier et alevins au niveau 2 ; bombette et mouche au niveau 3 ; canne carbone, moulinet 4000 et gros fils au niveau 4. La progression est enregistrée dans le navigateur.
+Les gros poissons tirent fort : avec une ligne trop faible, ils font des rushs qui la cassent. Pour la Reine, il faut le moulinet 6000, du gros fil et un frein bien réglé.
+
+Le matériel se débloque avec les niveaux (15 au total) :
+
+- niveau 2 : canne lancer, cuillères, bas de ligne acier, alevins, asticots ;
+- niveau 3 : pêche au fond, canne feeder, plombs 10 et 20 g, maïs, bombette et mouche ;
+- niveau 4 : canne carbone, moulinet 4000, gros fils ;
+- niveau 5 : moulinet carpe 6000, plomb 40 g, bouillettes.
+
+Les **défis** du carnet vont de la première prise à la Reine du lac : une carpe ou une tanche au fond, un poisson de plus de 5 kg, une lotte la nuit, un cristivomer, toutes les espèces sauf les légendes. La progression est enregistrée dans le navigateur.
 
 ## Modifier le jeu
 
@@ -96,7 +115,8 @@ npm run build      # version finale, compressée
 | `src/fishing/species.js` | espèces, appâts, niveaux et défis |
 | `src/fishing/tackle.js` | matériel et montage : effets sur le lancer, la solidité, la discrétion, conseils, montages tout prêts |
 | `src/workshop.js` | atelier de montage : schéma, jauges, pièces, guide pas à pas |
-| `src/fishing/rod.js` | canne qui plie, moulinet, fil, bouchon, cuillère, mouche, bombette |
+| `src/fishing/rod.js` | canne en main : flexion, anneaux, moulinet animé, fil, bouchon, cuillère, mouche, bombette, starlite |
+| `src/fishing/rodmodel.js` | modèles détaillés des quatre cannes et des quatre moulinets : poignée liège ou EVA, porte-moulinet, ligatures, anneaux, scion, textures (carbone tissé, bambou, vernis) |
 | `src/fishing/fishmesh.js` | poissons procéduraux et leur robe |
 | `src/fishing/effects.js` | ronds dans l'eau et éclaboussures |
 | `src/fishing/hud.js` | jauges, fiche de prise, carnet |
@@ -108,11 +128,11 @@ npm run build      # version finale, compressée
 | `src/grass.js` | herbe animée par le vent (jusqu'à 260 000 brins) |
 | `src/trees.js`, `src/forest.js` | pins procéduraux, placement des forêts, deux niveaux de détail |
 | `src/rocks.js` | rochers déformés avec mousse |
-| `src/water.js` | lac : reflet, transparence selon la profondeur, reflet du soleil |
-| `src/sky.js` | ciel physique, nuages, soleil, heure du jour, exposition automatique |
+| `src/water.js` | lac : reflet, transparence selon la profondeur, reflet du soleil et chemin de lune |
+| `src/sky.js` | ciel physique, nuages, soleil, lune et clair de lune, heure du jour, exposition automatique |
 | `src/horizon.js` | chaînes de montagnes lointaines |
 | `src/player.js` | déplacements, collisions, commandes tactiles |
-| `src/audio.js` | vent, clapotis, oiseaux, pas, moulinet, plouf (Web Audio) |
+| `src/audio.js` | vent, clapotis, oiseaux, pas, moulinet, grelot, plouf (Web Audio) |
 | `src/textures.js` | textures dessinées par le GPU (herbe, roche, galets, écorce, bois, eau) |
 
 ## Techniques utilisées
@@ -122,9 +142,11 @@ npm run build      # version finale, compressée
 - Brume en hauteur qui prend la couleur du ciel (perspective aérienne)
 - Herbe instanciée sur GPU, translucidité à contre-jour, joueur qui écarte les brins
 - Reflets plans sur le lac et transparence selon la profondeur ; sous la surface, les poissons s'estompent comme dans l'eau
-- Canne qui plie selon la tension, fil qui pend quand il est mou, bouchon qui oscille
+- Cannes modélisées en détail (blank effilé, liège, porte-moulinet, ligatures vernies, anneaux à insert céramique) qui plient selon la tension, avec le fil qui passe dans chaque anneau ; moulinet animé (rotor, bobine qui va et vient, pick-up qui s'ouvre au lancer)
+- Fil qui pend quand il est mou, bouchon qui oscille, scion qui tape aux touches
+- La nuit : clair de lune, chemin de lune sur le lac, lampe frontale sur le poisson sorti de l'eau
 - Tone mapping ACES, bloom léger, vignettage et grain
 
 ## Pistes pour aller plus loin
 
-Barque pour pêcher au large, météo (pluie, vent qui fait dériver le bouchon), cycle jour/nuit qui avance tout seul, concours de pêche chronométré, pêche au coup et à l'anglaise, nœuds à faire soi-même.
+Mode en ligne (voir les autres pêcheurs au bord du lac, classement des records), barque pour pêcher au large, météo (pluie, vent qui fait dériver le bouchon), cycle jour/nuit qui avance tout seul, concours de pêche chronométré, pêche au coup et à l'anglaise, nœuds à faire soi-même.

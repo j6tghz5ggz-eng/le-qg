@@ -128,6 +128,14 @@ export class Ambience {
     const t = this.ctx.currentTime;
     this._tone(t, 1300, 900, 0.06, 0.03);
   }
+  // grelot accroché au scion (pêche au fond) : un tintement léger, plusieurs quand ça part
+  bell(vol = 1) {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    const ring = (d, v) => { this._tone(t + d, 2480, 2465, 0.55, 0.03 * v, 'sine'); this._tone(t + d, 3720, 3700, 0.32, 0.016 * v, 'sine'); };
+    ring(0, vol);
+    if (vol > 0.6) { ring(0.12, vol * 0.9); ring(0.25, vol * 0.75); ring(0.4, vol * 0.6); }
+  }
   snap() {
     if (!this._ok()) return;
     const t = this.ctx.currentTime;

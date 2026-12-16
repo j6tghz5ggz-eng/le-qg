@@ -8,14 +8,19 @@ export const RODS = {
   lancer: { id: 'lancer', name: 'Canne lancer 2,4 m', short: 'Lancer 2,4 m', cw: [5, 25], cast: 30, maxDrag: 4, level: 2, color: [0.14, 0.2, 0.32],
     desc: 'Nerveuse, faite pour les leurres et la bombette. Puissance 5 à 25 g.' },
   carbone: { id: 'carbone', name: 'Canne carbone 3,6 m', short: 'Carbone 3,6 m', cw: [10, 40], cast: 34, maxDrag: 7, level: 4, color: [0.05, 0.07, 0.06],
-    desc: 'Longue et puissante : gros flotteurs, vifs, brochets. Puissance 10 à 40 g.' }
+    desc: 'Longue et puissante : gros flotteurs, vifs, brochets. Puissance 10 à 40 g.' },
+  feeder: { id: 'feeder', name: 'Canne feeder 3,6 m', short: 'Feeder 3,6 m', cw: [15, 60], cast: 38, maxDrag: 6, level: 3, color: [0.1, 0.23, 0.16],
+    desc: 'Faite pour pêcher au fond : son scion fin et fluo plie à la moindre touche. Puissance 15 à 60 g.' }
 };
+// sensibilité du scion : de combien il plie quand un poisson touche l'appât posé au fond
+export const TIP_SENS = { bambou: 1, lancer: 0.65, carbone: 0.6, feeder: 1.8 };
 
 // k : capacité de la bobine (mètres de fil = k / diamètre²)
 export const REELS = {
   r1000: { id: 'r1000', name: 'Moulinet 1000', short: '1000', speed: 2.1, maxDrag: 3, k: 3.2, level: 3, desc: 'Petit et léger, pour les fils fins.' },
   r2500: { id: 'r2500', name: 'Moulinet 2500', short: '2500', speed: 2.5, maxDrag: 5, k: 6, level: 1, desc: 'Le moulinet à tout faire.' },
-  r4000: { id: 'r4000', name: 'Moulinet 4000', short: '4000', speed: 3.0, maxDrag: 9, k: 12.5, level: 4, desc: 'Beaucoup de fil, frein puissant, ramène vite.' }
+  r4000: { id: 'r4000', name: 'Moulinet 4000', short: '4000', speed: 3.0, maxDrag: 9, k: 12.5, level: 4, desc: 'Beaucoup de fil, frein puissant, ramène vite.' },
+  r6000: { id: 'r6000', name: 'Moulinet carpe 6000', short: '6000', speed: 3.2, maxDrag: 12, k: 24, level: 5, desc: 'Énorme bobine et frein très puissant : pour les carpes et les poissons géants.' }
 };
 
 // Solidité d'un nylon selon son diamètre (kg, valeurs typiques)
@@ -34,12 +39,19 @@ export const LEADERS = {
 };
 export const SPOONS = [{ n: 1, g: 3, level: 2 }, { n: 2, g: 6, level: 2 }, { n: 3, g: 10, level: 3 }];
 export const BOMBETTES = [{ g: 6, level: 3 }, { g: 12, level: 3 }];
+// plombs de pêche au fond (en poire, coulissants)
+export const PLOMBS = [{ g: 10, level: 3 }, { g: 20, level: 3 }, { g: 40, level: 5 }];
 export const MODES = {
   flotteur: { id: 'flotteur', name: 'Flotteur', level: 1 },
   leurre: { id: 'leurre', name: 'Cuillère', level: 2 },
-  bombette: { id: 'bombette', name: 'Bombette + mouche', level: 3 }
+  bombette: { id: 'bombette', name: 'Bombette + mouche', level: 3 },
+  fond: { id: 'fond', name: 'Au fond', level: 3 }
 };
-export const BAIT_W = { ver: 0.5, alevin: 3 };
+export const BAIT_W = { ver: 0.5, asticot: 0.3, mais: 0.4, bouillette: 2.5, alevin: 3 };
+// appâts possibles selon la technique, et leur niveau
+export const MODE_BAITS = { flotteur: ['ver', 'asticot', 'mais', 'alevin'], fond: ['ver', 'asticot', 'mais', 'bouillette'] };
+export const BAIT_LEVEL = { ver: 1, asticot: 2, alevin: 2, mais: 3, bouillette: 5 };
+export const BAIT_NAME = { ver: 'Ver', asticot: 'Asticots', mais: 'Maïs', bouillette: 'Bouillette', alevin: 'Vif' };
 
 export const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
 export const fmtMm = (d) => d.toFixed(2).replace('.', ',') + ' mm';
@@ -56,10 +68,11 @@ export function unlocked(kind, v, level, gift) {
     case 'float': return level >= (FLOATS.find((f) => f.g === v) || { level: 99 }).level;
     case 'hook': return level >= (HOOKS.find((h) => h.n === v) || { level: 99 }).level;
     case 'leader': return level >= LEADERS[v].level;
-    case 'mode': return v === 'flotteur' || (v === 'leurre' && (gift || level >= 2)) || (v === 'bombette' && level >= 3);
+    case 'mode': return v === 'flotteur' || (v === 'leurre' && (gift || level >= 2)) || (v === 'bombette' && level >= 3) || (v === 'fond' && level >= 3);
     case 'spoon': return (v === 1 && gift) || level >= (SPOONS.find((s) => s.n === v) || { level: 99 }).level;
     case 'bombette': return level >= 3;
-    case 'bait': return v === 'ver' || (v === 'alevin' && level >= 2);
+    case 'plomb': return level >= (PLOMBS.find((p) => p.g === v) || { level: 99 }).level;
+    case 'bait': return level >= (BAIT_LEVEL[v] ?? 99);
     default: return false;
   }
 }
@@ -75,14 +88,19 @@ export function unlockNames(level, gift) {
   if (unlocked('leader', 'acier', level, gift)) out.push('Bas de ligne acier');
   for (const s of SPOONS) if (unlocked('spoon', s.n, level, gift)) out.push('Cuillère n°' + s.n);
   if (unlocked('mode', 'bombette', level, gift)) out.push('Bombette et mouche');
+  if (unlocked('mode', 'fond', level, gift)) out.push('Pêche au fond');
+  for (const p of PLOMBS) if (unlocked('plomb', p.g, level, gift)) out.push('Plomb de fond ' + p.g + ' g');
   if (unlocked('bait', 'alevin', level, gift)) out.push('Alevins (vifs)');
+  if (unlocked('bait', 'asticot', level, gift)) out.push('Asticots');
+  if (unlocked('bait', 'mais', level, gift)) out.push('Maïs');
+  if (unlocked('bait', 'bouillette', level, gift)) out.push('Bouillettes');
   return out;
 }
 
 // ---------- montages ----------
 export const DEFAULT_RIG = {
   rod: 'bambou', reel: 'r2500', line: 0.18, mode: 'flotteur', float: 2, lead: 1.8, depth: 3,
-  leader: 'fluoro', hook: 12, bait: 'ver', spoon: 1, bombette: 12, drag: 0.9
+  leader: 'fluoro', hook: 12, bait: 'ver', spoon: 1, bombette: 12, plomb: 20, drag: 0.9
 };
 
 // Montages tout prêts. pick() choisit le meilleur matériel débloqué.
@@ -91,14 +109,16 @@ export const PRESETS = [
   { id: 'perche', name: 'Perche au ver', desc: 'Le montage du débutant : flotteur 2 g bien plombé, hameçon n°12.' },
   { id: 'cuillere', name: 'Cuillère', desc: 'Leurre à lancer et à ramener : perches, truites, brochets.' },
   { id: 'vif', name: 'Brochet au vif', desc: 'Alevin vivant sous un gros flotteur, bas de ligne acier.' },
-  { id: 'mouche', name: 'Truite à la mouche', desc: 'Bombette pour le poids, mouche au bout d\'un long bas de ligne.' }
+  { id: 'mouche', name: 'Truite à la mouche', desc: 'Bombette pour le poids, mouche au bout d\'un long bas de ligne.' },
+  { id: 'carpe', name: 'Carpe au fond', desc: 'Plomb posé au fond, maïs ou bouillette, fil solide : surveille le scion, la nuit surtout.' },
+  { id: 'chevesne', name: 'Chevesne à l\'asticot', desc: 'Flotteur léger, fil fin, asticots juste sous la surface.' }
 ];
 
 export function presetRig(id, level, gift) {
   const has = (k, v) => unlocked(k, v, level, gift);
   const bestRod = (pref) => pref.find((r) => has('rod', r)) || 'bambou';
   const bestReel = (pref) => pref.find((r) => has('reel', r)) || 'r2500';
-  const bestLine = (pref) => pref.find((d) => has('line', d)) || 0.18;
+  const bestLine = (pref, reel) => pref.find((d) => has('line', d) && (!reel || REELS[reel].k / (d * d) >= 100)) || 0.18;
   const r = { ...DEFAULT_RIG };
   if (id === 'gardon') Object.assign(r, { rod: 'bambou', reel: bestReel(['r1000', 'r2500']), line: 0.14, mode: 'flotteur', float: 1, lead: 0.9, depth: 4, leader: 'fluoro', hook: 16, bait: 'ver' });
   else if (id === 'perche') Object.assign(r, { rod: 'bambou', reel: 'r2500', line: 0.18, mode: 'flotteur', float: 2, lead: 1.8, depth: 3, leader: 'fluoro', hook: 12, bait: 'ver' });
@@ -110,10 +130,21 @@ export function presetRig(id, level, gift) {
     if (!has('bait', 'alevin')) return null;
     const rod = bestRod(['carbone', 'lancer', 'bambou']);
     const fl = has('float', 8) && rod === 'carbone' ? 8 : 4;
-    Object.assign(r, { rod, reel: bestReel(['r4000', 'r2500']), line: bestLine([0.28, 0.22]), mode: 'flotteur', float: fl, lead: fl * 0.9, depth: 2.5, leader: 'acier', hook: 4, bait: 'alevin' });
+    const reel = bestReel(['r4000', 'r2500']);
+    Object.assign(r, { rod, reel, line: bestLine([0.28, 0.22], reel), mode: 'flotteur', float: fl, lead: fl * 0.9, depth: 2.5, leader: 'acier', hook: 4, bait: 'alevin' });
   } else if (id === 'mouche') {
     if (!has('mode', 'bombette')) return null;
     Object.assign(r, { rod: bestRod(['lancer', 'bambou']), reel: 'r2500', line: 0.18, mode: 'bombette', bombette: 12, leader: 'fluoro' });
+  } else if (id === 'carpe') {
+    if (!has('mode', 'fond')) return null;
+    const rod = bestRod(['feeder', 'carbone', 'lancer']);
+    const reel = bestReel(['r6000', 'r4000', 'r2500']);
+    Object.assign(r, { rod, reel, line: bestLine([0.35, 0.28, 0.22], reel), mode: 'fond', plomb: has('plomb', 40) && rod !== 'lancer' ? 40 : 20,
+      leader: 'fluoro', hook: 8, bait: has('bait', 'bouillette') ? 'bouillette' : 'mais' });
+    if (r.bait === 'bouillette' && has('hook', 4)) r.hook = 4;
+  } else if (id === 'chevesne') {
+    if (!has('bait', 'asticot')) return null;
+    Object.assign(r, { rod: 'bambou', reel: bestReel(['r1000', 'r2500']), line: 0.14, mode: 'flotteur', float: 1, lead: 0.9, depth: 0.8, leader: 'fluoro', hook: 16, bait: 'asticot' });
   } else return null;
   if (r.rod === 'bambou' && r.mode === 'bombette') r.bombette = 6;
   const a = analyze(r);
@@ -134,7 +165,11 @@ export function sanitize(rig, level, gift) {
   if (!LEADERS[r.leader] || !has('leader', r.leader)) r.leader = 'fluoro';
   if (!has('spoon', r.spoon)) r.spoon = 1;
   if (!has('bombette', r.bombette) || !BOMBETTES.some((b) => b.g === r.bombette)) r.bombette = 12;
+  if (!PLOMBS.some((p) => p.g === r.plomb) || !has('plomb', r.plomb)) r.plomb = 20;
   if (!has('bait', r.bait)) r.bait = 'ver';
+  // un appât qui ne va pas avec la technique : on prend le plus proche
+  if (r.mode === 'fond' && !MODE_BAITS.fond.includes(r.bait)) r.bait = 'ver';
+  if (r.mode === 'flotteur' && !MODE_BAITS.flotteur.includes(r.bait)) r.bait = has('bait', 'mais') ? 'mais' : 'ver';
   r.lead = Math.max(0, Math.min(12, +r.lead || 0));
   r.depth = Math.max(0.3, Math.min(8, +r.depth || 3));
   r.drag = Math.max(0.2, Math.min(REELS[r.reel].maxDrag, +r.drag || 1));
@@ -148,7 +183,8 @@ export function baitOf(rig) {
 export function summary(rig) {
   if (rig.mode === 'leurre') return `Cuillère n°${rig.spoon} · ${fmtMm(rig.line)}`;
   if (rig.mode === 'bombette') return `Bombette ${rig.bombette} g · mouche · ${fmtMm(rig.line)}`;
-  return `Flotteur ${rig.float} g · ${rig.bait === 'alevin' ? 'vif' : 'ver'} · ${fmtMm(rig.line)}`;
+  if (rig.mode === 'fond') return `Fond ${rig.plomb} g · ${BAIT_NAME[rig.bait].toLowerCase()} · ${fmtMm(rig.line)}`;
+  return `Flotteur ${rig.float} g · ${BAIT_NAME[rig.bait].toLowerCase()} · ${fmtMm(rig.line)}`;
 }
 
 // ---------- analyse du montage ----------
@@ -157,6 +193,8 @@ export function analyze(rig, ctx = {}) {
   const mode = rig.mode;
   const bait = baitOf(rig);
   const float = mode === 'flotteur';
+  const fond = mode === 'fond';
+  const tipSens = TIP_SENS[rig.rod] ?? 1;
   const mainKg = lineKg(rig.line);
   const leaderD = rig.leader === 'fluoro' ? Math.max(0.12, Math.round((rig.line - 0.02) * 100) / 100) : rig.line;
   const leaderKg = rig.leader === 'acier' ? LEADERS.acier.kg : lineKg(leaderD);
@@ -166,6 +204,7 @@ export function analyze(rig, ctx = {}) {
   // poids à lancer et distance
   let castW;
   if (float) castW = rig.float + rig.lead + BAIT_W[rig.bait];
+  else if (fond) castW = rig.plomb + BAIT_W[rig.bait];
   else if (mode === 'leurre') castW = SPOONS.find((s) => s.n === rig.spoon).g;
   else castW = rig.bombette + 0.2;
   const [c0, c1] = rod.cw;
@@ -200,11 +239,11 @@ export function analyze(rig, ctx = {}) {
   if (rig.leader === 'fluoro') discretion += 0.08;
   if (rig.leader === 'acier') discretion -= 0.3;
   if (float && rig.float > 2) discretion -= 0.03 * (rig.float - 2);
-  const hookSize = float ? HOOKS.find((h) => h.n === rig.hook).size : null;
+  const hookSize = float || fond ? HOOKS.find((h) => h.n === rig.hook).size : null;
   const steel = rig.leader === 'acier';
 
   const a = {
-    rig, rod, reel, mode, bait, float, mainKg, leaderD, leaderKg, strength, weakest,
+    rig, rod, reel, mode, bait, float, fond, tipSens, mainKg, leaderD, leaderKg, strength, weakest,
     castW, castFactor, castDist, overload, balance, dragRatio, slip, capacity,
     discretion, hookSize, steel, checks: []
   };
@@ -212,7 +251,7 @@ export function analyze(rig, ctx = {}) {
     dist: Math.min(1, (castDist + 4) / 44),
     solid: Math.min(1, strength / 13),
     discret: Math.max(0, Math.min(1, (discretion - 0.6) / 0.7)),
-    sens: float ? balance.sens : null
+    sens: float ? balance.sens : fond ? Math.min(1, tipSens / 1.8) : null
   };
   a.checks = advise(a, ctx);
   a.ok = !a.checks.some((c) => c.lvl === 'bad');
@@ -225,18 +264,18 @@ export function speciesMod(a, sp, waterDepth) {
   let m = 1;
   // méfiance : fil gros ou acier visibles
   m *= Math.max(0.25, Math.min(1.4, 1 + (a.discretion - 1) * (sp.shy ?? 0.5) * 1.6));
-  if (a.float) {
+  if (a.float || a.fond) {
     // hameçon trop gros pour sa bouche
     const [h0, h1] = sp.hook || [1, 4];
     if (a.hookSize > h1) m *= Math.pow(0.3, a.hookSize - h1);
-    // un vif sur un petit hameçon tient mal
-    if (a.bait === 'alevin' && a.hookSize < 3) m *= 0.5;
+    // un vif sur un petit hameçon tient mal ; une bouillette sur un petit hameçon aussi
+    if ((a.bait === 'alevin' || a.bait === 'bouillette') && a.hookSize < 3) m *= 0.5;
     // couche d'eau où pêche l'appât (0 surface … 1 fond)
     const wd = Math.max(0.3, waterDepth);
-    const rel = Math.min(a.rig.depth, wd) / wd;
+    const rel = a.fond ? 1 : Math.min(a.rig.depth, wd) / wd;
     const c = sp.layer ?? 0.5;
     m *= Math.max(0.12, Math.exp(-Math.pow((rel - c) / 0.38, 2)));
-    if (a.balance.state === 'sous') m *= 0.8;          // le poisson sent la résistance du flotteur
+    if (a.float && a.balance.state === 'sous') m *= 0.8;          // le poisson sent la résistance du flotteur
   } else if (a.mode === 'leurre') {
     // grosse cuillère : moins de petits poissons, plus de brochets
     const f = { brochet: [0.6, 1, 1.5], perche: [1.2, 1, 0.75], truite: [1.1, 1, 0.8], gardon: [1.3, 1, 0.5] }[sp.id];
@@ -247,7 +286,7 @@ export function speciesMod(a, sp, waterDepth) {
 
 // Risque de décrochage en combat si l'hameçon est trop petit pour le poisson (par seconde, en rush).
 export function unhookRisk(a, sp) {
-  if (!a.float) return 0;
+  if (!a.float && !a.fond) return 0;
   const h0 = (sp.hook || [1, 4])[0];
   return a.hookSize < h0 ? 0.07 * (h0 - a.hookSize) : 0;
 }
@@ -300,18 +339,33 @@ function advise(a, ctx) {
   }
 
   // hameçon et appât
-  if (a.float) {
-    const n = r.hook;
+  if (a.float || a.fond) {
+    const n = r.hook, hs = a.hookSize;
     if (r.bait === 'ver') {
-      if (a.hookSize >= 4) add('warn', 'Hameçon trop gros pour un ver', `Le n°${n} est fait pour les vifs : gardons et perches n'arriveront pas à le prendre. Un n°12 ou n°16 ira mieux.`, 'hook');
-      else add('ok', 'Hameçon', `N°${n} avec un ver : ${n >= 16 ? 'idéal pour les gardons' : n >= 12 ? 'parfait pour perches et gardons' : 'pour les belles perches et les truites'}. Plus le numéro est grand, plus l'hameçon est petit.`, 'hook');
+      if (hs >= 4) add('warn', 'Hameçon trop gros pour un ver', `Le n°${n} est fait pour les vifs : gardons et perches n'arriveront pas à le prendre. Un n°12 ou n°16 ira mieux.`, 'hook');
+      else add('ok', 'Hameçon', `N°${n} avec un ver : ${n >= 16 ? 'idéal pour les gardons' : n >= 12 ? 'parfait pour perches et gardons' : 'pour les belles perches, truites et tanches'}. Plus le numéro est grand, plus l'hameçon est petit.`, 'hook');
+    } else if (r.bait === 'asticot') {
+      if (hs >= 3) add('warn', 'Hameçon trop gros pour des asticots', `Les asticots sont petits : sur un n°${n}, ils meurent et les poissons voient le fer. Prends un n°16 ou un n°12.`, 'hook');
+      else add('ok', 'Hameçon', `N°${n} avec deux ou trois asticots piqués par la tête : gardons, chevesnes et truites adorent.`, 'hook');
+    } else if (r.bait === 'mais') {
+      if (hs <= 1) add('warn', 'Hameçon trop petit pour le maïs', 'Un grain de maïs cache la pointe d\'un n°16 : le poisson se pique mal. Prends un n°12 ou un n°8.', 'hook');
+      else add('ok', 'Hameçon', `N°${n} avec deux grains de maïs : carpes, tanches et gros gardons en raffolent.`, 'hook');
+    } else if (r.bait === 'bouillette') {
+      if (hs < 3) add('warn', 'Hameçon trop petit pour une bouillette', 'Une bouillette, c\'est gros : il faut un n°8 ou un n°4 pour bien piquer une carpe.', 'hook');
+      else add('ok', 'Hameçon', `N°${n} avec la bouillette montée sur un « cheveu » : l'hameçon reste libre et se plante tout seul quand la carpe part.`, 'hook');
+      if (r.line < 0.26) add('warn', 'Fil fin pour la carpe', 'Une carpe peut dépasser 10 kg et partir très loin : prends au moins du 0,28 mm et un gros moulinet.', 'line');
     } else {
-      if (a.hookSize < 3) add('warn', 'Hameçon trop petit pour un vif', `Le n°${n} tient mal l'alevin et pique mal un brochet. Prends un n°4.`, 'hook');
+      if (hs < 3) add('warn', 'Hameçon trop petit pour un vif', `Le n°${n} tient mal l'alevin et pique mal un brochet. Prends un n°4.`, 'hook');
       else add('ok', 'Hameçon', `N°${n} pour un vif : il tient l'alevin et pique bien dans la gueule d'un brochet.`, 'hook');
-      if (ctx.vifs !== undefined && ctx.vifs <= 0) add('bad', 'Seau à vifs vide', 'Garde des petits gardons ou de petites perches (moins de 150 g) : ils deviennent des alevins pour pêcher au vif.', 'bait');
+      if (ctx.vifs !== undefined && ctx.vifs <= 0) add('bad', 'Seau à vifs vide', 'Garde des petits gardons ou de petites perches (moins de 200 g) : ils deviennent des alevins pour pêcher au vif.', 'bait');
       if (r.line < 0.22) add('warn', 'Fil fin pour le brochet', 'Pour le brochet, prends au moins du 0,22 mm.', 'line');
     }
-    add('info', 'Profondeur', `Ton appât pêche à ${f1(r.depth)} m sous le flotteur. Au bout du ponton, le fond est vers 4 à 7 m. Après chaque lancer, la profondeur du fond s'affiche : règle-toi dessus.`, 'depth');
+    if (a.float) add('info', 'Profondeur', `Ton appât pêche à ${f1(r.depth)} m sous le flotteur. Au bout du ponton, le fond est vers 4 à 7 m. Après chaque lancer, la profondeur du fond s'affiche : règle-toi dessus.`, 'depth');
+    else {
+      add('info', 'Pêche au fond', `Le plomb de ${r.plomb} g pose l'appât sur le fond. Après le lancer, la ligne se tend : surveille le scion, le bout de la canne. De petites tapes : le poisson goûte. S'il se plie franchement : ferre !`, 'plomb');
+      if (a.tipSens < 1) add('warn', 'Scion peu sensible', 'Ta canne est raide : les touches se verront à peine sur le scion. La canne feeder a un scion fin et fluo fait pour ça.', 'rod');
+      else if (a.tipSens >= 1.5) add('ok', 'Scion sensible', 'Le scion fluo de la feeder plie à la moindre touche : tu verras même les poissons méfiants.', 'rod');
+    }
   } else if (a.mode === 'leurre') {
     add('info', 'Cuillère', 'Lance, puis mouline doucement : la palette tourne et brille. Plus tu moulines lentement, plus elle descend.', 'spoon');
   } else {

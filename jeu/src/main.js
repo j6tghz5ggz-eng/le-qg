@@ -495,7 +495,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyJ') toggleModal('journal');
     if (e.code === 'KeyB') toggleModal('bag');
     if (S.hud.isOpen('bag')) {
-      const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+      const m = /^(?:Digit|Numpad)([1-7])$/.exec(e.code);
       if (m && !S.workshop.g) {
         if (S.fishing.busy) S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn');
         else S.workshop.presetIndex(Number(m[1]) - 1);

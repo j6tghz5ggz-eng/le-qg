@@ -1,12 +1,13 @@
 // Atelier de montage (le sac) : on monte sa ligne pièce par pièce, avec un schéma qui suit
 // chaque réglage, des jauges pour gérer les poids, les conseils du moniteur et un guide pas à pas.
 import {
-  RODS, REELS, LINES, FLOATS, HOOKS, LEADERS, SPOONS, BOMBETTES, MODES, PRESETS, DEFAULT_RIG,
+  RODS, REELS, LINES, FLOATS, HOOKS, LEADERS, SPOONS, BOMBETTES, PLOMBS, MODES, MODE_BAITS, BAIT_NAME, PRESETS, DEFAULT_RIG,
   analyze, presetRig, sanitize, unlocked, lineKg, f1, fmtMm, fmtG, fmtKgS
 } from './fishing/tackle.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const NUM = new Set(['line', 'float', 'hook', 'spoon', 'bombette', 'lead', 'depth', 'drag']);
+const NUM = new Set(['line', 'float', 'hook', 'spoon', 'bombette', 'plomb', 'lead', 'depth', 'drag']);
+const BAIT_SUB = { ver: 'tous poissons', asticot: 'gardon, chevesne', mais: 'carpe, tanche', bouillette: 'grosses carpes', alevin: 'brochet' };
 const fmtLead = (g) => (g < 2 ? (Math.round(g * 100) / 100) : Math.round(g * 10) / 10).toString().replace('.', ',') + ' g';
 const pct = (x) => Math.max(0, Math.min(100, x * 100)).toFixed(1) + '%';
 
@@ -93,9 +94,22 @@ const GI = Object.fromEntries(GUIDE.map((g, i) => [g.id, i]));
 const VW = 520, VH = 250, WL = 112, FX = 330;
 const ROD_ANG = 28 * Math.PI / 180, BUTT = [46, 104];
 const RINGS = [[0.3, 6.5], [0.46, 5], [0.6, 4], [0.73, 3.2], [0.86, 2.6]];
-const ROD_LEN = { bambou: 3, lancer: 2.4, carbone: 3.6 };
-const ROD_COL = { bambou: '#b89a5a', lancer: '#45628c', carbone: '#26302c' };
-const REEL_SZ = { r1000: 0.82, r2500: 1, r4000: 1.2 };
+const ROD_LEN = { bambou: 3, lancer: 2.4, carbone: 3.6, feeder: 3.6 };
+const ROD_COL = { bambou: '#b89a5a', lancer: '#45628c', carbone: '#26302c', feeder: '#2a5a3e' };
+const REEL_SZ = { r1000: 0.82, r2500: 1, r4000: 1.2, r6000: 1.38 };
+
+// appât dessiné au bout de l'hameçon (hx, hy : œillet ; s : taille de l'hameçon)
+function baitSvg(bait, hx, hy, s) {
+  const X = (v) => v.toFixed(1);
+  if (bait === 'asticot') {
+    let g = '';
+    for (const [dx, dy, r] of [[-2, 4, -20], [3, 7, 25], [-1, 10, -8]]) g += `<ellipse cx="${X(hx + dx)}" cy="${X(hy + s * 0.5 + dy)}" rx="4.6" ry="1.9" fill="#efe6cf" stroke="#b9ab88" stroke-width=".5" transform="rotate(${r} ${X(hx + dx)} ${X(hy + s * 0.5 + dy)})"/>`;
+    return g;
+  }
+  if (bait === 'mais') return `<circle cx="${X(hx + 1)}" cy="${X(hy + s * 0.4)}" r="3.6" fill="#f2c230" stroke="#b98a12" stroke-width=".6"/><circle cx="${X(hx + 2)}" cy="${X(hy + s * 0.4 + 6)}" r="3.6" fill="#f2c230" stroke="#b98a12" stroke-width=".6"/>`;
+  if (bait === 'bouillette') return `<line x1="${X(hx)}" y1="${X(hy + s * 1.5)}" x2="${X(hx - 3)}" y2="${X(hy + s * 1.5 + 6)}" stroke="#d8d4c8" stroke-width=".8"/><circle cx="${X(hx - 4)}" cy="${X(hy + s * 1.5 + 11)}" r="6" fill="#c9855a" stroke="#8a4f2e" stroke-width=".8"/><circle cx="${X(hx - 6)}" cy="${X(hy + s * 1.5 + 9)}" r="1.4" fill="#e4b28a"/>`;
+  return `<path d="M${X(hx - 1)} ${X(hy + 1)} c6 3 -5 6 1 9 s-5 6 2 9 s-6 3 -2 7" fill="none" stroke="#d98a96" stroke-width="3" stroke-linecap="round"/>`;
+}
 
 function diagram(a, o) {
   const r = a.rig;
@@ -229,12 +243,12 @@ function diagram(a, o) {
             const fx0 = hx + 2, fy0 = hy + s * 0.9;
             hk = `<g><ellipse cx="${(fx0 + 13).toFixed(1)}" cy="${fy0.toFixed(1)}" rx="12" ry="4.2" fill="#c3ccc9"/><path d="M${(fx0 + 24).toFixed(1)} ${fy0.toFixed(1)} l7 -5 v10z" fill="#9fa9a6"/><circle cx="${(fx0 + 4).toFixed(1)}" cy="${(fy0 - 1).toFixed(1)}" r="1.1" fill="#1a1a1a"/><path d="M${(fx0 + 8).toFixed(1)} ${(fy0 - 3.5).toFixed(1)} h12" stroke="#7d8a86" stroke-width="1"/></g>` + hk;
           } else {
-            hk += `<path d="M${(hx - 1).toFixed(1)} ${(hy + 1).toFixed(1)} c6 3 -5 6 1 9 s-5 6 2 9 s-6 3 -2 7" fill="none" stroke="#d98a96" stroke-width="3" stroke-linecap="round"/>`;
+            hk += baitSvg(r.bait, hx, hy, s);
           }
         }
         under.push(`<g class="part${hl('hook')}${hl('bait')}">${hk}</g>`);
         const lx = hx + (r.bait === 'alevin' && vis('bait') ? 40 : 14);
-        labels.push(`<text class="lbl sm" x="${lx.toFixed(1)}" y="${(hy + 6).toFixed(1)}">Hameçon n°${r.hook}${vis('bait') ? (r.bait === 'alevin' ? ' · vif' : ' · ver') : ''}</text>`);
+        labels.push(`<text class="lbl sm" x="${lx.toFixed(1)}" y="${(hy + 6).toFixed(1)}">Hameçon n°${r.hook}${vis('bait') ? ' · ' + BAIT_NAME[r.bait].toLowerCase() : ''}</text>`);
         if (r.leader !== 'aucun') labels.push(`<text class="lbl sm" x="${FX - 8}" y="${(yKnot + 10).toFixed(1)}" text-anchor="end">${r.leader === 'acier' ? 'Acier' : 'Fluoro'}</text>`);
       }
       // règle de profondeur
@@ -277,6 +291,24 @@ function diagram(a, o) {
     labels.push(`<text class="lbl" x="${bx - 10}" y="${WL - 22}" text-anchor="middle">Bombette ${r.bombette} g</text>`);
     labels.push(`<text class="lbl sm" x="${(bx + fx) / 2}" y="${WL + 18}" text-anchor="middle">bas de ligne ~1,5 m</text>`);
     labels.push(`<text class="lbl" x="${fx}" y="${WL - 16}" text-anchor="middle">Mouche</text>`);
+  } else if (a.mode === 'fond' && threadedAll) {
+    // pêche au fond : la ligne plonge en biais jusqu'au plomb posé sur la vase
+    const ex = FX - 40, px = FX + 60, py = yAt(bAt(px)) - 5;
+    over.push(`<path class="part${hl('line')}" d="M${tip[0].toFixed(1)} ${tip[1].toFixed(1)} Q${((tip[0] + ex) / 2).toFixed(1)} ${(WL - 4).toFixed(1)} ${ex} ${WL}" ${lineAttr}/>`);
+    under.push(`<line x1="${ex}" y1="${WL}" x2="${px - 3}" y2="${(py - 5).toFixed(1)}" ${lineAttr}/>`);
+    const k = Math.cbrt(r.plomb / 20);
+    under.push(`<g class="part${hl('plomb')}" transform="translate(${px} ${py.toFixed(1)}) scale(${k.toFixed(2)})"><path d="M0 -9 C5 -9 7 2 6 4 C5 7 -5 7 -6 4 C-7 2 -5 -9 0 -9z" fill="#8d9296" stroke="#5c6064" stroke-width=".8"/><circle cx="0" cy="-10" r="1.6" fill="none" stroke="#cfcfcf" stroke-width="1"/></g>`);
+    // bas de ligne couché sur le fond jusqu'à l'hameçon
+    const hx = px + 46, hy = yAt(bAt(hx)) - 12;
+    under.push(`<path d="M${px + 3} ${(py - 2).toFixed(1)} Q${px + 24} ${(py + 3).toFixed(1)} ${hx} ${hy.toFixed(1)}" fill="none" ${leaderStroke}/>`);
+    const s = [4, 5.5, 7, 9][a.hookSize - 1];
+    const hk = `<path d="M${hx} ${(hy - 1).toFixed(1)} L${hx} ${(hy + s * 0.9).toFixed(1)} Q${hx} ${(hy + s * 1.6).toFixed(1)} ${(hx + s * 0.6).toFixed(1)} ${(hy + s * 1.6).toFixed(1)} Q${(hx + s * 1.15).toFixed(1)} ${(hy + s * 1.5).toFixed(1)} ${(hx + s * 1.05).toFixed(1)} ${(hy + s * 0.85).toFixed(1)}" fill="none" stroke="#d2d2cc" stroke-width="1.4" stroke-linecap="round"/>`;
+    under.push(`<g class="part${hl('hook')}${hl('bait')}">${baitSvg(r.bait, hx, hy, s)}${hk}</g>`);
+    labels.push(`<text class="lbl" x="${px}" y="${(py - 18).toFixed(1)}" text-anchor="middle">Plomb ${r.plomb} g</text>`);
+    labels.push(`<text class="lbl sm" x="${hx + 14}" y="${(hy + 26).toFixed(1)}" text-anchor="end">Hameçon n°${r.hook} · ${BAIT_NAME[r.bait].toLowerCase()}</text>`);
+    labels.push(`<text class="lbl sm" x="${((tip[0] + ex) / 2).toFixed(1)}" y="${(WL - 14).toFixed(1)}">Fil ${fmtMm(r.line)}</text>`);
+    // le scion, qui montre les touches
+    labels.push(`<g class="part${hl('rod')}"><circle cx="${tip[0].toFixed(1)}" cy="${tip[1].toFixed(1)}" r="7" fill="none" stroke="#ffc65c" stroke-width="1.3" stroke-dasharray="3 2"/><text class="lbl sm" x="${(tip[0] + 10).toFixed(1)}" y="${(tip[1] + 4).toFixed(1)}">Scion : surveille-le !</text></g>`);
   } else if (threadedAll) {
     // fil prêt, rien au bout encore
     over.push(`<line x1="${tip[0].toFixed(1)}" y1="${tip[1].toFixed(1)}" x2="${(tip[0] + 6).toFixed(1)}" y2="${(tip[1] + 26).toFixed(1)}" ${lineAttr}/>`);
@@ -419,7 +451,7 @@ export class Workshop {
     sec('line', 'Fil (corps de ligne)', 'Plus épais : plus solide, mais plus visible et il lance moins loin.',
       `<div class="chips">${LINES.map((l) => chip('line', l.d, fmtMm(l.d), fmtKgS(lineKg(l.d)), l.level)).join('')}</div>`);
     sec('mode', 'Technique', 'Flotteur et appât naturel, leurre qu\'on ramène, ou mouche lancée avec une bombette.',
-      `<div class="chips">${Object.values(MODES).map((m) => chip('mode', m.id, m.name, m.id === 'flotteur' ? 'ver ou vif' : m.id === 'leurre' ? 'à mouliner' : 'en surface', m.level)).join('')}</div>`);
+      `<div class="chips">${Object.values(MODES).map((m) => chip('mode', m.id, m.name, { flotteur: 'appât naturel', leurre: 'à mouliner', bombette: 'en surface', fond: 'scion, carpe' }[m.id], m.level)).join('')}</div>`);
     if (r.mode === 'flotteur') {
       sec('float', 'Flotteur', 'Son poids est sa <b>portance</b> : le plomb qu\'il peut porter.',
         `<div class="chips">${FLOATS.map((f) => chip('float', f.g, f.g + ' g', f.g <= 1 ? 'très sensible' : f.g <= 2 ? 'polyvalent' : f.g <= 4 ? 'stable, vif' : 'gros vif, loin', f.level)).join('')}</div>`);
@@ -433,8 +465,17 @@ export class Workshop {
       sec('hook', 'Hameçon', 'Plus le numéro est grand, plus l\'hameçon est petit.',
         `<div class="chips">${HOOKS.map((h) => chip('hook', h.n, 'n°' + h.n, ['petit', 'moyen', 'gros', 'très gros'][h.size - 1], h.level)).join('')}</div>`);
       const v = this.progress.d.vifs;
-      sec('bait', 'Appât', this.has('bait', 'alevin') ? `Seau à vifs : <b>${v}</b> alevin${v > 1 ? 's' : ''}. Garde de petits gardons ou perches (moins de 200 g) pour le remplir.` : 'Ver de terre. L\'alevin vivant (pour le brochet) arrive au niveau 2.',
-        `<div class="chips">${chip('bait', 'ver', 'Ver', 'tous poissons', 1)}${chip('bait', 'alevin', 'Alevin', this.has('bait', 'alevin') ? `${v} vif${v > 1 ? 's' : ''}` : '', 2)}</div>`);
+      sec('bait', 'Appât', this.has('bait', 'alevin') ? `Seau à vifs : <b>${v}</b> alevin${v > 1 ? 's' : ''}. Garde de petits gardons ou perches (moins de 200 g) pour le remplir.` : 'Ver de terre. Les asticots et l\'alevin vivant (pour le brochet) arrivent au niveau 2.',
+        `<div class="chips">${MODE_BAITS.flotteur.map((b) => chip('bait', b, b === 'alevin' ? 'Alevin' : BAIT_NAME[b], b === 'alevin' && this.has('bait', 'alevin') ? `${v} vif${v > 1 ? 's' : ''}` : BAIT_SUB[b], ({ ver: 1, asticot: 2, mais: 3, alevin: 2 })[b])).join('')}</div>`);
+    } else if (r.mode === 'fond') {
+      sec('plomb', 'Plomb', 'Il emmène l\'appât au fond et le tient en place. Plus lourd : il lance plus loin, mais il faut une canne assez puissante.',
+        `<div class="chips">${PLOMBS.map((p) => chip('plomb', p.g, p.g + ' g', p.g <= 10 ? 'près du bord' : p.g <= 20 ? 'polyvalent' : 'très loin', p.level)).join('')}</div>`);
+      sec('leader', 'Bas de ligne', 'Entre le plomb et l\'hameçon : il reste couché sur le fond.',
+        `<div class="chips">${Object.values(LEADERS).map((x) => chip('leader', x.id, x.name, x.id === 'aucun' ? 'fil direct' : x.id === 'fluoro' ? 'discret' : 'inutile ici', x.level)).join('')}</div>`);
+      sec('hook', 'Hameçon', 'Petit pour les asticots, moyen pour le maïs, gros pour la bouillette.',
+        `<div class="chips">${HOOKS.map((h) => chip('hook', h.n, 'n°' + h.n, ['petit', 'moyen', 'gros', 'très gros'][h.size - 1], h.level)).join('')}</div>`);
+      sec('bait', 'Appât', 'Au fond, on pêche les poissons qui fouillent la vase : tanches, carpes, et la nuit… les lottes.',
+        `<div class="chips">${MODE_BAITS.fond.map((b) => chip('bait', b, BAIT_NAME[b], BAIT_SUB[b], ({ ver: 1, asticot: 2, mais: 3, bouillette: 5 })[b])).join('')}</div>`);
     } else if (r.mode === 'leurre') {
       sec('spoon', 'Cuillère', 'Plus grosse : elle lance plus loin et attire les gros carnassiers.',
         `<div class="chips">${SPOONS.map((s) => chip('spoon', s.n, 'n°' + s.n, s.g + ' g', s.level)).join('')}</div>`);
@@ -518,7 +559,8 @@ export class Workshop {
     const dst = a.dragRatio > 0.6 ? 'bad' : a.dragRatio > 0.45 || a.dragRatio < 0.18 ? 'warn' : 'ok';
     if (!this.g || this.g.i >= GI.drag) html += gauge('Frein', `${fmtKgS(r.drag)} · ${Math.round(a.dragRatio * 100)} %`, a.strength, [a.strength * 0.25, a.strength * 0.4], a.strength * 0.6, Math.min(r.drag, a.strength), `Le fil casse à ${fmtKgS(a.strength)}${a.weakest === 'leader' ? ' (bas de ligne)' : ''}`, dst);
     const disc = a.scores.discret;
-    html += `<div class="sbs">${bar('Distance', a.scores.dist, `≈ ${Math.round(a.castDist + 4)} m`)}${bar('Solidité', a.scores.solid, fmtKgS(a.strength))}${bar('Discrétion', disc, disc > 0.7 ? 'très discret' : disc > 0.45 ? 'discret' : disc > 0.25 ? 'assez visible' : 'très visible')}${bar('Fil en bobine', Math.min(1, a.capacity / 250), a.capacity + ' m')}</div>`;
+    const sens = a.fond ? bar('Scion', a.scores.sens, a.tipSens >= 1.5 ? 'très sensible' : a.tipSens >= 1 ? 'sensible' : 'raide') : '';
+    html += `<div class="sbs">${bar('Distance', a.scores.dist, `≈ ${Math.round(a.castDist + 4)} m`)}${bar('Solidité', a.scores.solid, fmtKgS(a.strength))}${bar('Discrétion', disc, disc > 0.7 ? 'très discret' : disc > 0.45 ? 'discret' : disc > 0.25 ? 'assez visible' : 'très visible')}${bar('Fil en bobine', Math.min(1, a.capacity / 400), a.capacity + ' m')}${sens}</div>`;
     return html;
   }
 
@@ -565,6 +607,8 @@ export class Workshop {
       if (this.rig.float < 4 && this.has('float', 4)) { this.rig.float = 4; this.rig.lead = 3.6; }
       if (this.rig.hook !== 4 && this.has('hook', 4)) this.rig.hook = 4;
     }
+    if (k === 'bait' && v === 'bouillette' && !this.g && this.rig.hook > 8) this.rig.hook = 8;
+    if (k === 'mode' && v === 'fond' && was !== 'fond' && !this.g && !MODE_BAITS.fond.includes(this.rig.bait)) this.rig.bait = 'ver';
     if (this.g) { this.g.touched[k] = true; this.g.msg = ''; }
     this.note = '';
     this._apply();

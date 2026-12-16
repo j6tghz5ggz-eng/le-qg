@@ -100,6 +100,12 @@ export class Progress {
     if (d.released >= 5) win('release5');
     if (['gardon', 'perche', 'truite', 'brochet', 'omble'].every((id) => d.journal[id])) win('all');
     if (sp.id === 'doree') win('legend');
+    if ((sp.id === 'carpe' || sp.id === 'tanche' || sp.id === 'reine') && ctx.mode === 'fond') win('fond');
+    if (fish.kg >= 5) win('heavy');
+    if (sp.id === 'lotte') win('night');
+    if (sp.id === 'cristivomer') win('deep');
+    if (SPECIES.filter((x) => !x.legendary).every((x) => d.journal[x.id])) win('all2');
+    if (sp.id === 'reine') win('queen');
 
     d.log.unshift({ id: sp.id, kg: +fish.kg.toFixed(3), cm: Math.round(fish.cm), kept });
     d.log.length = Math.min(d.log.length, 12);

@@ -80,7 +80,11 @@ function fishGeometry(L) {
     strip(edge, base);
   };
   const H = L.h;
-  if (L.spiny) {
+  if (L.lota) {
+    // lotte : petite première dorsale, puis longues dorsale et anale jusqu'à la queue
+    dorsal(0.3, 0.38, H * 0.45, (t) => Math.sin(t * Math.PI));
+    dorsal(0.42, 0.82, H * 0.5, (t) => Math.sin(Math.min(1, t * 8) * Math.PI / 2) * (1 - 0.25 * t));
+  } else if (L.spiny) {
     dorsal(0.27, 0.5, H * 0.55, (t) => Math.sin(Math.min(1, t * 2.2) * Math.PI / 2) * (1 - t * 0.55), 1);
     dorsal(0.53, 0.7, H * 0.42, (t) => Math.sin(Math.min(1, t * 2) * Math.PI / 2) * (1 - t * 0.6));
   } else if (L.pike) {
@@ -89,17 +93,18 @@ function fishGeometry(L) {
     dorsal(0.36, 0.52, H * 0.62, (t) => Math.sin(Math.min(1, t * 2.5) * Math.PI / 2) * (1 - t * 0.6));
   }
   if (L.adipose) dorsal(0.71, 0.77, H * 0.16, (t) => Math.sin(t * Math.PI));
-  if (L.pike) anal(0.67, 0.8, H * 0.7); else anal(0.58, 0.7, H * 0.45);
+  if (L.lota) anal(0.46, 0.82, H * 0.75);
+  else if (L.pike) anal(0.67, 0.8, H * 0.7); else anal(0.58, 0.7, H * 0.45);
 
   // nageoire caudale (fourchue sauf brochet)
   {
     const base = [], edge = [];
     const n = 10, ph = hh(UMAX) * 0.95, Ht = H * (L.pike ? 0.95 : 1.05);
-    const fork = L.pike ? 0.015 : L.spiny ? 0.05 : 0.065;
+    const fork = L.pike ? 0.015 : L.round ? 0.004 : L.spiny ? 0.05 : 0.065;
     for (let k = 0; k <= n; k++) {
       const t = k / n, s = t * 2 - 1;
       base.push([0, s * ph, 0.5 - UMAX + 0.01, UMAX, 0]);
-      const ez = 0.5 - UMAX - 0.17 + fork * Math.pow(1 - Math.abs(s), 1.4) - (L.pike ? 0.03 * (1 - Math.abs(s)) : 0);
+      const ez = 0.5 - UMAX - 0.17 + fork * Math.pow(1 - Math.abs(s), 1.4) - (L.pike || L.round ? 0.035 * (1 - s * s) : 0);
       edge.push([0, s * Ht, ez, 1.0, 1]);
     }
     strip(base, edge);
@@ -136,6 +141,19 @@ function fishGeometry(L) {
     e.translate(sd * ww(ue) * 0.86, hh(ue) * 0.28, 0.5 - ue);
     parts.push(e);
   }
+  // barbillons (carpe, lotte) : deux petits filaments sous la bouche
+  if (L.barbel) {
+    for (const sd of (L.lota ? [0] : [-1, 1])) {
+      const b = new THREE.CylinderGeometry(0.0045, 0.0018, L.lota ? 0.05 : 0.04, 5);
+      b.deleteAttribute('uv');
+      b.rotateX(L.lota ? 0.5 : 1.1); b.rotateZ(sd * 0.5);
+      b.translate(sd * ww(0.03) * 0.5, -hh(0.03) * 0.75 - 0.015, 0.49);
+      const fa = new Float32Array(b.attributes.position.count * 3);
+      for (let i = 0; i < b.attributes.position.count; i++) { fa[i * 3] = 0.02; fa[i * 3 + 1] = 0.6; fa[i * 3 + 2] = 1; }
+      b.setAttribute('aFish', new THREE.BufferAttribute(fa, 3));
+      parts.push(b);
+    }
+  }
   const all = mergeGeometries(parts);
   all.computeBoundingSphere();
   all.boundingSphere.radius += 0.2; // la queue bouge
@@ -150,7 +168,8 @@ export function fishMaterial(sp) {
     uSwim: { value: 0 }, uAmp: { value: 0.4 }, uBend: { value: 0 },
     cBack: { value: new THREE.Color(L.back) }, cSide: { value: new THREE.Color(L.side) },
     cBelly: { value: new THREE.Color(L.belly) }, cFin: { value: new THREE.Color(L.fin) },
-    uPattern: { value: L.pattern }
+    uPattern: { value: L.pattern },
+    uLamp: { value: 0 }     // lampe frontale du pêcheur (poisson sorti de l'eau, la nuit)
   };
   const mat = new THREE.MeshStandardMaterial({
     roughness: 0.32, metalness: L.metal, side: THREE.DoubleSide, transparent: true, depthWrite: true
@@ -171,7 +190,7 @@ export function fishMaterial(sp) {
       .replace('#include <common>', /* glsl */`#include <common>
         varying vec3 vFish;
         uniform vec3 cBack, cSide, cBelly, cFin;
-        uniform float uPattern;
+        uniform float uPattern, uLamp;
         vec2 fh22(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
         // distance au point le plus proche d'une grille aléatoire (taches)
         vec3 cells(vec2 p) {
@@ -191,7 +210,7 @@ export function fishMaterial(sp) {
         vec3 col;
         float fRough = 0.3;
         if (part > 1.5) {
-          vec3 iris = pat == 0 ? vec3(0.5, 0.05, 0.02) : (pat == 4 ? vec3(0.4, 0.4, 0.38) : vec3(0.55, 0.38, 0.08));
+          vec3 iris = (pat == 0 || pat == 7) ? vec3(0.62, 0.07, 0.03) : ((pat == 4 || pat == 8) ? vec3(0.4, 0.4, 0.38) : vec3(0.55, 0.38, 0.08));
           col = fv > 0.88 ? vec3(0.004) : (fv > 0.6 ? iris : vec3(0.02, 0.02, 0.015));
           fRough = 0.06;
         } else if (part > 0.5) {
@@ -228,6 +247,37 @@ export function fishMaterial(sp) {
             vec3 c1 = cells(q * vec2(28.0, 28.0));
             float spot = (1.0 - smoothstep(0.1, 0.15, c1.x)) * smoothstep(-0.4, -0.1, fv) * step(0.15, fu);
             col = mix(col, vec3(0.95, 0.75, 0.62), spot * 0.85);
+          } else if (pat == 6) {
+            // grosses écailles bordées de sombre (carpe, chevesne)
+            vec2 sg = vec2(fu * 26.0, fv * 8.0);
+            sg.x += 0.5 * mod(floor(sg.y), 2.0);
+            vec2 cf = fract(sg);
+            float rr = length(vec2(cf.x, (cf.y - 0.5) * 1.15));
+            float edge = smoothstep(0.72, 0.97, rr) * step(0.12, fu) * step(fu, 0.86);
+            col *= 1.0 - 0.38 * edge;
+            col *= 1.0 + 0.08 * (1.0 - rr);
+          } else if (pat == 7) {
+            // tanche : peau lisse et grasse, reflets dorés sur le ventre
+            col = mix(col, vec3(0.62, 0.55, 0.22), (1.0 - smoothstep(-0.7, -0.2, fv)) * 0.35);
+          } else if (pat == 8) {
+            // cristivomer : semis de taches pâles
+            vec3 c1 = cells(q * vec2(38.0, 38.0));
+            float spot = (1.0 - smoothstep(0.13, 0.21, c1.x)) * smoothstep(-0.5, -0.1, fv) * step(0.1, fu);
+            col = mix(col, vec3(0.86, 0.85, 0.78), spot * 0.8);
+          } else if (pat == 9) {
+            // lotte : robe marbrée
+            vec3 c1 = cells(q * vec2(13.0, 13.0));
+            float mott = smoothstep(0.18, 0.46, c1.x);
+            col = mix(col * 0.55, col, mott * 0.85 + 0.15 * smoothstep(-0.2, -0.7, fv));
+          } else if (pat == 10) {
+            // carpe miroir : peau nue et quelques écailles géantes le long du dos et de la ligne latérale
+            vec2 sg = vec2(fu * 10.0, fv * 3.2);
+            vec2 cf = fract(sg);
+            float row = (1.0 - smoothstep(0.1, 0.18, abs(fv - 0.72))) + (1.0 - smoothstep(0.1, 0.16, abs(fv - 0.12)));
+            float sc1 = row * step(0.18, fu) * step(fu, 0.8) * step(0.35, fh22(floor(sg)).x);
+            float rr = length(vec2(cf.x, (cf.y - 0.5) * 1.2));
+            col = mix(col, col * 1.35 + vec3(0.05, 0.035, 0.0), sc1 * (1.0 - smoothstep(0.75, 0.95, rr)));
+            col *= 1.0 - 0.4 * sc1 * smoothstep(0.78, 0.96, rr);
           }
           // ligne latérale, opercule, bouche
           col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.03, abs(fv - 0.12))) * step(0.22, fu) * step(fu, 0.8);
@@ -241,6 +291,7 @@ export function fishMaterial(sp) {
         }
         diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
+      .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uLamp;\n#include <opaque_fragment>')
       .replace('gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vW);', /* glsl */`
         gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vW);
         float dUnder = max(0.0, -vW.y);
@@ -251,7 +302,7 @@ export function fishMaterial(sp) {
           gl_FragColor.a *= (1.0 - Fr) * exp(-dUnder * 1.1);
         }`);
   };
-  mat.customProgramCacheKey = () => 'fish-v1';
+  mat.customProgramCacheKey = () => 'fish-v3';
   mat.userData.u = u;
   return mat;
 }

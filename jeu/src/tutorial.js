@@ -61,7 +61,7 @@ const STEPS = [
     t: 'Tourne-toi vers le large. Maintiens le gros bouton <b>Action</b> : la jauge monte et descend. Relâche quand elle est en haut.',
     enter: (T) => {
       const g = T.fishing.gear;
-      if (T.fishing.baitId !== 'ver' || (g.balance && g.balance.state === 'coule') || g.overload) T.fishing.useStarterRig();
+      if (T.fishing.rig.mode !== 'flotteur' || T.fishing.baitId !== 'ver' || (g.balance && g.balance.state === 'coule') || g.overload) T.fishing.useStarterRig();
       T.fishing.tuto = { forcedBite: { sp: 'perche', kg: 0.42, nibbles: 2, window: 2.8, delay: 3.2 }, fightOpts: { forgiving: true, minStam: 0.4, noLand: true } };
       if (T.fishing.state === 'waiting') T.done();
     },

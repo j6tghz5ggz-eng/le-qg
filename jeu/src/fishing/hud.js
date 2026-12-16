@@ -29,7 +29,8 @@ export class FishHud {
     else if (state === 'ready') t = k('Maintiens <kbd>clic</kbd> ou <kbd>E</kbd> pour armer · <kbd>B</kbd> montage · <kbd>F</kbd> ranger', 'Maintiens <b>Action</b> pour armer le lancer');
     else if (state === 'charging') t = k('Relâche pour lancer', 'Relâche pour lancer');
     else if (state === 'waiting') {
-      if (bait === 'ver') t = k('Surveille le bouchon · <kbd>clic</kbd> quand il coule · maintiens pour ramener · <kbd>R</kbd> tout ramener', 'Touche <b>Action</b> quand le bouchon coule · <b>Ramener</b> pour relancer');
+      if (fishing && fishing.gear && fishing.gear.fond) t = k('Surveille le scion, le bout de la canne · <kbd>clic</kbd> quand il plonge · <kbd>R</kbd> ramener', 'Surveille le scion (le bout de la canne) · touche <b>Action</b> quand il plonge');
+      else if (bait === 'ver' || bait === 'asticot' || bait === 'mais') t = k('Surveille le bouchon · <kbd>clic</kbd> quand il coule · maintiens pour ramener · <kbd>R</kbd> tout ramener', 'Touche <b>Action</b> quand le bouchon coule · <b>Ramener</b> pour relancer');
       else if (bait === 'alevin') t = k('Pêche au vif : quand le flotteur part sur le côté, attends qu\'il plonge, puis <kbd>clic</kbd> · <kbd>R</kbd> ramener', 'Quand le flotteur part, attends qu\'il plonge, puis touche <b>Action</b>');
       else if (bait === 'cuillere') t = k('Maintiens <kbd>clic</kbd> pour mouliner doucement · re-clique quand ça tape · <kbd>R</kbd> ramener', 'Maintiens <b>Action</b> pour mouliner · re-touche quand ça tape');
       else t = k('Ferre dès que l\'eau éclate sur la mouche · <kbd>R</kbd> ramener', 'Touche <b>Action</b> dès que l\'eau éclate sur la mouche');
@@ -172,11 +173,13 @@ export class FishHud {
   isOpen(which) { return !(which === 'journal' ? this.el.journal : this.el.bag).hidden; }
 }
 
-const BAIT_HINT = { ver: 'au ver', cuillere: 'à la cuillère', mouche: 'à la mouche', alevin: 'au vif' };
+const BAIT_HINT = { ver: 'au ver', cuillere: 'à la cuillère', mouche: 'à la mouche', alevin: 'au vif', asticot: 'aux asticots', mais: 'au maïs', bouillette: 'à la bouillette' };
 function hintFor(sp) {
   const b = Object.entries(sp.baits).sort((a, c) => c[1] - a[1])[0][0];
+  if (sp.id === 'reine') return 'On parle d\'une ombre énorme qui fouille la vase la nuit… et qui ne regarde que les bouillettes.';
   if (sp.legendary) return 'Une rumeur parle d\'un éclat doré au crépuscule, au-dessus des eaux profondes.';
-  const depth = sp.depth[0] >= 4 ? 'en eau profonde' : sp.depth[1] <= 5 ? 'près du bord' : 'à mi-profondeur';
-  const layer = sp.layer >= 0.75 ? ', appât près du fond' : sp.layer <= 0.35 ? ', appât près de la surface' : '';
-  return `Indice : plutôt ${depth}${layer}, ${BAIT_HINT[b]}.`;
+  const depth = sp.depth[0] >= 6 ? 'au plus profond du lac' : sp.depth[0] >= 4 ? 'en eau profonde' : sp.depth[1] <= 5 ? 'près du bord' : 'à mi-profondeur';
+  const layer = sp.layer >= 0.98 ? ', appât posé au fond' : sp.layer >= 0.75 ? ', appât près du fond' : sp.layer <= 0.35 ? ', appât près de la surface' : '';
+  const when = sp.onlyNight ? ', seulement la nuit' : sp.night ? ', surtout la nuit' : '';
+  return `Indice : plutôt ${depth}${layer}, ${BAIT_HINT[b]}${when}.`;
 }

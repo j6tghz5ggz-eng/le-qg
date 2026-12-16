@@ -12,7 +12,7 @@ export class Lake extends THREE.Mesh {
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         mirrorSampler: { value: rt.texture }, normalSampler: { value: normals }, textureMatrix: { value: textureMatrix },
-        uTime: U.uTime, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uHeight: U.uHeight, uSunVis: U.uSunVis,
+        uTime: U.uTime, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uMoonDir: U.uMoonDir, uMoonCol: U.uMoonCol, uHeight: U.uHeight, uSunVis: U.uSunVis,
         uFogAway: U.uFogAway, uFogSide: U.uFogSide, uFogSun: U.uFogSun, uFogDensity: U.uFogDensity, uFogFalloff: U.uFogFalloff
       },
       vertexShader: /* glsl */`
@@ -29,6 +29,7 @@ export class Lake extends THREE.Mesh {
         uniform sampler2D mirrorSampler, normalSampler, uHeight;
         uniform float uTime;
         uniform vec3 uSunCol;
+        uniform vec3 uMoonDir, uMoonCol;
         varying vec4 mirrorCoord;
         varying vec3 vW;
         vec3 waterSlope(vec2 p) {
@@ -62,6 +63,9 @@ export class Lake extends THREE.Mesh {
           float nh = max(dot(N, Hh), 0.0);
           float spec = pow(nh, 1400.0) * 90.0 + pow(nh, 160.0) * 2.0;
           vec3 sunSpec = uSunCol * spec * sv * shore * step(0.0, uSunDir.y);
+          // reflet de la lune : un chemin argenté sur l'eau la nuit
+          float nm = max(dot(N, normalize(uMoonDir + V)), 0.0);
+          sunSpec += uMoonCol * (pow(nm, 700.0) * 30.0 + pow(nm, 80.0) * 0.8) * shore;
 
           float path = depth / max(V.y, 0.06);
           float T = exp(-path * 0.42);
