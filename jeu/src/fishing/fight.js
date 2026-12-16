@@ -1,6 +1,7 @@
 // Combat avec le poisson (logique pure, sans rendu) : tension du fil, frein, rushs,
 // charges vers le pêcheur (le fil devient mou), sauts, fatigue du poisson.
 //
+// gear : { line (kg tenus en combat), reel (vitesse de moulinage m/s), spool (m de fil), slip (tension où le frein glisse) }
 // À chaque pas : input = { reel: bool, lean: -1..1 } (lean > 0 : canne penchée à droite).
 // Le poisson tire d'un côté (side) : pencher la canne du côté opposé le fatigue et soulage le fil.
 
@@ -9,8 +10,10 @@ export class Fight {
     this.sp = fish.sp;
     this.kg = fish.kg;
     this.rod = rod;
+    this.slip = rod.slip ?? 0.9;      // réglage du frein
     this.rand = rand;
-    this.opts = opts;                 // tutoriel : { forgiving, minStam }
+    this.opts = opts;                 // tutoriel : { forgiving, minStam, noLand } · montage : { cut, unhookRisk }
+    this.cutAt = opts.cut && !opts.forgiving ? 1.2 + rand() * 5 : Infinity;
     this.D = dist;                    // distance du poisson (m)
     this.stam = 1;                    // énergie du poisson
     this.tension = 0.25;
@@ -25,7 +28,7 @@ export class Fight {
     this.stress = 0;                  // le poisson file sur le côté sans être contré
     this.jumpRisk = false;
     this.jumps = 0;
-    this.result = null;               // 'landed' | 'break' | 'unhook' | 'spool' | 'snag'
+    this.result = null;               // 'landed' | 'break' | 'unhook' | 'spool' | 'snag' | 'cut'
     this.reason = '';
     this.counter = 0;
     this.slipping = false;
@@ -121,12 +124,14 @@ export class Fight {
     }
     target += Math.sin(this.t * 7.3) * 0.025 + Math.sin(this.t * 2.1) * 0.03;
     this.tension += (target - this.tension) * (1 - Math.exp(-dt * 7));
-    // frein du moulinet : au-delà de 0,9 le fil glisse (le poisson prend du fil)
+    // frein du moulinet : au-delà du réglage, le fil glisse (le poisson prend du fil).
+    // Frein trop serré : le fil casse avant de glisser. Trop desserré : le poisson prend du fil sans arrêt.
     this.slipping = false;
-    if (this.tension > 0.9) {
+    const slip = this.slip;
+    if (this.tension > slip) {
       this.slipping = true;
-      this.D += (this.tension - 0.9) * 10 * dt;
-      if (!reel) this.tension = Math.min(this.tension, 0.94);
+      this.D += (this.tension - slip) * 10 * dt;
+      this.tension = Math.min(this.tension, slip + (reel ? 0.3 : 0.04));
     }
     this.tension = Math.max(0, this.tension);
 
@@ -143,6 +148,13 @@ export class Fight {
     if (this.slack > 2.6) {
       if (this.opts.forgiving) { this.slack = 1.2; this.events.push('nearslack'); }
       else return this._end('unhook', 'Fil mou : le poisson s\'est décroché. Mouline quand il revient vers toi !');
+    }
+
+    // dents du brochet sur un fil sans bas de ligne acier
+    if (this.t > this.cutAt) return this._end('cut', 'Le brochet a coupé ton fil avec ses dents ! Mets un bas de ligne en acier dans l\'atelier.');
+    // hameçon trop petit pour sa bouche : il se décroche pendant les rushs
+    if (this.opts.unhookRisk && !this.opts.forgiving && this.mode === 'rush' && this.rand() < this.opts.unhookRisk * dt) {
+      return this._end('unhook', 'Il s\'est décroché : ton hameçon était trop petit pour sa bouche. Prends un numéro plus petit (hameçon plus gros).');
     }
 
     // le poisson part sur le côté sans être contré : il finit par se réfugier dans les herbes

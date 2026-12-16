@@ -163,6 +163,15 @@ export class Tackle {
     this.fly = fly;
     scene.add(fly);
 
+    // --- bombette (bulle à moitié remplie d'eau qui donne du poids pour lancer la mouche)
+    this.bomb = new THREE.Mesh(new THREE.SphereGeometry(0.018, 14, 10), patched(new THREE.MeshStandardMaterial({
+      color: 0xe8f2ee, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.6, emissive: 0xffffff, emissiveIntensity: 0.08
+    }), 'bomb-v1'));
+    this.bomb.scale.set(1, 0.8, 1.4);
+    scene.add(this.bomb);
+    this.floatSize = 1;
+    this.bombSize = 1;
+
     this.bait = 'ver';
     this.setBait('ver');
     this.shown = 0;          // 0 rangée, 1 en main
@@ -182,7 +191,7 @@ export class Tackle {
     this.setVisible(false);
   }
 
-  get terminal() { return this.bait === 'ver' ? this.float : this.bait === 'cuillere' ? this.lure : this.fly; }
+  get terminal() { return this.bait === 'ver' || this.bait === 'alevin' ? this.float : this.bait === 'cuillere' ? this.lure : this.fly; }
 
   get reflectHidden() { return [this.line]; }
 
@@ -197,9 +206,17 @@ export class Tackle {
 
   setBait(id) {
     this.bait = id;
-    this.float.visible = id === 'ver' && this.visible;
+    this.float.visible = (id === 'ver' || id === 'alevin') && this.visible;
     this.lure.visible = id === 'cuillere' && this.visible;
-    this.fly.visible = id === 'mouche' && this.visible;
+    this.fly.visible = this.bomb.visible = id === 'mouche' && this.visible;
+  }
+
+  // Taille du flotteur, de la cuillère et de la bombette, opacité du fil selon son diamètre.
+  setRig(rig) {
+    this.floatSize = Math.cbrt(rig.float / 2);
+    this.lure.scale.setScalar(1.6 * [0.8, 1, 1.25][rig.spoon - 1]);
+    this.bombSize = Math.cbrt(rig.bombette / 10);
+    this.lineMat.opacity = Math.min(0.92, 0.62 + (rig.line - 0.14) * 1.3);
   }
 
   setVisible(v) {

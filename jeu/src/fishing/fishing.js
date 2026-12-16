@@ -4,7 +4,8 @@
 //         → waiting (ligne à l'eau) → fight (poisson ferré) → landing → caught (fiche) → ready
 //         retrieve : on ramène la ligne sans poisson.
 import * as THREE from 'three';
-import { BAITS, RODS, speciesWeights, pickSpecies, rollFish, timeFactor, SPECIES_BY_ID } from './species.js';
+import { BAITS, speciesWeights, pickSpecies, rollFish, timeFactor, SPECIES_BY_ID } from './species.js';
+import { RODS, DEFAULT_RIG, analyze, baitOf, speciesMod, unhookRisk, f1 } from './tackle.js';
 import { Fight } from './fight.js';
 import { Tackle } from './rod.js';
 import { makeFish } from './fishmesh.js';
@@ -46,8 +47,8 @@ export class Fishing {
     this.result = null;
     this.zoom = 0;
     this.stats = { reelGain: 0, counterT: 0, high: false, relaxed: false, lureT: 0 };
-    if (!this.setRod(progress.d.rod)) this.setRod('bambou');
-    if (!this.setBait(progress.d.bait)) this.setBait('ver');
+    this.sinkT = 0;           // flotteur trop plombé : il coule
+    this.setRig(progress.d.rig, false);
     player.lookHook = (dx) => this._lookHook(dx);
     this._v = new THREE.Vector3();
   }
@@ -59,25 +60,30 @@ export class Fishing {
   get bait() { return BAITS[this.baitId]; }
   get busy() { return !['off', 'ready'].includes(this.state); }
 
-  setRod(id) {
-    if (!this.progress.hasRod(id)) return false;
-    this.rodId = id;
-    this.progress.d.rod = id; this.progress.save();
-    this.tackle.setRodColor(RODS[id].color);
+  // Monte la ligne : canne, moulinet, fil, flotteur, plombée… (voir tackle.js).
+  setRig(rig, save = true, force = false) {
+    if (this.busy && this.gear && !force) return false;
+    const r = this.progress.setRig(rig, save);
+    const prevBait = this.baitId;
+    this.rig = r;
+    this.gear = analyze(r, { vifs: this.progress.d.vifs });
+    this.rodId = r.rod;
+    this.baitId = baitOf(r);
+    this.tackle.setRodColor(RODS[r.rod].color);
+    this.tackle.setBait(this.baitId);
+    this.tackle.setRig(r);
+    if (prevBait !== undefined && prevBait !== this.baitId) this.emit('bait', this.baitId);
     this.emit('gear');
     return true;
   }
 
-  setBait(id) {
-    if (!this.progress.hasBait(id)) return false;
+  // Montage de départ (tutoriel, nouvelle partie) : flotteur 2 g, ver, hameçon n°12.
+  useStarterRig() {
     if (this.busy) return false;
-    this.baitId = id;
-    this.progress.d.bait = id; this.progress.save();
-    this.tackle.setBait(id);
-    this.emit('bait', id);
-    this.emit('gear');
-    return true;
+    return this.setRig({ ...DEFAULT_RIG, rod: this.progress.has('rod', this.rig.rod) ? this.rig.rod : 'bambou' });
   }
+
+  refreshGear() { this.gear = analyze(this.rig, { vifs: this.progress.d.vifs }); }
 
   _set(state) {
     this.state = state;
@@ -117,6 +123,10 @@ export class Fishing {
     const s = this.state;
     if (s === 'off') { this.emit('toast', { text: 'Sors ta canne d\'abord (F)', kind: 'info' }); return; }
     if (s === 'ready') {
+      if (this.baitId === 'alevin' && this.progress.d.vifs <= 0) {
+        this.emit('toast', { text: 'Ton seau à vifs est vide ! Garde de petits gardons ou de petites perches, ou change de montage dans l\'atelier.', kind: 'warn', dur: 4 });
+        return;
+      }
       this.chargeT = 0; this.power = 0;
       this._set('charging');
       this.emit('charge');
@@ -124,6 +134,7 @@ export class Fishing {
     }
     if (s === 'waiting') {
       if (this.plan && this.plan.phase === 'take') { this._hook(); return; }
+      if (this.plan && this.plan.phase === 'run') { this._early('Trop tôt ! Le brochet n\'avait pas encore avalé le vif. Attends que le flotteur plonge.'); return; }
       if (this.plan) { this._early(); return; }
       if (this.baitId !== 'cuillere' && this.stateT < 0.5) return;
       // ferrage dans le vide : petit coup de canne
@@ -147,7 +158,20 @@ export class Fishing {
     const p = this.power;
     if (p < 0.06 || this.chargeT < 0.18) { this._set('ready'); return; }
     const yaw = this.player.yaw, pitch = this.player.pitch;
-    const maxD = this.rod.cast * (this.baitId === 'mouche' ? 0.75 : 1);
+    const g0 = this.gear;
+    // montage trop lourd pour la canne : un lancer appuyé le fait casser
+    if (g0.overload && p > 0.8 && !this.tuto) {
+      this.audio.whoosh(p);
+      this.audio.snap();
+      if (this.baitId === 'alevin') this.progress.useVif();
+      this.tackle.target.pitch = 0.2; this.tackle.target.fast = true;
+      setTimeout(() => { this.tackle.target.fast = false; }, 200);
+      this._set('ready');
+      this.emit('snapoff');
+      this.emit('toast', { text: `Crac ! ${f1(g0.castW)} g, c'est trop lourd pour ta canne (${g0.rod.cw[0]} à ${g0.rod.cw[1]} g) : le montage est parti. Allège-le dans l'atelier, ou lance plus doucement.`, kind: 'warn', dur: 5 });
+      return;
+    }
+    const maxD = g0.castDist;
     let dist = (4 + p * maxD) * THREE.MathUtils.clamp(1 + pitch * 0.7, 0.55, 1.25);
     const side = (Math.random() - 0.5) * 0.06 * dist;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
@@ -186,8 +210,15 @@ export class Fishing {
       if (this.baitId !== 'mouche') this.fx.splash(f.to.x, f.to.z, 6, 0.4);
       this.plan = null;
       this.reelT = 0;
+      this.sinkT = 0;
       this._set('waiting');
       this.tackle.target.fast = false;
+      // la sonde : profondeur du fond et de l'appât
+      if (this.gear.float && !this.tuto) {
+        const r = this.rig, bottom = r.depth >= depth - 0.05;
+        const lying = this.gear.balance.state === 'sous' ? ' · flotteur couché : ajoute du plomb' : '';
+        this.emit('toast', { text: `Sonde : ${f1(depth)} m d'eau · appât à ${f1(Math.min(r.depth, depth))} m${bottom ? ', posé sur le fond' : ''}${lying}`, kind: lying ? 'warn' : 'info', dur: lying ? 4.2 : 3.2 });
+      }
     }
     this.emit('cast', info);
   }
@@ -205,36 +236,48 @@ export class Fishing {
       sp = SPECIES_BY_ID[forced.sp];
       fish = { sp, kg: forced.kg, cm: Math.cbrt(100 * forced.kg * 1000 / sp.K) };
     } else {
-      const w = speciesWeights(this.baitId, depth, this.sky.dir.y, this._nearRise(this.term));
+      const w = speciesWeights(this.baitId, depth, this.sky.dir.y, this._nearRise(this.term), this._mod(depth));
       sp = pickSpecies(w, Math.random());
       if (!sp) return null;
-      fish = { sp, ...rollFish(sp, Math.random(), Math.random()) };
+      // un vif attire les gros poissons
+      const r1 = this.baitId === 'alevin' ? Math.pow(Math.random(), 0.6) : Math.random();
+      fish = { sp, ...rollFish(sp, r1, Math.random()) };
     }
     const nb = this.baitId === 'ver' ? (forced ? forced.nibbles : sp.nibbles[0] + Math.floor(Math.random() * (sp.nibbles[1] - sp.nibbles[0] + 1))) : 0;
+    const bal = this.gear.balance;
+    let win = sp.window * (this.baitId === 'mouche' ? 0.85 : 1) * (bal ? bal.window : 1);
+    if (this.baitId === 'alevin') win = 2.4;
     return {
       fish, nibbles: nb, phase: 'gap', t: forced ? forced.delay : 0.3 + Math.random() * 0.6,
-      window: forced ? forced.window : sp.window * (this.baitId === 'mouche' ? 0.85 : 1), forced: !!forced
+      window: forced ? forced.window : win, forced: !!forced
     };
+  }
+
+  // effet du montage sur chaque espèce (discrétion, hameçon, couche d'eau…)
+  _mod(depth) {
+    const g = this.gear;
+    return (sp) => speciesMod(g, sp, depth);
   }
 
   _biteRate() {
     const b = this.baitId;
     const depth = Math.max(0, -this.field.sample(this.term.x, this.term.z));
     const near = this._nearRise(this.term);
-    const w = speciesWeights(b, depth, this.sky.dir.y, near).reduce((a, c) => a + c, 0);
-    const base = b === 'ver' ? 1 / 11 : b === 'cuillere' ? 1 / 8 : 1 / 13;
+    if (this.gear.balance && this.gear.balance.state === 'coule') return 0;
+    const w = speciesWeights(b, depth, this.sky.dir.y, near, this._mod(depth)).reduce((a, c) => a + c, 0);
+    const base = b === 'ver' ? 1 / 11 : b === 'cuillere' ? 1 / 8 : b === 'alevin' ? 1 / 10 : 1 / 13;
     let rate = base * timeFactor(this.sky.dir.y) * THREE.MathUtils.clamp(w, 0.15, 1.4);
     if (near) rate *= b === 'mouche' ? 2.6 : 1.7;
     if (this.scare > 0) rate *= 0.12;
     return rate;
   }
 
-  _early() {
+  _early(msg) {
     this.plan = null;
     this.scare = 5;
     this.audio.chime('fail');
     this.emit('early');
-    this.emit('toast', { text: 'Trop tôt ! Le poisson a eu peur. Attends que le bouchon s\'enfonce.', kind: 'warn' });
+    this.emit('toast', { text: msg || 'Trop tôt ! Le poisson a eu peur. Attends que le bouchon s\'enfonce.', kind: 'warn', dur: msg ? 3.6 : 2.6 });
   }
 
   _hook() {
@@ -242,8 +285,16 @@ export class Fishing {
     const forced = this.plan.forced;
     this.plan = null;
     const dist = Math.max(4, Math.hypot(this.term.x - this.player.pos.x, this.term.z - this.player.pos.z));
-    const opts = forced && this.tuto ? this.tuto.fightOpts || {} : {};
-    this.fight = new Fight(fish, this.rod, dist, Math.random, opts);
+    const g = this.gear;
+    let opts;
+    if (forced && this.tuto) opts = this.tuto.fightOpts || {};
+    else {
+      // brochet sans bas de ligne acier : ses dents peuvent couper le fil
+      const cutP = fish.sp.id === 'brochet' && !g.steel ? Math.max(0.35, 0.75 - (g.rig.line - 0.14) * 1.5) : 0;
+      opts = { cut: Math.random() < cutP, unhookRisk: unhookRisk(g, fish.sp) };
+    }
+    const gear = { line: g.strength * 0.75, reel: g.reel.speed, spool: Math.max(30, g.capacity * 0.55), slip: g.slip };
+    this.fight = new Fight(fish, gear, dist, Math.random, opts);
     this.fish = fish;
     this.fishBaseYaw = Math.atan2(this.term.x - this.player.pos.x, this.term.z - this.player.pos.z);
     this.fishPos = this.term.clone();
@@ -276,6 +327,7 @@ export class Fishing {
     if (this.state !== 'caught' || this.decided) return;
     this.decided = true;
     const res = this.progress.addCatch(this.fish, keep, { bait: this.baitId, sunY: this.sky.dir.y });
+    this.refreshGear();
     this.result = { keep, ...res };
     this.audio.chime(res.levelUp ? 'level' : 'step');
     this.emit('decided', { fish: this.fish, ...this.result });
@@ -417,6 +469,21 @@ export class Fishing {
     const depth = -this.field.sample(this.term.x, this.term.z);
     const plan = this.plan;
     const moving = this.holding && !plan;
+    // flotteur trop plombé : il coule, aucune touche possible
+    const bal = this.gear.balance;
+    if (bal && bal.state === 'coule' && !moving) {
+      const t0 = this.sinkT;
+      this.sinkT += dt;
+      if (t0 < 1.6 && this.sinkT >= 1.6) {
+        this.emit('toast', { text: 'Ton flotteur a coulé : trop de plomb pour lui ! Ramène ta ligne et allège la plombée dans l\'atelier de montage.', kind: 'warn', dur: 5 });
+        this.emit('sunk');
+      }
+    }
+    // vif : l'alevin bouge sous le flotteur
+    if (b === 'alevin' && !moving && (!plan || plan.phase === 'gap')) {
+      this.term.x += Math.sin(this.time * 0.7) * Math.sin(this.time * 1.9) * dt * 0.12;
+      this.term.z += Math.cos(this.time * 0.53) * Math.sin(this.time * 1.3) * dt * 0.12;
+    }
     if (moving) {
       const dx = P.pos.x - this.term.x, dz = P.pos.z - this.term.z, d = Math.hypot(dx, dz);
       const sp = (b === 'cuillere' ? 1.2 : 1.5) * dt;
@@ -442,6 +509,25 @@ export class Fishing {
       return;
     }
     plan.t -= dt;
+    if (plan.phase === 'gap' && plan.t <= 0 && b === 'alevin' && !plan.ran) {
+      // le brochet saisit le vif en travers et part avec : on attend qu'il l'avale
+      plan.ran = true;
+      plan.phase = 'run'; plan.t = 1.8 + Math.random() * 1.2;
+      const a = Math.random() * Math.PI * 2;
+      plan.dir = { x: Math.cos(a), z: Math.sin(a) };
+      this.progress.useVif();
+      this.refreshGear();
+      this.audio.tick();
+      this.fx.ring(this.term.x, this.term.z, 0.3);
+      this.emit('run');
+      this.emit('toast', { text: 'Le flotteur part sur le côté… Un carnassier a pris le vif. Attends qu\'il plonge !', kind: 'info', dur: plan.t });
+      return;
+    }
+    if (plan.phase === 'run') {
+      this.term.x += plan.dir.x * dt * 0.5; this.term.z += plan.dir.z * dt * 0.5;
+      if (plan.t > 0) return;
+      plan.t = 0; plan.phase = 'gap';
+    }
     if (plan.phase === 'gap' && plan.t <= 0) {
       if (plan.nibbles > 0) {
         plan.phase = 'nibble'; plan.t = 0.35; plan.nibbles--;
@@ -452,7 +538,7 @@ export class Fishing {
         plan.phase = 'take'; plan.t = plan.window;
         this.audio.chime('bite');
         if (b === 'mouche') { this.fx.ring(this.term.x, this.term.z, 0.4); this.fx.splash(this.term.x, this.term.z, 8, 0.45); this.audio.plop(0.3, 12); }
-        else if (b === 'ver') { this.fx.ring(this.term.x, this.term.z, 0.3); this.audio.plop(0.15, 12); }
+        else if (b === 'ver' || b === 'alevin') { this.fx.ring(this.term.x, this.term.z, 0.3); this.audio.plop(0.15, 12); }
         else this.audio.tick();
         this.emit('bite', plan.fish);
         this.emit('toast', { text: b === 'cuillere' ? 'Ça tape ! Ferre !' : 'Touche ! Ferre !', kind: 'bite', dur: plan.window });
@@ -651,7 +737,7 @@ export class Fishing {
   _placeTerminal(dt) {
     const tk = this.tackle, s = this.state, p = this.term;
     const hide = s === 'fight' || s === 'landing' || s === 'caught' || s === 'off';
-    tk.float.visible = tk.lure.visible = tk.fly.visible = false;
+    tk.float.visible = tk.lure.visible = tk.fly.visible = tk.bomb.visible = false;
     if (hide || !tk.visible) return;
     const obj = tk.terminal;
     obj.visible = true;
@@ -662,18 +748,29 @@ export class Fishing {
     const boost = Math.min(3.6, 1 + Math.max(0, camD - 4) * 0.1);
     if (obj === tk.float) {
       let y = p.y;
-      obj.scale.setScalar(1.5 * boost);
+      const sz = tk.floatSize;                      // gros flotteur = plus gros à l'écran
+      obj.scale.setScalar(1.5 * boost * sz);
       if (s === 'waiting') {
-        const k0 = boost;
-        y = (0.008 * Math.sin(this.time * 1.7) - 0.005) * k0;
+        const k0 = boost * sz;
+        const bal = this.gear.balance || { state: 'moyen', nibble: 0.7 };
+        // bien plombé : seule l'antenne dépasse · pas assez : il se couche · trop : il coule
+        const sit = { parfait: -0.042, moyen: -0.006, sous: 0.004, coule: 0 }[bal.state];
+        y = (0.008 * Math.sin(this.time * 1.7) + sit) * k0;
+        let lay = bal.state === 'sous' ? 1.3 : 0;
         const plan = this.plan;
-        if (plan && plan.phase === 'nibble') y -= 0.035 * k0 * Math.sin((0.35 - plan.t) / 0.35 * Math.PI);
+        if (plan && plan.phase === 'nibble') y -= 0.035 * k0 * bal.nibble * Math.sin((0.35 - plan.t) / 0.35 * Math.PI);
+        if (plan && plan.phase === 'run') {
+          y -= 0.03 * k0;
+          lay = Math.max(lay * 0.5, 0.35 + Math.sin(this.time * 9) * 0.08);
+        }
         if (plan && plan.phase === 'take') {
-          const k = Math.min(1, (plan.window - plan.t) / 0.25);
+          const k = Math.min(1, (plan.window - plan.t) / (bal.state === 'sous' ? 0.6 : 0.25));
           y -= 0.22 * k0 * k;
+          lay *= 1 - k;
           p.x += Math.sin(this.time * 3) * dt * 0.15;
         }
-        obj.rotation.z = Math.sin(this.time * 1.1) * 0.06;
+        if (bal.state === 'coule') y = -Math.min(0.6, this.sinkT * 0.22) * k0 - 0.04 * k0;
+        obj.rotation.z = Math.sin(this.time * 1.1) * 0.06 + lay;
         obj.position.y = y;
       } else if (s !== 'flying') {
         obj.rotation.z = THREE.MathUtils.clamp((this.termVel.x) * 0.2, -0.6, 0.6);
@@ -689,6 +786,13 @@ export class Fishing {
         obj.position.y = this.plan && this.plan.phase === 'take' ? -0.08 : 0.004;
       }
       obj.children[1].material.emissiveIntensity = 0.3 / Math.max(this.exposure, 0.2);
+      // la bombette flotte 1,5 m avant la mouche, côté pêcheur
+      const bm = tk.bomb;
+      bm.visible = true;
+      const P = this.player.pos, dx = P.x - p.x, dz = P.z - p.z, d = Math.max(0.01, Math.hypot(dx, dz));
+      const off = s === 'flying' ? 0.25 : Math.min(1.5, d * 0.4);
+      bm.position.set(p.x + dx / d * off, s === 'flying' ? p.y + 0.05 : 0.002, p.z + dz / d * off);
+      bm.scale.setScalar(boost * tk.bombSize);
     }
   }
 }

@@ -25,6 +25,8 @@ import { createDock } from './dock.js';
 import { Fishing } from './fishing/fishing.js';
 import { FishHud } from './fishing/hud.js';
 import { Progress } from './progress.js';
+import { Workshop } from './workshop.js';
+import { DEFAULT_RIG } from './fishing/tackle.js';
 import { Tutorial } from './tutorial.js';
 
 const $ = (id) => document.getElementById(id);
@@ -111,7 +113,7 @@ async function boot() {
   S.player.yaw = Math.atan2(-(LAKE.x - SPAWN.x), -(LAKE.z - SPAWN.z)) + 0.05;
   S.player.getColliders = (x, z, out) => { S.forest && S.forest.colliders(x, z, out); S.rocks && S.rocks.colliders(x, z, out); };
   S.player.onStep = (run, wet, wood) => S.audio.step(run, wet, wood);
-  S.player.onUnlock = () => { if (!S.paused) pause(); };
+  S.player.onUnlock = () => { if (!S.paused && !anyModal()) pause(); };
   S.player.bindTouch(ui.touch, ui.knob, ui.joy);
 
   // pêche, progression, interface et tutoriel
@@ -122,10 +124,17 @@ async function boot() {
     fishing: S.fishing, player: S.player, progress: S.progress, camera, isTouch, audio: S.audio,
     getHour: () => parseFloat(ui.hour.value), toast: (t) => S.hud.toast(t, 'gift', 3.5), travel: travelToDock
   });
+  S.workshop = new Workshop({
+    root: ui.bbody, title: ui.bag.querySelector('h2'), fishing: S.fishing, progress: S.progress, isTouch,
+    onEvent: (name, data) => {
+      if (name === 'guide') { S.hud.level(S.progress); updateMenuButtons(); }
+      S.tuto.event(name, data);
+    }
+  });
   S.fishing.on(onFishEvent);
   S.player.onJump = () => S.tuto.event('jump');
   S.hud.level(S.progress);
-  S.hud.bait(S.fishing.baitId, S.fishing.rodId);
+  S.hud.bait(S.fishing.rig, S.progress.d.vifs);
   updateMenuButtons();
 
   setHour(parseFloat(ui.hour.value));
@@ -261,7 +270,7 @@ async function start() {
   updateMenuButtons();
   let hint = '';
   if (!locked) hint = 'Souris non capturée : clic maintenu pour regarder (clic droit quand la canne est sortie)';
-  else if (!S.tuto.active) hint = isTouch ? 'Touche Canne pour pêcher · Carnet et Sac en haut' : 'F : canne · clic : lancer / ferrer / mouliner · J : carnet · B : sac · Échap : menu';
+  else if (!S.tuto.active) hint = isTouch ? 'Touche Canne pour pêcher · carnet et atelier de montage en haut' : 'F : canne · clic : lancer / ferrer / mouliner · J : carnet · B : montage · Échap : menu';
   ui.hint.textContent = hint;
   ui.hint.classList.toggle('show', !!hint);
   clearTimeout(S.hintT);
@@ -300,23 +309,38 @@ function onFishEvent(name, data) {
     H.cardResult(data);
     H.level(S.progress);
     if (data.levelUp) H.toast(`Niveau ${data.levelUp} !`, 'gift', 3);
-    if (S.hud.isOpen('bag')) H.renderBag(S.progress, S.fishing);
+    H.bait(S.fishing.rig, S.progress.d.vifs);
+    if (S.hud.isOpen('bag')) S.workshop.render();
   }
-  if (name === 'gear') H.bait(S.fishing.baitId, S.fishing.rodId);
+  if (name === 'gear' || name === 'run') H.bait(S.fishing.rig, S.progress.d.vifs);
+  if (name === 'state' && (data === 'ready' || data === 'waiting') && S.hud.isOpen('bag')) S.workshop.render();
   S.tuto.event(name, data);
 }
 
-// ---------- carnet et sac ----------
+// ---------- carnet et atelier de montage ----------
+// Une fenêtre ouverte libère la souris (pour cliquer dedans) sans mettre le jeu en pause.
 function toggleModal(which, force) {
   const on = force !== undefined ? force : !S.hud.isOpen(which);
   if (on) {
     closeModals(which);
     if (which === 'journal') S.hud.renderJournal(S.progress);
-    else S.hud.renderBag(S.progress, S.fishing);
+    else S.workshop.render();
     S.fishing.release();
   }
   if (S.hud.isOpen(which) === on) return;
   S.hud.open(which, on);
+  if (which === 'bag' && !on) S.workshop.onClose();
+  const open = anyModal();
+  document.body.classList.toggle('modal-on', open);
+  if (open) {
+    S.player.keys.clear();
+    S.player.enabled = false;
+    if (document.pointerLockElement) { S.relock = true; document.exitPointerLock(); }
+  } else if (S.started && !S.paused) {
+    S.player.enabled = true;
+    if (S.relock && !isTouch) S.player.lock();
+    S.relock = false;
+  }
   S.tuto.event(which, on);
 }
 function closeModals(except) {
@@ -324,20 +348,6 @@ function closeModals(except) {
 }
 const anyModal = () => S.hud && (S.hud.isOpen('journal') || S.hud.isOpen('bag'));
 
-function pickGear(kind, id) {
-  if (kind === 'bait') {
-    if (S.fishing.baitId === id) return;
-    if (S.fishing.busy) { S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn'); return; }
-    if (!S.fishing.setBait(id)) { S.hud.toast('Pas encore débloqué', 'warn'); return; }
-    S.hud.toast('Appât : ' + S.fishing.bait.name, 'info', 1.6);
-  } else {
-    if (S.fishing.rodId === id) return;
-    if (S.fishing.busy) { S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn'); return; }
-    if (!S.fishing.setRod(id)) { S.hud.toast('Pas encore débloqué', 'warn'); return; }
-    S.hud.toast(S.fishing.rod.name + ' en main', 'info', 1.6);
-  }
-  S.hud.renderBag(S.progress, S.fishing);
-}
 
 ui.play.addEventListener('click', start);
 ui.pause.addEventListener('click', pause);
@@ -357,10 +367,6 @@ for (const w of ['journal', 'bag']) {
     if (e.target === ui[w] || e.target.closest('[data-close]')) toggleModal(w, false);
   });
 }
-ui.bbody.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-kind]');
-  if (b && !b.disabled) pickGear(b.dataset.kind, b.dataset.id);
-});
 ui.card.addEventListener('click', (e) => {
   if (e.target.closest('#keepBtn')) S.fishing.decide(true);
   if (e.target.closest('#relBtn')) S.fishing.decide(false);
@@ -382,7 +388,8 @@ ui.resetAll.addEventListener('click', () => {
   ui.resetAll.textContent = 'Nouvelle partie';
   if (S.fishing.busy) S.fishing.reelIn();
   S.progress.reset();
-  S.fishing.setBait('ver'); S.fishing.setRod('bambou');
+  S.fishing.setRig({ ...DEFAULT_RIG }, true, true);
+  if (S.workshop.g) S.workshop.quitGuide(false);
   S.hud.level(S.progress);
   S.tutoRestart = true;
   if (S.tuto.active) S.tuto.finish();
@@ -488,9 +495,11 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyJ') toggleModal('journal');
     if (e.code === 'KeyB') toggleModal('bag');
     if (S.hud.isOpen('bag')) {
-      const n = { Digit1: ['bait', 'ver'], Digit2: ['bait', 'cuillere'], Digit3: ['bait', 'mouche'], Digit4: ['rod', 'bambou'], Digit5: ['rod', 'carbone'],
-        Numpad1: ['bait', 'ver'], Numpad2: ['bait', 'cuillere'], Numpad3: ['bait', 'mouche'], Numpad4: ['rod', 'bambou'], Numpad5: ['rod', 'carbone'] }[e.code];
-      if (n) pickGear(n[0], n[1]);
+      const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+      if (m && !S.workshop.g) {
+        if (S.fishing.busy) S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn');
+        else S.workshop.presetIndex(Number(m[1]) - 1);
+      }
     }
   }
   if (e.code === 'KeyH') togglePhoto();

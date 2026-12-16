@@ -13,7 +13,7 @@ Au premier lancement, un **tutoriel en 22 étapes** présente chaque fonctionnal
 - sortir la canne, lancer, attendre la touche et ferrer ;
 - mouliner, surveiller la tension, contrer le poisson et le sortir de l'eau ;
 - le garder ou le relâcher ;
-- le carnet, le sac et les appâts ;
+- le carnet, puis l'atelier de montage, où un guide t'apprend à monter ta canne ;
 - la pêche au leurre, l'heure de pêche, les gobages et le mode photo.
 
 Tu peux passer une étape (P) ou quitter le tuto, et le recommencer depuis le menu. Pour aller au bout du ponton, « M'y emmener » (ou Entrée) t'y amène directement. Sur téléphone, le panneau du tuto laisse passer les doigts ; « Réduire » le range en une petite pastille, et il se range tout seul quand l'écran est à l'horizontale.
@@ -29,7 +29,7 @@ Tu peux passer une étape (P) ou quitter le tuto, et le recommencer depuis le me
 | Clic gauche ou E : maintenir pour lancer et mouliner, cliquer pour ferrer | Bouton « Action » |
 | R : ramener la ligne · R / G sur la fiche : relâcher / garder | Bouton « Ramener », boutons de la fiche |
 | Pendant un combat, souris ou Q / D : pencher la canne | Pendant un combat, glisser le doigt |
-| B : sac (appâts, cannes) · J : carnet · 1 à 5 : changer d'appât ou de canne | Icônes sac et carnet en haut |
+| B : atelier de montage · J : carnet · 1 à 5 (atelier ouvert) : montages tout prêts | Icônes hameçon (atelier) et carnet en haut |
 | T / Y : avancer ou reculer l'heure | Toucher l'heure en haut, puis glisser le curseur |
 | H : mode photo · M : son · Échap : menu | Icônes appareil photo, son et pause en haut |
 
@@ -38,22 +38,43 @@ La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution bai
 ## Comment on pêche
 
 1. **Lancer** : maintiens le clic ; la jauge monte et descend. Relâche-la en haut pour lancer loin. Lever un peu les yeux allonge le lancer.
-2. **Touche** : au ver, le bouchon tremble quand le poisson goûte, puis il plonge. C'est à ce moment qu'il faut **ferrer**. Ferrer trop tôt fait fuir le poisson.
+2. **Touche** : au ver, le bouchon tremble quand le poisson goûte, puis il plonge. C'est à ce moment qu'il faut **ferrer**. Ferrer trop tôt fait fuir le poisson. Au vif, le flotteur part d'abord sur le côté : attends qu'il plonge.
 3. **Combat** :
-   - Mouliner rapproche le poisson mais fait monter la tension. Dans le rouge, relâche, sinon la ligne casse ; le frein laisse alors filer du fil.
+   - Mouliner rapproche le poisson mais fait monter la tension. Dans le rouge, relâche, sinon la ligne casse. Au-delà du réglage du frein (trait blanc), le fil glisse et le poisson en reprend.
    - Penche la canne du côté opposé au poisson : il se fatigue plus vite et ne peut pas filer dans les herbes.
    - Quand il fonce vers toi, le fil devient mou : mouline vite.
    - Quand il saute, arrête de mouliner.
 4. **Prise** : une fiche indique l'espèce, le poids et la taille. Relâcher le poisson rapporte 25 % d'expérience en plus.
 
+## L'atelier de montage
+
+Touche **B** (ou l'icône hameçon) : c'est là que tu montes ta ligne, pièce par pièce. Un schéma montre chaque réglage en direct : le flotteur qui se couche ou qui coule, les plombs, la profondeur de l'appât, le fil qui passe dans les anneaux.
+
+| Pièce | Ce qu'elle change |
+|---|---|
+| Canne (bambou 3 m, lancer 2,4 m, carbone 3,6 m) | sa **puissance** (par exemple 2 à 12 g) est le poids qu'elle lance bien. Trop léger, elle lance court ; trop lourd, le montage casse au lancer |
+| Moulinet (1000, 2500, 4000) | combien de fil il contient, la force de son frein, la vitesse de moulinage |
+| Fil (0,14 à 0,35 mm) | plus épais, il est plus solide (2,3 à 12,9 kg), mais plus visible et il lance moins loin |
+| Flotteur (1 à 8 g) | sa **portance** : le poids de plomb qu'il porte |
+| Plombée | entre 85 et 100 % de la portance, seule l'antenne dépasse et les touches se voient bien. Pas assez : il se couche. Trop : il coule |
+| Profondeur | à quelle hauteur d'eau pêche l'appât. Chaque espèce a sa couche d'eau, et la sonde donne le fond après chaque lancer |
+| Bas de ligne | fluoro plus fin (plus discret), ou acier contre les dents du brochet |
+| Hameçon (n°16 à n°4) | plus le numéro est grand, plus il est petit. Trop gros, les petits poissons ne mordent pas ; trop petit, les gros se décrochent |
+| Appât | ver, ou alevin vivant (le vif) pour le brochet. Garder un petit gardon ou une petite perche remplit le seau à vifs |
+| Frein | il doit glisser avant que le fil casse. La règle : **un tiers** de la solidité. En combat, un trait blanc le montre sur la jauge de tension |
+
+Les **conseils du moniteur** expliquent ce qui va et ce qui ne va pas. Cinq **montages tout prêts** (gardon, perche, cuillère, brochet au vif, truite à la mouche) s'adaptent au matériel débloqué. Le guide **Apprendre à monter sa canne** fait tout monter dans l'ordre : canne, moulinet, fil, anneaux, flotteur, plombs, bas de ligne, hameçon, appât, profondeur et frein.
+
+## Les poissons
+
 On peut attraper six espèces : gardon, perche, truite fario, brochet, omble chevalier, et la légendaire truite dorée, qu'on ne trouve qu'à l'heure dorée en eau profonde. Le poisson qui mord dépend :
 
-- de l'appât (ver, cuillère, mouche) ;
-- de la profondeur ;
+- de l'appât (ver, vif, cuillère, mouche) et du montage (discrétion du fil, taille de l'hameçon, profondeur de l'appât) ;
+- de la profondeur de l'eau ;
 - de l'heure ;
 - des gobages, ces ronds qui apparaissent à la surface.
 
-La mouche se débloque au niveau 3, la canne en carbone au niveau 4. La progression est enregistrée dans le navigateur.
+Le matériel se débloque avec les niveaux : canne lancer, cuillères, bas de ligne acier et alevins au niveau 2 ; bombette et mouche au niveau 3 ; canne carbone, moulinet 4000 et gros fils au niveau 4. La progression est enregistrée dans le navigateur.
 
 ## Modifier le jeu
 
@@ -72,13 +93,15 @@ npm run build      # version finale, compressée
 | `src/config.js` | taille du monde, point de départ, ponton, réglages de qualité |
 | `src/fishing/fishing.js` | partie de pêche : lancer, touches, ferrage, combat, prise, gobages |
 | `src/fishing/fight.js` | physique du combat : tension, frein, rushs, sauts, fatigue |
-| `src/fishing/species.js` | espèces, appâts, cannes, niveaux et défis |
-| `src/fishing/rod.js` | canne qui plie, moulinet, fil, bouchon, cuillère, mouche |
+| `src/fishing/species.js` | espèces, appâts, niveaux et défis |
+| `src/fishing/tackle.js` | matériel et montage : effets sur le lancer, la solidité, la discrétion, conseils, montages tout prêts |
+| `src/workshop.js` | atelier de montage : schéma, jauges, pièces, guide pas à pas |
+| `src/fishing/rod.js` | canne qui plie, moulinet, fil, bouchon, cuillère, mouche, bombette |
 | `src/fishing/fishmesh.js` | poissons procéduraux et leur robe |
 | `src/fishing/effects.js` | ronds dans l'eau et éclaboussures |
-| `src/fishing/hud.js` | jauges, fiche de prise, carnet, sac |
+| `src/fishing/hud.js` | jauges, fiche de prise, carnet |
 | `src/tutorial.js` | tutoriel guidé |
-| `src/progress.js` | sauvegarde : expérience, records, défis |
+| `src/progress.js` | sauvegarde : expérience, records, défis, montage, seau à vifs |
 | `src/dock.js` | ponton en bois |
 | `src/heightmap.js` | forme du relief (collines, lac, montagnes), ombres portées des montagnes |
 | `src/terrain.js` | maillage et matériau du sol (herbe, roche, galets, neige, berge mouillée) |
@@ -104,4 +127,4 @@ npm run build      # version finale, compressée
 
 ## Pistes pour aller plus loin
 
-Barque pour pêcher au large, météo (pluie, vent qui fait dériver le bouchon), cycle jour/nuit qui avance tout seul, concours de pêche chronométré, boutique d'appâts.
+Barque pour pêcher au large, météo (pluie, vent qui fait dériver le bouchon), cycle jour/nuit qui avance tout seul, concours de pêche chronométré, pêche au coup et à l'anglaise, nœuds à faire soi-même.

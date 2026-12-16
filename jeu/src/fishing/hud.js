@@ -1,5 +1,7 @@
-// Interface de pêche : consignes, jauge de lancer, tension, messages, fiche de prise, carnet et sac.
-import { BAITS, RODS, SPECIES, CHALLENGES, fmtKg, fmtCm } from './species.js';
+// Interface de pêche : consignes, jauge de lancer, tension, messages, fiche de prise et carnet.
+// L'atelier de montage est dans workshop.js.
+import { SPECIES, CHALLENGES, fmtKg, fmtCm } from './species.js';
+import { summary } from './tackle.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -12,7 +14,7 @@ export class FishHud {
       tfill: $('tfill'), fdist: $('fdist'), fmsg: $('fmsg'), fleft: $('fleft'), fright: $('fright'),
       sfill: $('sfill'), lean: $('leanDot'), toast: $('toast'), card: $('card'), lvl: $('lvlChip'),
       lvlFill: $('lvlFill'), lvlTxt: $('lvlTxt'), bait: $('baitChip'), journal: $('journal'), bag: $('bag'),
-      jbody: $('jbody'), bbody: $('bbody')
+      jbody: $('jbody'), bbody: $('bbody'), tdrag: $('tdrag')
     };
     this.toastT = 0;
     this.cardT = 0;
@@ -24,10 +26,11 @@ export class FishHud {
     const k = (d, t) => this.key(d, t);
     let t = '';
     if (state === 'off') t = k('<kbd>F</kbd> sortir la canne', 'Touche <b>Canne</b> pour pêcher');
-    else if (state === 'ready') t = k('Maintiens <kbd>clic</kbd> ou <kbd>E</kbd> pour armer · <kbd>B</kbd> sac · <kbd>F</kbd> ranger', 'Maintiens <b>Action</b> pour armer le lancer');
+    else if (state === 'ready') t = k('Maintiens <kbd>clic</kbd> ou <kbd>E</kbd> pour armer · <kbd>B</kbd> montage · <kbd>F</kbd> ranger', 'Maintiens <b>Action</b> pour armer le lancer');
     else if (state === 'charging') t = k('Relâche pour lancer', 'Relâche pour lancer');
     else if (state === 'waiting') {
       if (bait === 'ver') t = k('Surveille le bouchon · <kbd>clic</kbd> quand il coule · maintiens pour ramener · <kbd>R</kbd> tout ramener', 'Touche <b>Action</b> quand le bouchon coule · <b>Ramener</b> pour relancer');
+      else if (bait === 'alevin') t = k('Pêche au vif : quand le flotteur part sur le côté, attends qu\'il plonge, puis <kbd>clic</kbd> · <kbd>R</kbd> ramener', 'Quand le flotteur part, attends qu\'il plonge, puis touche <b>Action</b>');
       else if (bait === 'cuillere') t = k('Maintiens <kbd>clic</kbd> pour mouliner doucement · re-clique quand ça tape · <kbd>R</kbd> ramener', 'Maintiens <b>Action</b> pour mouliner · re-touche quand ça tape');
       else t = k('Ferre dès que l\'eau éclate sur la mouche · <kbd>R</kbd> ramener', 'Touche <b>Action</b> dès que l\'eau éclate sur la mouche');
     } else if (state === 'fight') t = k('Maintiens <kbd>clic</kbd> pour mouliner · relâche dans le rouge · penche la canne avec la souris ou <kbd>Q</kbd>/<kbd>D</kbd>', 'Maintiens <b>Action</b> pour mouliner · glisse le doigt pour pencher la canne');
@@ -50,10 +53,13 @@ export class FishHud {
     const t = Math.min(1.15, f.tension) / 1.15;
     this.el.tfill.style.transform = `scaleX(${t.toFixed(3)})`;
     this.el.tfill.className = f.tension > 0.92 ? 'red' : f.tension > 0.72 ? 'amber' : '';
+    if (this._slip !== f.slip) { this._slip = f.slip; this.el.tdrag.style.left = (Math.min(1, f.slip / 1.15) * 100).toFixed(1) + '%'; }
+    this.el.tdrag.classList.toggle('on', !!f.slipping);
     this.el.fdist.textContent = Math.max(0, f.D).toFixed(1).replace('.', ',') + ' m';
     this.el.sfill.style.transform = `scaleX(${f.stam.toFixed(3)})`;
     let msg = '';
     if (f.slack > 0) msg = 'Fil mou ! Mouline vite';
+    else if (f.slipping && f.slip > 1) msg = 'Frein trop serré : le fil va casser !';
     else if (f.jumpT > 0) msg = 'Il saute ! Ne mouline pas';
     else if (f.tension > 0.92) msg = 'Trop tendu : relâche !';
     else if (Math.abs(f.side) > 0.45) msg = f.side < 0 ? 'Il tire à gauche : penche à droite' : 'Il tire à droite : penche à gauche';
@@ -93,8 +99,8 @@ export class FishHud {
     this.el.lvl.title = next ? `${p.d.xp} / ${next} XP` : `${p.d.xp} XP`;
   }
 
-  bait(id, rodId) {
-    this.el.bait.textContent = `${BAITS[id].short} · ${RODS[rodId].name.replace('Canne en ', '')}`;
+  bait(rig, vifs) {
+    this.el.bait.textContent = summary(rig) + (rig.mode === 'flotteur' && rig.bait === 'alevin' ? ` · ${vifs} vif${vifs > 1 ? 's' : ''}` : '');
   }
 
   showCard(fish, flags) {
@@ -121,11 +127,14 @@ export class FishHud {
     if (!r) return;
     const lines = [`<b>+${res.xp} XP</b>${res.keep ? ' · gardé dans ta bourriche' : ' · relâché, merci pour lui !'}`];
     if (res.levelUp) lines.push(`<b>Niveau ${res.levelUp} !</b>`);
-    for (const u of res.unlocked) lines.push(`Débloqué : <b>${esc(u)}</b> (sac : <kbd>B</kbd>)`);
+    if (res.vif) lines.push(`Mis dans ton seau à vifs (${res.vifs})`);
+    if (res.vifGift) lines.push(`Cadeau : <b>6 alevins</b> pour pêcher au vif !`);
+    for (const u of res.unlocked.slice(0, 4)) lines.push(`Débloqué : <b>${esc(u)}</b>${this.touch ? '' : ' (atelier : <kbd>B</kbd>)'}`);
+    if (res.unlocked.length > 4) lines.push(`… et ${res.unlocked.length - 4} autre${res.unlocked.length > 5 ? 's' : ''} dans l'atelier`);
     for (const d of res.done) lines.push(`Défi réussi : <b>${esc(d.name)}</b> (+${d.xp} XP)`);
     r.innerHTML = lines.map((l) => `<p>${l}</p>`).join('');
     this.el.card.classList.add('decided');
-    this.cardT = 3.2 + res.done.length * 0.8 + res.unlocked.length * 0.8;
+    this.cardT = 3.2 + res.done.length * 0.8 + Math.min(5, res.unlocked.length) * 0.8 + (res.vif || res.vifGift ? 0.8 : 0);
   }
 
   hideCard() {
@@ -156,26 +165,6 @@ export class FishHud {
       <h3>Défis</h3><ul class="jch">${ch}</ul>`;
   }
 
-  // ---------- sac ----------
-  renderBag(progress, fishing) {
-    const p = progress;
-    const item = (kind, it, i) => {
-      const owned = kind === 'bait' ? p.hasBait(it.id) : p.hasRod(it.id);
-      const eq = kind === 'bait' ? fishing.baitId === it.id : fishing.rodId === it.id;
-      const req = kind === 'bait' && it.id === 'cuillere' && !owned ? 'Cadeau du tutoriel ou niveau 2' : `Niveau ${it.level} requis`;
-      return `<button class="bitem ${eq ? 'eq' : ''}" data-kind="${kind}" data-id="${it.id}" ${owned ? '' : 'disabled'}>
-        <span class="bk">${this.touch ? '' : `<kbd>${i}</kbd>`}</span>
-        <span class="bt"><b>${esc(it.name)}</b><span>${esc(owned ? it.desc : req)}</span></span>
-        <span class="bs">${eq ? 'Équipé' : owned ? 'Choisir' : 'Verrouillé'}</span></button>`;
-    };
-    const baits = Object.values(BAITS).map((b, i) => item('bait', b, i + 1)).join('');
-    const rods = Object.values(RODS).map((r, i) => item('rod', r, i + 4)).join('');
-    this.el.bbody.innerHTML = `
-      ${fishing.busy ? '<p class="warn">Ta ligne est à l\'eau : ramène-la (<kbd>R</kbd>) pour changer d\'appât.</p>' : ''}
-      <h3>Appâts</h3><div class="blist">${baits}</div>
-      <h3>Cannes</h3><div class="blist">${rods}</div>`;
-  }
-
   open(which, on) {
     const el = which === 'journal' ? this.el.journal : this.el.bag;
     el.hidden = !on;
@@ -183,10 +172,11 @@ export class FishHud {
   isOpen(which) { return !(which === 'journal' ? this.el.journal : this.el.bag).hidden; }
 }
 
+const BAIT_HINT = { ver: 'au ver', cuillere: 'à la cuillère', mouche: 'à la mouche', alevin: 'au vif' };
 function hintFor(sp) {
   const b = Object.entries(sp.baits).sort((a, c) => c[1] - a[1])[0][0];
-  const bait = BAITS[b].short.toLowerCase();
   if (sp.legendary) return 'Une rumeur parle d\'un éclat doré au crépuscule, au-dessus des eaux profondes.';
   const depth = sp.depth[0] >= 4 ? 'en eau profonde' : sp.depth[1] <= 5 ? 'près du bord' : 'à mi-profondeur';
-  return `Indice : plutôt ${depth}, à la ${bait === 'ver' ? 'ver' : bait}.`.replace('à la ver', 'au ver');
+  const layer = sp.layer >= 0.75 ? ', appât près du fond' : sp.layer <= 0.35 ? ', appât près de la surface' : '';
+  return `Indice : plutôt ${depth}${layer}, ${BAIT_HINT[b]}.`;
 }

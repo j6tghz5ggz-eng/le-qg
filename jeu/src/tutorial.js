@@ -60,7 +60,8 @@ const STEPS = [
     d: `Tourne-toi vers le large. Maintiens ${kbd('clic gauche')} (ou ${kbd('E')}) : la jauge monte et descend. Relâche quand elle est en haut pour lancer loin. Regarder un peu vers le haut fait aussi porter le lancer.`,
     t: 'Tourne-toi vers le large. Maintiens le gros bouton <b>Action</b> : la jauge monte et descend. Relâche quand elle est en haut.',
     enter: (T) => {
-      T.fishing.setBait('ver');
+      const g = T.fishing.gear;
+      if (T.fishing.baitId !== 'ver' || (g.balance && g.balance.state === 'coule') || g.overload) T.fishing.useStarterRig();
       T.fishing.tuto = { forcedBite: { sp: 'perche', kg: 0.42, nibbles: 2, window: 2.8, delay: 3.2 }, fightOpts: { forgiving: true, minStam: 0.4, noLand: true } };
       if (T.fishing.state === 'waiting') T.done();
     },
@@ -144,21 +145,23 @@ const STEPS = [
     on: { journal: (open, T) => { if (open) T.s.opened = true; return !open && T.s.opened; } }
   },
   {
-    id: 'bait', title: 'Changer d\'appât',
-    d: `Cadeau : une <b>cuillère tournante</b> ! Appuie sur ${kbd('B')} pour ouvrir ton sac, puis choisis la cuillère (touche ${kbd('2')}). Si ta ligne est à l'eau, ramène-la d'abord avec ${kbd('R')}.`,
-    t: 'Cadeau : une <b>cuillère tournante</b> ! Touche le <b>sac</b> (l\'icône sac à dos, en haut), puis choisis la cuillère.',
+    id: 'bait', title: 'L\'atelier de montage',
+    d: `Ici, tu montes ta canne toi-même : moulinet, fil, flotteur, plombs, hameçon, appât, frein… Appuie sur ${kbd('B')} pour ouvrir l'<b>atelier de montage</b> et suis le guide <b>Apprendre à monter sa canne</b>. Si ta ligne est à l'eau, ramène-la d'abord avec ${kbd('R')}.`,
+    t: 'Ici, tu montes ta canne toi-même. Touche l\'<b>hameçon</b> en haut pour ouvrir l\'atelier de montage, puis suis le guide <b>Apprendre à monter sa canne</b>. Ramène d\'abord ta ligne si elle est à l\'eau.',
     highlight: '#bagBtn',
-    enter: (T) => {
-      if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); T.toast('Nouvel appât : cuillère tournante !'); }
-      if (T.fishing.baitId === 'cuillere') T.done();
-    },
-    on: { bait: (id) => id === 'cuillere' }
+    // la cuillère est offerte dès maintenant : son montage tout prêt sera déjà dans l'atelier
+    enter: (T) => { if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); } },
+    on: { guide: () => true, bag: (open, T) => open && T.progress.d.guideDone }
   },
   {
     id: 'lure', title: 'Pêcher au leurre',
-    d: `Lance ta cuillère, puis <b>maintiens le clic pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers (perches, truites, brochets). Si ça tape, relâche et re-clique pour ferrer.`,
-    t: 'Lance ta cuillère, puis <b>maintiens Action pour mouliner doucement</b> : un leurre doit bouger. Si ça tape, relâche et re-touche pour ferrer.',
-    enter: (T) => { T.s.l0 = T.fishing.stats.lureT; },
+    d: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${kbd('B')}) et choisis le montage tout prêt <b>Cuillère</b> (touche ${kbd('3')}). Lance-la, puis <b>maintiens le clic pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et re-clique pour ferrer.`,
+    t: 'Cadeau : une <b>cuillère tournante</b> ! Dans l\'atelier (l\'hameçon en haut), choisis le montage <b>Cuillère</b>. Lance-la, puis <b>maintiens Action pour mouliner doucement</b>. Si ça tape, relâche et re-touche pour ferrer.',
+    enter: (T) => {
+      if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); }
+      T.toast('Cadeau : une cuillère tournante !');
+      T.s.l0 = T.fishing.stats.lureT;
+    },
     check: (T) => T.fishing.baitId === 'cuillere' && T.fishing.stats.lureT - T.s.l0 > 4,
     progress: (T) => Math.min(1, (T.fishing.stats.lureT - T.s.l0) / 4)
   },
@@ -195,7 +198,7 @@ const STEPS = [
   },
   {
     id: 'end', info: true, title: 'Tu es prêt !',
-    d: `Bravo, tu connais tout le jeu. Tes objectifs : trouver les 5 espèces du lac, battre tes records, réussir les défis du carnet… et attraper la légendaire <b>truite dorée</b>. On dit qu'elle mord à l'heure dorée, au-dessus des eaux profondes.<br>${kbd('Échap')} menu · ${kbd('M')} son · ${kbd('J')} carnet · ${kbd('B')} sac. Bonne pêche !`,
+    d: `Bravo, tu connais tout le jeu. Tes objectifs : trouver les 5 espèces du lac, battre tes records, réussir les défis du carnet… et attraper la légendaire <b>truite dorée</b>. On dit qu'elle mord à l'heure dorée, au-dessus des eaux profondes.<br>${kbd('Échap')} menu · ${kbd('M')} son · ${kbd('J')} carnet · ${kbd('B')} atelier de montage. Bonne pêche !`,
     t: 'Bravo, tu connais tout le jeu. Objectifs : les 5 espèces du lac, tes records, les défis du carnet… et la légendaire <b>truite dorée</b>, qui mord à l\'heure dorée au-dessus des eaux profondes. Bonne pêche !',
     button: 'Terminer'
   }
