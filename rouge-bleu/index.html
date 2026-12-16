@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rouge &amp; Bleu · Objectif été</title>
-<meta name="claude:search" content="Application mobile de musculation au poids du corps pour un duo d’amis : questionnaire de profil, séances guidées avec vrai échauffement, progression qui s’adapte à chaque réussite ou échec, échauffement guidé à la voix, pesée du dimanche, suivi partagé du poids, duel de la semaine, trophées et exemples de repas. Thème rouge et bleu façon appli de sport, en français. Aussi : coach calisthenics, programme de prise de muscle naturelle, tracker d’entraînement à deux.">
+<meta name="claude:search" content="Application mobile de musculation au poids du corps pour un duo d’amis : questionnaire de profil, séances guidées avec vrai échauffement, progression qui s’adapte à chaque réussite ou échec, échauffement guidé à la voix, mini vidéos animées de chaque mouvement avec un personnage en bâton, pesée du dimanche, suivi partagé du poids, duel de la semaine, trophées et exemples de repas. Thème rouge et bleu façon appli de sport, en français. Aussi : coach calisthenics, programme de prise de muscle naturelle, tracker d’entraînement à deux.">
 <meta name="theme-color" content="#d9142c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -223,6 +223,28 @@ details[open] summary::after{content:"–"}
 .pick button{min-height:120px;border-radius:20px;border:0;color:#fff;font-weight:900;font-stretch:75%;font-size:26px;text-align:left;padding:16px;display:flex;flex-direction:column;justify-content:space-between;line-height:1.05}
 .pick button span{font-size:14px;font-weight:650;font-stretch:100%;opacity:.9}
 @media (min-width:700px){#top .in,main{padding-left:20px;padding-right:20px}}
+.anim{--c:var(--me);background:var(--sf2);border-radius:16px;margin:4px 0 6px;overflow:hidden;cursor:pointer;aspect-ratio:240/150}
+.card.hot .anim{background:var(--sf);margin:10px 0 8px}.card.hot .fig .pp{fill:var(--sf2)}
+.anim.big{margin:12px 0 0}
+.fig{width:100%;height:auto;display:block;color:var(--mut);outline:none}
+.fig:focus-visible{box-shadow:inset 0 0 0 3px var(--me);border-radius:16px}
+.fig .b{fill:none;stroke:var(--c,var(--me));stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.fig .tr{stroke-width:7}.fig .b2{opacity:.42}.fig.both .b2{opacity:.75}
+.fig .hd{fill:var(--c,var(--me))}
+.fig .fl{stroke:currentColor;stroke-opacity:.35;stroke-width:2}
+.fig .mt{fill:color-mix(in srgb,var(--c,var(--me)) 14%,transparent)}
+.fig .pp{fill:var(--sf);stroke:currentColor;stroke-opacity:.45;stroke-width:1.5}
+.fig .pl{stroke:currentColor;stroke-opacity:.45;stroke-width:3;fill:none;stroke-linecap:round}
+.fig .pd{fill:currentColor;opacity:.5}
+.fig .tw{fill:none;stroke:var(--warn);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.fig .cp{font-size:11px;fill:currentColor;font-weight:700}
+.fig .lab{font-size:12px;font-weight:800;fill:var(--ink)}
+.fig .pz{opacity:0;transition:opacity .15s}.fig.paused .pz{opacity:1}.fig .pz circle{fill:var(--ink);opacity:.75}.fig .pz path{stroke:var(--bg);stroke-width:2.5}
+.lnk.dmo{min-height:36px;padding:4px 0;font-size:14px;text-decoration:none}
+.dm{position:fixed;inset:0;z-index:70;background:rgba(5,8,18,.55);display:flex;align-items:flex-end;justify-content:center}
+.dmc{background:var(--sf);color:var(--ink);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:14px 16px calc(16px + var(--sab));max-height:92vh;overflow-y:auto;animation:dmUp .18s ease-out}
+@keyframes dmUp{from{transform:translateY(24px);opacity:.6}}
+@media (prefers-reduced-motion:reduce){.dmc{animation:none}}
 </style>
 </head>
 <body>
@@ -244,6 +266,7 @@ details[open] summary::after{content:"–"}
 <div id="md"></div>
 <div id="toast" role="status" hidden></div>
 <script src="data.js"></script>
+<script src="anim.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

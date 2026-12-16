@@ -9,6 +9,21 @@ const { MUSC, LAD, SLOT, TPL, SEQ, PHASES, PRIO, WARM, COOL, QSTEPS, QDEF, PRESE
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* mini vidéos (personnages en bâton, anim.js) */
+const exKey = (lid, l) => (window.RB_ANIM ? window.RB_ANIM.key(lid, l) : null);
+const wKey = w => (window.RB_ANIM ? window.RB_ANIM.warmKey(w.n, /jumping/i.test(w.d || '') ? 'jump' : 'nojump') : null);
+const animBox = (k, cls = '') => (k ? `<div class="anim ${cls}" data-anim="${esc(k)}"></div>` : '');
+const demoBtn = (k, n, d, lab = 'Voir le mouvement') => (k ? `<button type="button" class="lnk dmo" data-act="demo" data-a="${esc(k)}" data-n="${esc(n)}" data-d="${esc(d || '')}"><span aria-hidden="true">▶</span> ${lab}</button>` : '');
+const animScan = r => { try { if (window.RB_ANIM) window.RB_ANIM.scan(r); } catch (e) {} };
+function showDemo(k, n, d) {
+  closeDemo();
+  const el = document.createElement('div'); el.id = 'dm'; el.className = 'dm';
+  el.innerHTML = `<div class="dmc" role="dialog" aria-modal="true" aria-label="${esc(n)}"><div class="row"><h3 class="sp">${esc(n)}</h3><button class="x" data-act="demoX" aria-label="Fermer">×</button></div>${animBox(k, 'big')}<p class="xs mut" style="margin-top:6px">Touche l’animation pour la mettre en pause.</p>${d ? `<p class="sm">${esc(d)}</p>` : ''}<button class="btn w" data-act="demoX" style="margin-top:12px">OK</button></div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeDemo(); });
+  document.body.appendChild(el); animScan(el);
+  const x = el.querySelector('.x'); if (x) x.focus();
+}
+function closeDemo() { const el = document.getElementById('dm'); if (el) el.remove(); }
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -525,7 +540,7 @@ function render() {
   navOn(true);
   $$('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === ST.view ? 'page' : 'false'));
   m.innerHTML = (V[ST.view] || V.home)();
-  drawCharts(m);
+  drawCharts(m); animScan(m);
 }
 const splashV = () => `<div class="splash"><div><h1>Rouge &amp; Bleu</h1><p class="mut">${ST.slow ? 'La connexion prend du temps… vérifie ton réseau, ça va arriver.' : 'Connexion à ton compte…'}</p></div></div>`;
 const localNote = () => ST.mode === 'local' ? `<div class="card warn"><p class="kick" style="color:var(--warn)">Mode hors connexion</p><p class="sm">${esc(ST.localMsg)}</p></div>` : '';
@@ -623,7 +638,7 @@ V.plan = () => {
   h += weekHTML(a);
   h += `<section class="sec"><h2>Prochaines séances</h2>` + [0, 1, 2].map(k => {
     const s = buildSession(a, k);
-    return `<details class="card" ${k === 0 ? 'open' : ''}><summary><div><div class="kick">${k === 0 ? 'Prochaine' : 'Ensuite'}${s.deload ? ' · semaine de récup' : ''}</div><h3>${esc(s.title)}</h3><div class="sm mut">Environ ${s.est} min · ${s.items.length} exercices</div></div></summary>${s.items.map((it, i) => `<div class="ex"><span class="n">${i + 1}</span><span><b>${esc(it.name)}</b><br><span class="sm mut">${esc(LAD[it.lid].m.map(m => MUSC[m]).join(', '))}</span></span><span class="sm num">${it.nsets}×${it.tgt}${unitShort(it)}</span></div>`).join('')}</details>`;
+    return `<details class="card" ${k === 0 ? 'open' : ''}><summary><div><div class="kick">${k === 0 ? 'Prochaine' : 'Ensuite'}${s.deload ? ' · semaine de récup' : ''}</div><h3>${esc(s.title)}</h3><div class="sm mut">Environ ${s.est} min · ${s.items.length} exercices</div></div></summary>${s.items.map((it, i) => `<div class="ex"><span class="n">${i + 1}</span><span><b>${esc(it.name)}</b><br><span class="sm mut">${esc(LAD[it.lid].m.map(m => MUSC[m]).join(', '))}</span><br>${demoBtn(exKey(it.lid, it.l), it.name, it.cue, 'Voir')}</span><span class="sm num">${it.nsets}×${it.tgt}${unitShort(it)}</span></div>`).join('')}</details>`;
   }).join('') + `</section>`;
   h += `<section class="sec"><h2>Tes niveaux</h2><p class="mut sm">Réussis le haut de la fourchette sur toutes les séries deux séances de suite (une seule fois si c’est facile) pour débloquer la variante suivante.</p>${levelsHTML(a)}</section>`;
   h += `<section class="sec"><h2>Pourquoi ce programme</h2><p class="mut sm">Ce que tes réponses au questionnaire ont changé.</p><div class="card">${whyList(a).map(t => `<div class="li"><span class="dot" style="--c:var(--me);margin-top:7px"></span><div>${esc(t)}</div></div>`).join('')}</div><button class="btn l w" style="margin-top:12px" data-act="qEdit">Modifier mes préférences</button></section>`;
@@ -661,7 +676,7 @@ function levelsHTML(a) {
   }
   return Object.keys(MUSC).filter(m => groups[m]).map(m => `<div class="card"><h3>${esc(MUSC[m])}</h3>${groups[m].map(lid => {
     const st = getSt(a, lid), l = fitLv(a, lid, st.l), n = availCount(a, lid), p = availIdx(a, lid, l), nx = nextLv(a, lid, l), b = st.best && st.best[l];
-    return `<div class="li" style="display:block"><div class="row"><span class="t sp">${esc(lvName(lid, l))}</span><span class="sm mut num">Niv. ${p}/${n}</span></div><div class="bar" style="margin:6px 0 4px"><i style="width:${Math.round(p / n * 100)}%"></i></div><div class="sm mut">${esc(LAD[lid].n)}${nx >= 0 ? ` · ensuite : ${esc(lvName(lid, nx))}` : ' · niveau max'}${b ? ` · record ${b}${unitShort({ u: unitOf(lid, l), sd: sideOf(lid, l) })}` : ''}</div></div>`;
+    return `<div class="li" style="display:block"><div class="row"><span class="t sp">${esc(lvName(lid, l))}</span><span class="sm mut num">Niv. ${p}/${n}</span></div><div class="bar" style="margin:6px 0 4px"><i style="width:${Math.round(p / n * 100)}%"></i></div><div class="sm mut">${esc(LAD[lid].n)}${nx >= 0 ? ` · ensuite : ${esc(lvName(lid, nx))}` : ' · niveau max'}${b ? ` · record ${b}${unitShort({ u: unitOf(lid, l), sd: sideOf(lid, l) })}` : ''}</div>${demoBtn(exKey(lid, l), lvName(lid, l), LAD[lid].lv[l] && LAD[lid].lv[l][1], 'Voir')}</div>`;
   }).join('')}</div>`).join('');
 }
 
@@ -797,7 +812,7 @@ function renderOv(keep = true) {
   box.innerHTML = `<div class="ov" role="dialog" aria-modal="true">${h}</div>`;
   const nw = box.firstElementChild; nw.scrollTop = top; lastOv = o.kind;
   document.body.style.overflow = 'hidden';
-  drawCharts(nw);
+  drawCharts(nw); animScan(nw);
   if (o.kind === 'sess') { renderRest(); ensureTick(); }
 }
 const ovTop = () => { const b = $('#ov .ov'); if (b) b.scrollTop = 0; };
@@ -913,7 +928,7 @@ function guideCard(L, k) {
   const arr = k === 'c' ? L.cool : L.warm, G = TM.guide && TM.guide.k === k ? TM.guide : null, nd = arr.filter(w => w.done).length;
   if (G && arr[G.i]) {
     const w = arr[G.i], dur = gDur(w), left = G.paused ? G.left : (G.end - Date.now()) / 1000;
-    return `<div class="card hot guide"><p class="kick">Mouvement ${G.i + 1}/${arr.length}${arr[G.i + 1] ? ` · ensuite : ${esc(arr[G.i + 1].n)}` : ' · le dernier'}</p><h2>${esc(w.n)}</h2><p>${esc(w.d)}</p><div class="gv num" id="gv">${fmtS(left)}</div><div class="bar gb"><i id="gb" style="width:${Math.round(clamp(1 - left / dur, 0, 1) * 100)}%"></i></div><div class="row" style="margin-top:14px"><button class="btn g s sp" data-act="gPause">${G.paused ? 'Reprendre' : 'Pause'}</button><button class="btn s sp" data-act="gNext">Suivant ›</button></div><button class="lnk" style="color:#fff" data-act="voice">${VOICE ? 'Voix activée : couper' : 'Voix coupée : activer'}</button></div>`;
+    return `<div class="card hot guide"><p class="kick">Mouvement ${G.i + 1}/${arr.length}${arr[G.i + 1] ? ` · ensuite : ${esc(arr[G.i + 1].n)}` : ' · le dernier'}</p><h2>${esc(w.n)}</h2>${animBox(wKey(w), 'g')}<p>${esc(w.d)}</p><div class="gv num" id="gv">${fmtS(left)}</div><div class="bar gb"><i id="gb" style="width:${Math.round(clamp(1 - left / dur, 0, 1) * 100)}%"></i></div><div class="row" style="margin-top:14px"><button class="btn g s sp" data-act="gPause">${G.paused ? 'Reprendre' : 'Pause'}</button><button class="btn s sp" data-act="gNext">Suivant ›</button></div><button class="lnk" style="color:#fff" data-act="voice">${VOICE ? 'Voix activée : couper' : 'Voix coupée : activer'}</button></div>`;
   }
   if (nd >= arr.length) return `<div class="card"><p class="b" style="color:var(--ok)">✓ ${k === 'c' ? 'Retour au calme terminé. La récup commence.' : 'Échauffement terminé. Tu es prêt.'}</p></div>`;
   const first = arr.findIndex(w => !w.done), min = Math.max(1, Math.round(arr.slice(first).reduce((t, w) => t + gDur(w), 0) / 60));
@@ -921,7 +936,7 @@ function guideCard(L, k) {
 }
 function moveList(L, k) {
   const arr = k === 'c' ? L.cool : L.warm, G = TM.guide && TM.guide.k === k ? TM.guide : null;
-  return `<div class="card">${arr.map((w, i) => `<div class="wi ${G && G.i === i ? 'cur' : ''}"><button class="ck ${w.done ? 'on' : ''}" data-act="${k}Tick" data-i="${i}" aria-pressed="${w.done}" aria-label="Fait : ${esc(w.n)}">${w.done ? '✓' : ''}</button><div><div class="b">${esc(w.n)}</div><div class="sm mut">${esc(w.d)}</div></div><button class="tm" data-act="gStart" data-k="${k}" data-i="${i}" aria-label="Lancer « ${esc(w.n)} »">▶ ${fmtS(gDur(w))}</button></div>`).join('')}</div>`;
+  return `<div class="card">${arr.map((w, i) => `<div class="wi ${G && G.i === i ? 'cur' : ''}"><button class="ck ${w.done ? 'on' : ''}" data-act="${k}Tick" data-i="${i}" aria-pressed="${w.done}" aria-label="Fait : ${esc(w.n)}">${w.done ? '✓' : ''}</button><div><div class="b">${esc(w.n)}</div><div class="sm mut">${esc(w.d)}</div>${demoBtn(wKey(w), w.n, w.d, 'Voir')}</div><button class="tm" data-act="gStart" data-k="${k}" data-i="${i}" aria-label="Lancer « ${esc(w.n)} »">▶ ${fmtS(gDur(w))}</button></div>`).join('')}</div>`;
 }
 function previewDec(L, a, it) {
   const prog = { ...(a.prog || {}) };
@@ -946,7 +961,8 @@ function ovSess() {
     h += `<div class="dots">${L.items.map((x, i) => `<i class="${i === L.cur ? 'cur' : exDone(x) ? 'on' : ''}"></i>`).join('')}</div>`;
     h += `<div class="exh"><p class="sm mut">Exercice ${L.cur + 1}/${L.items.length} · ${it.role === 'M' ? 'principal' : 'accessoire'}${it.prio ? ' · priorité' : ''}${it.fin ? ' · finisher' : ''}</p><div class="nm">${esc(it.name)}</div><div class="row w">${LAD[it.lid].m.map(m => `<span class="tag">${esc(MUSC[m])}</span>`).join('')}</div></div>`;
     h += `<div class="tgt"><span class="tag up">${it.nsets} × ${it.tgt}${esc(unitLong(it))}</span><span class="tag">Repos ${fmtS(it.rest)}</span><span class="tag">Niveau ${availIdx(a, it.lid, it.l)}/${availCount(a, it.lid)}</span></div>`;
-    h += `<div class="card"><div class="b">Comment faire</div><p class="sm">${esc(it.cue)}</p>${lp ? `<p class="sm mut">La dernière fois (${esc(fDs(lp.s.date))}) : « ${esc(lp.it.name)} », ${esc((lp.it.sets || []).join(' · '))}${esc(unitShort(lp.it))}.</p>` : ''}<a class="lnk" href="https://www.youtube.com/results?search_query=${encodeURIComponent(it.name + ' exercice poids du corps')}" target="_blank" rel="noopener">Voir le mouvement en vidéo</a></div>`;
+    const ak = exKey(it.lid, it.l);
+    h += `<div class="card">${ak ? `${animBox(ak)}<p class="xs mut" style="margin:0 0 8px">Touche l’animation pour la mettre en pause.</p>` : ''}<div class="b">Comment faire</div><p class="sm">${esc(it.cue)}</p>${lp ? `<p class="sm mut">La dernière fois (${esc(fDs(lp.s.date))}) : « ${esc(lp.it.name)} », ${esc((lp.it.sets || []).join(' · '))}${esc(unitShort(lp.it))}.</p>` : ''}<a class="lnk" href="https://www.youtube.com/results?search_query=${encodeURIComponent(it.name + ' exercice poids du corps')}" target="_blank" rel="noopener">${ak ? 'Chercher aussi une vraie vidéo' : 'Voir le mouvement en vidéo'}</a></div>`;
     if (it.skip || it.stop) h += `<div class="card"><p class="b">${it.stop ? 'Exercice arrêté (douleur). On allège la prochaine fois.' : 'Exercice passé : il revient tel quel la prochaine fois, sans pénalité.'}</p><button class="lnk" data-act="unskip">Annuler</button></div>`;
     else {
       h += `<div class="card"><p class="xs mut" style="margin:0 0 4px">Ajuste avec − et + si besoin, puis valide d’un tap.</p>${it.val.map((v, i) => { const d = it.sets[i] != null; return `<div class="setr ${d ? 'done' : ''}"><div><div class="b">Série ${i + 1}</div>${it.sd ? '<div class="xs mut">par côté</div>' : ''}</div><div class="stp"><button type="button" data-act="dec" data-i="${i}" aria-label="Moins">−</button><output id="v${i}" class="num">${v}</output><button type="button" data-act="inc" data-i="${i}" aria-label="Plus">+</button></div><button type="button" class="vd ${d ? 'done' : ''}" data-act="setOk" data-i="${i}" aria-pressed="${d}" aria-label="Valider la série ${i + 1}">✓</button>${it.u === 's' ? `<button type="button" class="tm chr ${TM.chrono && TM.chrono.i === i ? 'run' : ''}" data-act="chrono" data-i="${i}" id="ch${i}">${TM.chrono && TM.chrono.i === i ? 'Stop' : 'Lancer le chrono'}</button>` : ''}</div>`; }).join('')}`;
@@ -1134,6 +1150,8 @@ const ACT = {
     if (r === 'later') { closeOv(); }
     else if (r === 'drop') { LS.del('rb.live'); ST.live = null; closeOv(); }
   },
+  demo(b) { showDemo(b.dataset.a, b.dataset.n, b.dataset.d); },
+  demoX() { closeDemo(); },
   wTick(b) { const w = ST.live.warm[+b.dataset.i]; w.done = !w.done; saveLive(); renderOv(); },
   cTick(b) { const w = ST.live.cool[+b.dataset.i]; w.done = !w.done; saveLive(); renderOv(); },
   gStart(b) { audioInit(); guideGo(b.dataset.k, +b.dataset.i); renderOv(); },
@@ -1242,7 +1260,7 @@ document.addEventListener('input', e => {
   if (t.dataset && t.dataset.q && ST.qz) { const f = fieldDef(t.dataset.q); ST.qz.q[t.dataset.q] = f && f.type === 'num' ? num(t.value) : t.value; }
   if (t.id === 'sNote' && ST.live) { ST.live.note = t.value; saveLive(); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'wIn') { e.preventDefault(); ACT.wSave($('[data-act=wSave]')); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'wIn') { e.preventDefault(); ACT.wSave($('[data-act=wSave]')); } if (e.key === 'Escape' && document.getElementById('dm')) closeDemo(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ST.ov && ST.ov.kind === 'sess') wake(); });
 
 /* ---------- démarrage ---------- */
