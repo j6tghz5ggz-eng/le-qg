@@ -21,13 +21,21 @@ import { createPollen } from './particles.js';
 import { createHorizon } from './horizon.js';
 import { Player } from './player.js';
 import { Ambience } from './audio.js';
+import { createDock } from './dock.js';
+import { Fishing } from './fishing/fishing.js';
+import { FishHud } from './fishing/hud.js';
+import { Progress } from './progress.js';
+import { Tutorial } from './tutorial.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
   menu: $('menu'), bar: $('bar'), status: $('status'), play: $('play'), title: $('menuTitle'),
   hud: $('hud'), hour: $('hour'), hourVal: $('hourVal'), fps: $('fps'), sound: $('sound'),
   photo: $('photo'), full: $('full'), pause: $('pauseBtn'), hint: $('hint'), touch: $('touch'),
-  knob: $('knob'), joy: $('joy'), run: $('runBtn'), jump: $('jumpBtn'), quality: $('quality'), err: $('err')
+  knob: $('knob'), joy: $('joy'), run: $('runBtn'), jump: $('jumpBtn'), quality: $('quality'), err: $('err'),
+  journalBtn: $('journalBtn'), bagBtn: $('bagBtn'), rodBtn: $('rodBtn'), actBtn: $('actBtn'), reelBtn: $('reelBtn'),
+  card: $('card'), photoExit: $('photoExit'), tutoReplay: $('tutoReplay'), resetAll: $('resetAll'),
+  journal: $('journal'), bag: $('bag'), bbody: $('bbody')
 };
 
 const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -53,14 +61,15 @@ renderer.setClearColor(0x000000);
 
 const scene = new THREE.Scene();
 scene.environmentIntensity = 0.8;
-const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 5000);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.06, 5000);
+scene.add(camera); // la canne est accrochée à la caméra
 
 const S = {
   qname: null, q: null, field: null, tex: null, forestTex: null, treeList: null,
   terrain: null, grass: [], forest: null, rocks: null, pollen: null, lake: null, sky: null, sunVis: null,
   composer: null, bloom: null, finalPass: null, player: null, audio: new Ambience(),
   started: false, paused: true, photo: false, dyn: 1, envDirty: false, envTimer: 0,
-  exposure: 0.5, time: 0
+  exposure: 0.5, time: 0, baseFov: 68, maxDt: 0.05, fishing: null, hud: null, progress: null, tuto: null, dock: null
 };
 
 function progress(p, text) {
@@ -95,13 +104,29 @@ async function boot() {
   S.lake = new Lake(S.tex.waterN);
   scene.add(S.lake);
   scene.add(createHorizon());
+  S.dock = createDock(field, S.tex);
+  scene.add(S.dock);
 
   S.player = new Player(camera, field, renderer.domElement);
   S.player.yaw = Math.atan2(-(LAKE.x - SPAWN.x), -(LAKE.z - SPAWN.z)) + 0.05;
   S.player.getColliders = (x, z, out) => { S.forest && S.forest.colliders(x, z, out); S.rocks && S.rocks.colliders(x, z, out); };
-  S.player.onStep = (run, wet) => S.audio.step(run, wet);
+  S.player.onStep = (run, wet, wood) => S.audio.step(run, wet, wood);
   S.player.onUnlock = () => { if (!S.paused) pause(); };
   S.player.bindTouch(ui.touch, ui.knob, ui.joy);
+
+  // pêche, progression, interface et tutoriel
+  S.progress = new Progress();
+  S.hud = new FishHud(isTouch);
+  S.fishing = new Fishing({ scene, camera, player: S.player, field, audio: S.audio, progress: S.progress, sky: S.sky });
+  S.tuto = new Tutorial({
+    fishing: S.fishing, player: S.player, progress: S.progress, camera, isTouch, audio: S.audio,
+    getHour: () => parseFloat(ui.hour.value), toast: (t) => S.hud.toast(t, 'gift', 3.5)
+  });
+  S.fishing.on(onFishEvent);
+  S.player.onJump = () => S.tuto.event('jump');
+  S.hud.level(S.progress);
+  S.hud.bait(S.fishing.baitId, S.fishing.rodId);
+  updateMenuButtons();
 
   setHour(parseFloat(ui.hour.value));
 
@@ -148,7 +173,8 @@ function applyQuality(name) {
   if (S.pollen) { scene.remove(S.pollen); S.pollen.geometry.dispose(); S.pollen.material.dispose(); }
   S.pollen = createPollen(q.particles);
   scene.add(S.pollen);
-  S.lake.hidden = [...S.grass, S.pollen];
+  S.pollen.renderOrder = 2;
+  S.lake.hidden = [...S.grass, S.pollen, ...S.fishing.fx.hiddenInReflection];
 
   const sun = S.sky.sun;
   sun.shadow.mapSize.set(q.shadow, q.shadow);
@@ -187,8 +213,10 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   const pr = Math.min(devicePixelRatio || 1, S.q ? S.q.pixelRatio : 1) * S.dyn;
   camera.aspect = w / h;
-  camera.fov = w / h < 0.8 ? 78 : 68;
+  S.baseFov = w / h < 0.8 ? 78 : 68;
+  camera.fov = S.baseFov;
   camera.updateProjectionMatrix();
+  if (S.fishing) S.fishing.fx.setPixelScale(3.1 * h * pr / 720);
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   if (S.composer) { S.composer.setPixelRatio(pr); S.composer.setSize(w, h); }
@@ -218,6 +246,7 @@ ui.quality.addEventListener('click', (e) => {
 async function start() {
   if (!S.field) return;
   S.audio.start();
+  const first = !S.started;
   S.started = true;
   S.paused = false;
   S.player.enabled = true;
@@ -225,12 +254,16 @@ async function start() {
   ui.title.textContent = 'Pause';
   ui.play.textContent = 'Reprendre';
   document.body.classList.add('playing');
-  if (!isTouch) {
-    const ok = await S.player.lock();
-    if (!ok) ui.hint.textContent = 'Clic maintenu + souris pour regarder · ZQSD / WASD pour marcher · Maj pour courir';
-  }
-  if (isTouch) ui.hint.textContent = 'Pouce gauche pour avancer · glisser à droite pour regarder';
-  ui.hint.classList.add('show');
+  let locked = true;
+  if (!isTouch) locked = await S.player.lock();
+  if ((first || S.tutoRestart) && !S.progress.d.tutoDone) S.tuto.start(S.tutoRestart ? 0 : S.progress.d.tuto);
+  S.tutoRestart = false;
+  updateMenuButtons();
+  let hint = '';
+  if (!locked) hint = 'Souris non capturée : clic maintenu pour regarder (clic droit quand la canne est sortie)';
+  else if (!S.tuto.active) hint = isTouch ? 'Touche Canne pour pêcher · Carnet et Sac en haut' : 'F : canne · clic : lancer / ferrer / mouliner · J : carnet · B : sac · Échap : menu';
+  ui.hint.textContent = hint;
+  ui.hint.classList.toggle('show', !!hint);
   clearTimeout(S.hintT);
   S.hintT = setTimeout(() => ui.hint.classList.remove('show'), 7000);
 }
@@ -239,9 +272,71 @@ function pause() {
   S.paused = true;
   S.player.enabled = false;
   S.player.keys.clear();
+  if (S.fishing) S.fishing.release();
+  ui.actBtn.classList.remove('held');
   ui.menu.classList.remove('hidden');
   document.body.classList.remove('playing');
+  closeModals();
+  updateMenuButtons();
   if (document.pointerLockElement) document.exitPointerLock();
+}
+
+function updateMenuButtons() {
+  if (!S.progress) return;
+  ui.tutoReplay.hidden = !S.started && !S.progress.d.tutoDone && S.progress.d.tuto === 0;
+  ui.resetAll.hidden = S.progress.d.catches === 0 && !S.started;
+}
+
+// ---------- événements de pêche ----------
+function onFishEvent(name, data) {
+  const H = S.hud;
+  if (name === 'toast') H.toast(data.text, data.kind, data.dur);
+  if (name === 'state') {
+    document.body.classList.toggle('rod', data !== 'off');
+    if (data === 'charging' || data === 'off' || data === 'fight') H.hideCard();
+  }
+  if (name === 'landed') H.showCard(data.fish, data);
+  if (name === 'decided') {
+    H.cardResult(data);
+    H.level(S.progress);
+    if (data.levelUp) H.toast(`Niveau ${data.levelUp} !`, 'gift', 3);
+    if (S.hud.isOpen('bag')) H.renderBag(S.progress, S.fishing);
+  }
+  if (name === 'gear') H.bait(S.fishing.baitId, S.fishing.rodId);
+  S.tuto.event(name, data);
+}
+
+// ---------- carnet et sac ----------
+function toggleModal(which, force) {
+  const on = force !== undefined ? force : !S.hud.isOpen(which);
+  if (on) {
+    closeModals(which);
+    if (which === 'journal') S.hud.renderJournal(S.progress);
+    else S.hud.renderBag(S.progress, S.fishing);
+    S.fishing.release();
+  }
+  if (S.hud.isOpen(which) === on) return;
+  S.hud.open(which, on);
+  S.tuto.event(which, on);
+}
+function closeModals(except) {
+  for (const w of ['journal', 'bag']) if (w !== except && S.hud && S.hud.isOpen(w)) toggleModal(w, false);
+}
+const anyModal = () => S.hud && (S.hud.isOpen('journal') || S.hud.isOpen('bag'));
+
+function pickGear(kind, id) {
+  if (kind === 'bait') {
+    if (S.fishing.baitId === id) return;
+    if (S.fishing.busy) { S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn'); return; }
+    if (!S.fishing.setBait(id)) { S.hud.toast('Pas encore débloqué', 'warn'); return; }
+    S.hud.toast('Appât : ' + S.fishing.bait.name, 'info', 1.6);
+  } else {
+    if (S.fishing.rodId === id) return;
+    if (S.fishing.busy) { S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn'); return; }
+    if (!S.fishing.setRod(id)) { S.hud.toast('Pas encore débloqué', 'warn'); return; }
+    S.hud.toast(S.fishing.rod.name + ' en main', 'info', 1.6);
+  }
+  S.hud.renderBag(S.progress, S.fishing);
 }
 
 ui.play.addEventListener('click', start);
@@ -252,6 +347,66 @@ ui.sound.addEventListener('click', () => {
   ui.sound.textContent = S.audio.muted ? 'Son coupé' : 'Son';
 });
 ui.photo.addEventListener('click', () => togglePhoto());
+ui.photoExit.addEventListener('click', () => togglePhoto());
+ui.journalBtn.addEventListener('click', () => toggleModal('journal'));
+ui.bagBtn.addEventListener('click', () => toggleModal('bag'));
+for (const w of ['journal', 'bag']) {
+  ui[w].addEventListener('click', (e) => {
+    if (e.target === ui[w] || e.target.closest('[data-close]')) toggleModal(w, false);
+  });
+}
+ui.bbody.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-kind]');
+  if (b && !b.disabled) pickGear(b.dataset.kind, b.dataset.id);
+});
+ui.card.addEventListener('click', (e) => {
+  if (e.target.closest('#keepBtn')) S.fishing.decide(true);
+  if (e.target.closest('#relBtn')) S.fishing.decide(false);
+});
+ui.tutoReplay.addEventListener('click', () => {
+  S.progress.d.tutoDone = false; S.progress.d.tuto = 0; S.progress.save();
+  S.tutoRestart = true;
+  if (S.tuto.active) S.tuto.finish();
+  start();
+});
+ui.resetAll.addEventListener('click', () => {
+  if (ui.resetAll.dataset.confirm !== '1') {
+    ui.resetAll.dataset.confirm = '1';
+    ui.resetAll.textContent = 'Effacer toute la progression ? Clique pour confirmer';
+    setTimeout(() => { ui.resetAll.dataset.confirm = ''; ui.resetAll.textContent = 'Nouvelle partie'; }, 4000);
+    return;
+  }
+  ui.resetAll.dataset.confirm = '';
+  ui.resetAll.textContent = 'Nouvelle partie';
+  if (S.fishing.busy) S.fishing.reelIn();
+  S.progress.reset();
+  S.fishing.setBait('ver'); S.fishing.setRod('bambou');
+  S.hud.level(S.progress);
+  S.tutoRestart = true;
+  if (S.tuto.active) S.tuto.finish();
+  start();
+});
+// commandes tactiles de pêche
+ui.rodBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); S.fishing.toggleRod(); });
+ui.reelBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); S.fishing.reelIn(); });
+ui.actBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  try { ui.actBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  ui.actBtn.classList.add('held');
+  S.fishing.press();
+});
+const actUp = () => { ui.actBtn.classList.remove('held'); S.fishing.release(); };
+ui.actBtn.addEventListener('pointerup', actUp);
+ui.actBtn.addEventListener('pointercancel', actUp);
+// souris : clic gauche = action quand la canne est sortie
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' || e.button !== 0 || S.paused || !S.started || anyModal()) return;
+  if (S.player.locked || S.fishing.state !== 'off') S.fishing.press();
+});
+addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch' || e.button !== 0) return;
+  if (S.fishing) S.fishing.release();
+});
 ui.full.addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -261,14 +416,30 @@ ui.full.addEventListener('click', async () => {
 function togglePhoto() {
   S.photo = !S.photo;
   document.body.classList.toggle('photo', S.photo);
+  if (S.tuto) S.tuto.event('photo', S.photo);
 }
 ui.run.addEventListener('pointerdown', (e) => { e.stopPropagation(); S.player.touchRun = !S.player.touchRun; ui.run.setAttribute('aria-pressed', String(S.player.touchRun)); });
 ui.jump.addEventListener('pointerdown', (e) => { e.stopPropagation(); S.player.jumpReq = true; });
 
 addEventListener('keydown', (e) => {
   if (!S.started) return;
-  if (e.code === 'Escape' && !S.paused && !S.player.locked) pause();
+  if (e.code === 'Escape' && !S.paused && !S.player.locked) { if (anyModal()) closeModals(); else pause(); return; }
   if (S.paused) return;
+  if (S.tuto.key(e.code)) { e.preventDefault(); return; }
+  const F = S.fishing;
+  if (!e.repeat) {
+    if (e.code === 'KeyF') F.toggleRod();
+    if (e.code === 'KeyE' && !anyModal()) F.press();
+    if (e.code === 'KeyR') F.reelIn();
+    if (e.code === 'KeyG') F.decide(true);
+    if (e.code === 'KeyJ') toggleModal('journal');
+    if (e.code === 'KeyB') toggleModal('bag');
+    if (S.hud.isOpen('bag')) {
+      const n = { Digit1: ['bait', 'ver'], Digit2: ['bait', 'cuillere'], Digit3: ['bait', 'mouche'], Digit4: ['rod', 'bambou'], Digit5: ['rod', 'carbone'],
+        Numpad1: ['bait', 'ver'], Numpad2: ['bait', 'cuillere'], Numpad3: ['bait', 'mouche'], Numpad4: ['rod', 'bambou'], Numpad5: ['rod', 'carbone'] }[e.code];
+      if (n) pickGear(n[0], n[1]);
+    }
+  }
   if (e.code === 'KeyH') togglePhoto();
   if (e.code === 'KeyM') ui.sound.click();
   if (e.code === 'KeyT' || e.code === 'KeyY') {
@@ -278,13 +449,15 @@ addEventListener('keydown', (e) => {
   }
 });
 
+addEventListener('keyup', (e) => { if (e.code === 'KeyE' && S.fishing) S.fishing.release(); });
+
 // ---------- boucle ----------
 let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S.composer) return;
   const realDt = Math.max(0, (now - last) / 1000);
-  const dt = Math.min(realDt, 0.05);
+  const dt = Math.min(realDt, S.maxDt);
   last = now;
   S.time += dt;
   U.uTime.value = S.time;
@@ -294,6 +467,24 @@ function frame(now) {
     S.player.yaw += Math.sin(S.time * 0.12) * 0.0006;
   }
   S.player.update(S.paused ? 0 : dt);
+  if (S.started && !S.paused) {
+    const k = S.player.keys, F = S.fishing;
+    F.leanKeys = F.state === 'fight' ? (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) : 0;
+    F.exposure = S.exposure;
+    F.update(dt);
+    S.tuto.update(dt);
+  }
+  if (S.fishing && S.started) {
+    const F = S.fishing, H = S.hud;
+    H.prompt(F.state, F.baitId, F);
+    H.power(F.state === 'charging' ? F.power : null);
+    H.fight(F.state === 'fight' ? F.fight : null, F.lean);
+    H.tick(dt);
+    document.body.classList.toggle('fighting', F.state === 'fight');
+    document.body.classList.toggle('caught', F.state === 'landing' || F.state === 'caught' || H.el.card.classList.contains('show'));
+    const fov = S.baseFov * (1 - 0.13 * F.zoom);
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  }
   U.uCamPos.value.copy(camera.position);
   U.uPlayer.value.copy(S.player.pos);
   S.forest.update(camera.position);
@@ -333,4 +524,4 @@ function frame(now) {
 boot().then(() => requestAnimationFrame(frame)).catch(fail);
 
 // accès pour le débogage dans la console
-window.__lac = { S, U, scene, camera, renderer, setHour, applyQuality };
+window.__lac = { S, U, scene, camera, renderer, setHour, applyQuality, start, pause, toggleModal };

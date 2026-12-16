@@ -119,6 +119,25 @@ const RECIPES = {
       c *= mix(0.25, 1.0, plate);
       return vec4(c, 0.9);
     }`,
+  wood: /* glsl */`
+    // planches patinées : fibres dans le sens u, fentes et nœuds discrets
+    float H(vec2 uv) {
+      float g = fbm(uv, vec2(2.0, 36.0), 5);
+      float fine = fbm(uv + 0.21, vec2(8.0, 160.0), 3);
+      float crack = smoothstep(0.62, 0.8, fbm(uv + 0.6, vec2(3.0, 70.0), 4) * 0.5 + 0.5);
+      return 0.5 + 0.35 * g + 0.15 * fine - 0.45 * crack;
+    }
+    vec4 ALB(vec2 uv) {
+      float g = fbm(uv, vec2(2.0, 36.0), 5) * 0.5 + 0.5;
+      float fine = fbm(uv + 0.21, vec2(8.0, 160.0), 3) * 0.5 + 0.5;
+      float grey = smoothstep(0.35, 0.75, fbm(uv + 1.3, vec2(4.0, 8.0), 4) * 0.5 + 0.5);
+      float crack = smoothstep(0.62, 0.8, fbm(uv + 0.6, vec2(3.0, 70.0), 4) * 0.5 + 0.5);
+      vec3 c = mix(lin(vec3(0.33, 0.26, 0.19)), lin(vec3(0.52, 0.43, 0.33)), g);
+      c = mix(c, lin(vec3(0.50, 0.48, 0.45)) * (0.8 + 0.3 * g), grey * 0.65);
+      c *= 0.82 + 0.3 * fine;
+      c *= 1.0 - crack * 0.6;
+      return vec4(c, mix(0.86, 0.95, crack));
+    }`,
   water: /* glsl */`
     float H(vec2 uv) {
       return fbm(uv, vec2(6.0), 5) + 0.35 * fbm(uv + 0.5, vec2(20.0), 3);
@@ -185,6 +204,7 @@ export class TextureBaker {
       ['pebA', 'pebbles', 0, 512], ['pebN', 'pebbles', 1, 512, 9],
       ['barkA', 'bark', 0, 256], ['barkN', 'bark', 1, 256, 8],
       ['waterN', 'water', 1, 512, 9],
+      ['woodA', 'wood', 0, 256], ['woodN', 'wood', 1, 256, 5],
       ['macro', 'macro', 0, 256]
     ];
     jobs.forEach(([name, recipe, mode, size, strength], i) => {

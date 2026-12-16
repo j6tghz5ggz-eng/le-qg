@@ -2,7 +2,7 @@
   "name": "lac-d-altitude",
   "version": "0.1.0",
   "private": true,
-  "description": "Démo de rendu réaliste en HTML + JavaScript (Three.js)",
+  "description": "Jeu de pêche réaliste en HTML + JavaScript (Three.js)",
   "scripts": {
     "build": "esbuild src/main.js --bundle --format=iife --minify --target=es2020 --outfile=game.js",
     "dev": "esbuild src/main.js --bundle --format=iife --target=es2020 --outfile=game.js --watch"

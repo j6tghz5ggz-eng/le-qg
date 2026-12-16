@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeNoise2D, rng, smoothstep } from './noise.js';
+import { onDock } from './config.js';
 import { U, patchCommon } from './materials.js';
 
 function rockGeometry(seed) {
@@ -87,6 +88,7 @@ export class Rocks {
       const kind = r();
       const x = (r() - 0.5) * 1100, z = (r() - 0.5) * 1100;
       if (Math.hypot(x, z + 20) > 560) continue;
+      if (onDock(x, z, 2.5)) continue;
       const h = field.sample(x, z);
       field.normal(x, z, nrm);
       const slope = 1 - nrm.y;

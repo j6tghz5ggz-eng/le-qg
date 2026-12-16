@@ -9,6 +9,23 @@ export const LAKE = { x: 0, z: -95 };
 export const SPAWN = { x: 34, z: 74, yaw: 0.12 };
 export const WALK_RADIUS = 520;   // limite de la zone praticable
 
+// Ponton de pêche : part de la berge, dans l'axe point de départ → centre du lac.
+export const DOCK = (() => {
+  const dx = LAKE.x - SPAWN.x, dz = LAKE.z - SPAWN.z, l = Math.hypot(dx, dz);
+  const ux = dx / l, uz = dz / l, t0 = 43.2;
+  return { x: SPAWN.x + ux * t0, z: SPAWN.z + uz * t0, ux, uz, len: 19, half: 1.2, top: 1.0 };
+})();
+
+// Coordonnées dans le repère du ponton : a = le long (0 → bout), c = en travers.
+export function dockLocal(x, z) {
+  const px = x - DOCK.x, pz = z - DOCK.z;
+  return { a: px * DOCK.ux + pz * DOCK.uz, c: px * DOCK.uz - pz * DOCK.ux };
+}
+export function onDock(x, z, margin = 0) {
+  const { a, c } = dockLocal(x, z);
+  return a > -margin && a < DOCK.len + margin && Math.abs(c) < DOCK.half + margin;
+}
+
 export const QUALITY = {
   basse: {
     label: 'Basse', pixelRatio: 1, terrainSeg: 256, msaa: 0,

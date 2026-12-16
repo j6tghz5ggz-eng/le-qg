@@ -1,6 +1,6 @@
 // Déplacement à la première personne : clavier/souris (ZQSD ou WASD) et commandes tactiles.
 import * as THREE from 'three';
-import { SPAWN, WALK_RADIUS } from './config.js';
+import { SPAWN, WALK_RADIUS, DOCK, onDock } from './config.js';
 
 const EYE = 1.68;
 
@@ -27,6 +27,12 @@ export class Player {
     this.colliders = [];
     this.getColliders = null;
     this.sens = 0.0021;
+    this.frozen = false;     // immobile (ligne à l'eau) : on peut seulement regarder
+    this.lookHook = null;    // pendant un combat, la souris oriente la canne
+    this.moved = 0;          // distance parcourue (tutoriel)
+    this.ranTime = 0;
+    this.lookAmount = 0;
+    this.onJump = null;
     this._bind();
   }
 
@@ -53,12 +59,16 @@ export class Player {
     });
     this.dom.addEventListener('pointerdown', (e) => {
       if (!this.enabled || e.pointerType === 'touch') return;
-      if (!this.locked) this.dragging = true;
+      // sans verrouillage de la souris : clic gauche pour regarder, sauf canne sortie (clic droit alors)
+      if (!this.locked && (e.button === 2 || !this.leftIsAction)) this.dragging = true;
     });
+    this.dom.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch') this.dragging = false; });
   }
 
   look(dx, dy) {
+    if (this.lookHook && this.lookHook(dx, dy)) dx = 0;
+    this.lookAmount += Math.hypot(dx, dy) * this.sens;
     this.yaw -= dx * this.sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * this.sens, -1.45, 1.45);
   }
@@ -80,7 +90,8 @@ export class Player {
     zone.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || !this.enabled) return;
       zone.setPointerCapture(e.pointerId);
-      if (e.clientX < window.innerWidth * 0.45 && joyId === null) {
+      // ligne à l'eau : le pouce gauche sert aussi à regarder / pencher la canne
+      if (e.clientX < window.innerWidth * 0.45 && joyId === null && !this.frozen) {
         joyId = e.pointerId; cx = e.clientX; cy = e.clientY;
         base.style.transform = `translate(${cx - 60}px, ${cy - 60}px)`;
         base.classList.add('on');
@@ -109,10 +120,15 @@ export class Player {
     zone.addEventListener('pointercancel', end);
   }
 
+  groundAt(x, z) {
+    const g = this.field.sample(x, z);
+    return onDock(x, z) ? Math.max(g, DOCK.top) : g;
+  }
+
   update(dt) {
     const k = this.keys;
     let fx = 0, fz = 0;
-    if (this.enabled) {
+    if (this.enabled && !this.frozen) {
       if (k.has('KeyW') || k.has('ArrowUp')) fz += 1;
       if (k.has('KeyS') || k.has('ArrowDown')) fz -= 1;
       if (k.has('KeyA') || k.has('ArrowLeft')) fx -= 1;
@@ -121,10 +137,10 @@ export class Player {
     }
     const il = Math.hypot(fx, fz);
     if (il > 1) { fx /= il; fz /= il; }
-    const run = k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.joy.length() > 0.97;
-    const field = this.field;
-    const g0 = field.sample(this.pos.x, this.pos.z);
+    const run = !this.frozen && (k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.joy.length() > 0.97);
+    const g0 = this.groundAt(this.pos.x, this.pos.z);
     const wading = g0 < 0.15;
+    const wood = onDock(this.pos.x, this.pos.z) && this.pos.y > DOCK.top - 0.1;
     const speed = (run ? 6.2 : 2.7) * (wading ? 0.55 : 1);
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     // avant = -Z de la caméra
@@ -135,18 +151,22 @@ export class Player {
     this.vel.x += (tx - this.vel.x) * a;
     this.vel.z += (tz - this.vel.z) * a;
     this.vel.y -= 19 * dt;
-    if (this.jumpReq && this.onGround) { this.vel.y = 5.0; this.onGround = false; }
+    if (this.jumpReq && this.onGround && !this.frozen && this.enabled) {
+      this.vel.y = 5.0; this.onGround = false;
+      if (this.onJump) this.onJump();
+    }
     this.jumpReq = false;
 
     const ox = this.pos.x, oz = this.pos.z;
     let nx = ox + this.vel.x * dt, nz = oz + this.vel.z * dt;
 
     // pente trop raide ou eau trop profonde : on bloque
-    const g1 = field.sample(nx, nz);
+    const g1 = this.groundAt(nx, nz);
     const hd = Math.hypot(nx - ox, nz - oz);
     if (hd > 1e-5) {
-      const climb = (g1 - g0) / hd;
-      if ((climb > 0.95 && g1 > g0) || g1 < -0.85) { nx = ox; nz = oz; this.vel.x *= 0.2; this.vel.z *= 0.2; }
+      const base = Math.max(g0, this.pos.y - 0.05);   // en l'air, on peut franchir une marche
+      const climb = (g1 - base) / hd;
+      if ((climb > 0.95 && g1 > base) || g1 < -0.85) { nx = ox; nz = oz; this.vel.x *= 0.2; this.vel.z *= 0.2; }
     }
     // collisions avec troncs et rochers
     this.colliders.length = 0;
@@ -165,7 +185,7 @@ export class Player {
     this.pos.x = nx; this.pos.z = nz;
     this.pos.y += this.vel.y * dt;
     // petits rochers : on peut monter dessus
-    let ground = field.sample(nx, nz);
+    let ground = this.groundAt(nx, nz);
     for (const c of this.colliders) {
       if (c.top === undefined) continue;
       const d = Math.hypot(nx - c.x, nz - c.z);
@@ -182,10 +202,12 @@ export class Player {
 
     // balancement de la tête et bruit de pas
     const hs = Math.hypot(this.vel.x, this.vel.z);
+    this.moved += Math.hypot(nx - ox, nz - oz);
+    if (run && hs > 4) this.ranTime += dt;
     if (this.onGround && hs > 0.3) {
       const prev = this.walkPhase;
       this.walkPhase += dt * hs * 2.1;
-      if (Math.floor(prev / Math.PI) !== Math.floor(this.walkPhase / Math.PI) && this.onStep) this.onStep(run, wading);
+      if (Math.floor(prev / Math.PI) !== Math.floor(this.walkPhase / Math.PI) && this.onStep) this.onStep(run, wading, wood);
     }
     const bobTarget = this.onGround ? Math.min(hs / 6, 1) : 0;
     this.bob += (bobTarget - this.bob) * (1 - Math.exp(-6 * dt));

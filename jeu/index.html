@@ -4,30 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lac d'altitude</title>
-<meta name="claude:search" content="Démo de jeu 3D réaliste qui tourne dans le navigateur, écrite en HTML et JavaScript avec Three.js. On marche à la première personne autour d'un lac de montagne au coucher du soleil, entre herbe agitée par le vent, pins, rochers et reflets dans l'eau. Un curseur change l'heure du jour. Proche d'un simulateur de marche ou d'une démo technique de rendu de paysage.">
+<meta name="claude:search" content="Jeu de pêche 3D réaliste qui tourne dans le navigateur, écrit en HTML et JavaScript avec Three.js. On pêche à la première personne sur un lac de montagne au coucher du soleil, depuis un ponton en bois : lancer avec jauge de puissance, bouchon, touches et ferrage, combat avec tension du fil et frein, six espèces (gardon, perche, truite fario, brochet, omble chevalier, truite dorée légendaire), carnet de records, niveaux, défis, appâts à débloquer. Un tutoriel guidé explique chaque fonctionnalité pas à pas. Proche d'un simulateur de pêche.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--glass:rgba(14,30,25,.62);--glass2:rgba(14,30,25,.82);--ink:#f4f1ea;--muted:#c3cdc6;--accent:#ff9f80;--line:rgba(255,255,255,.16)}
+:root{color-scheme:dark;--glass:rgba(14,30,25,.62);--glass2:rgba(14,30,25,.86);--ink:#f4f1ea;--muted:#c3cdc6;--accent:#ff9f80;--good:#7ed69a;--amber:#ffc65c;--bad:#ff6b5b;--line:rgba(255,255,255,.16)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:#0d1a16;color:var(--ink);font:16px/1.5 Outfit,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:var(--glass);border-radius:12px;min-height:44px;padding:0 16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 button:hover{background:var(--glass2)}
+button:disabled{cursor:default;opacity:.5}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button[aria-pressed=true]{background:var(--ink);color:#12241e;border-color:var(--ink)}
+kbd{font:600 .82em/1 Outfit,system-ui,sans-serif;display:inline-block;padding:3px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:var(--ink);white-space:nowrap}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
-#menu{position:fixed;inset:0;display:flex;align-items:flex-end;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:linear-gradient(90deg,rgba(9,20,16,.88) 0%,rgba(9,20,16,.55) 38%,rgba(9,20,16,0) 70%);transition:opacity .5s;z-index:5}
+/* ---------- menu ---------- */
+#menu{position:fixed;inset:0;display:flex;align-items:flex-end;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:linear-gradient(90deg,rgba(9,20,16,.9) 0%,rgba(9,20,16,.58) 40%,rgba(9,20,16,0) 72%);transition:opacity .5s;z-index:8;overflow-y:auto}
 #menu.hidden{opacity:0;pointer-events:none}
-.card{width:min(460px,100%);padding:clamp(4px,2vw,28px)}
+.card{width:min(480px,100%);padding:clamp(4px,2vw,28px)}
+.kicker{color:var(--accent);font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:13px;margin:0 0 6px}
 h1{font-size:clamp(38px,6vw,56px);line-height:1.02;font-weight:700;margin:0 0 10px;letter-spacing:-.01em}
-.lead{color:var(--muted);margin:0 0 22px;font-size:17px;max-width:40ch}
+.lead{color:var(--muted);margin:0 0 22px;font-size:17px;max-width:42ch}
 .progress{height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;margin:0 0 8px}
 #bar{height:100%;width:0;background:var(--accent);transition:width .25s}
 #status{color:var(--muted);font-size:14px;min-height:21px;margin:0 0 14px}
 #menu.ready .progress{display:none}
+.mbtns{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #play{background:var(--accent);color:#2a120a;border-color:var(--accent);font-weight:700;font-size:18px;min-height:54px;padding:0 34px;border-radius:14px}
 #play:disabled{opacity:.45;cursor:wait}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 0}
@@ -38,47 +44,199 @@ h1{font-size:clamp(38px,6vw,56px);line-height:1.02;font-weight:700;margin:0 0 10
 .touch-only{display:none}
 body.touch .touch-only{display:grid}
 body.touch .desk-only{display:none}
-.note{font-size:13px;color:var(--muted);margin:18px 0 0;max-width:44ch}
+.note{font-size:13px;color:var(--muted);margin:18px 0 0;max-width:46ch}
+.linkbtn{background:none;border:none;backdrop-filter:none;color:var(--muted);text-decoration:underline;text-underline-offset:3px;padding:0 6px;min-height:44px;font-size:14px}
+.linkbtn:hover{background:none;color:var(--ink)}
 
-#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-end;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));z-index:4;pointer-events:none;transition:opacity .4s}
+/* ---------- barre du haut ---------- */
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));z-index:4;pointer-events:none;transition:opacity .4s}
 #hud>*{pointer-events:auto}
 .time{display:flex;align-items:center;gap:10px;background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:0 14px;min-height:44px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .time span{font-size:14px;color:var(--muted)}
 #hourVal{color:var(--ink);font-weight:600;min-width:58px;text-align:right}
-input[type=range]{width:min(180px,32vw);accent-color:var(--accent);height:28px}
-#fps{font-size:13px;color:var(--muted);background:var(--glass);border-radius:10px;padding:2px 8px;align-self:center}
+input[type=range]{width:min(170px,30vw);accent-color:var(--accent);height:28px}
+#fps{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));font-size:12px;color:var(--muted);background:var(--glass);border-radius:8px;padding:1px 7px;pointer-events:none!important}
+#lvlChip{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:44px;padding:0 12px;background:var(--glass);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:14px;font-weight:600}
+#lvlChip .xpb{width:74px;height:4px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
+#lvlFill{display:block;height:100%;background:var(--accent);transform-origin:left;transform:scaleX(0);transition:transform .6s}
+#baitChip{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));font-size:13px;color:var(--muted);background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:4px 10px;pointer-events:none!important}
+#baitChip:empty{display:none}
 body:not(.playing) #hud{opacity:0;pointer-events:none}
 body:not(.playing) #hud *{pointer-events:none}
-body.photo #hud,body.photo #hint{opacity:0}
-body.photo #hud:hover{opacity:1}
+body.photo #hud,body.photo #hint,body.photo #fishui,body.photo #tuto,body.photo #marker,body.photo .tbtns{opacity:0!important;pointer-events:none!important}
+#photoExit{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));z-index:6;display:none;width:44px;padding:0;font-size:22px;line-height:1}
+body.photo.playing #photoExit{display:block;opacity:.55}
+.tuto-hl{box-shadow:0 0 0 2px var(--accent),0 0 18px 2px rgba(255,159,128,.55)!important;animation:hl 1.4s ease-in-out infinite}
+@keyframes hl{50%{box-shadow:0 0 0 2px var(--accent),0 0 4px 0 rgba(255,159,128,.2)}}
 
 #hint{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translate(-50%,10px);background:var(--glass2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:14px;color:var(--ink);opacity:0;transition:opacity .6s,transform .6s;z-index:4;pointer-events:none;text-align:center;width:max-content;max-width:calc(100vw - 32px)}
 #hint.show{opacity:1;transform:translate(-50%,0)}
+body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
 #crosshair{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(255,255,255,.55);z-index:3;opacity:0}
 body.playing:not(.photo):not(.touch) #crosshair{opacity:1}
 
+/* ---------- pêche ---------- */
+#fishui{position:fixed;inset:0;pointer-events:none;z-index:3}
+body:not(.playing) #fishui{display:none}
+#prompt{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--glass2);border:1px solid var(--line);border-radius:12px;padding:8px 14px;font-size:14px;color:var(--ink);text-align:center;width:max-content;max-width:calc(100vw - 32px);opacity:0;transition:opacity .3s}
+#prompt.show{opacity:1}
+body.touch #prompt{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 96px)}
+#power{position:absolute;left:calc(50% + 46px);top:calc(50% - 70px);width:12px;height:140px;border-radius:7px;background:rgba(0,0,0,.35);border:1px solid var(--line);overflow:hidden;opacity:0;transition:opacity .2s}
+#power.show{opacity:1}
+#powerFill{position:absolute;inset:0;background:linear-gradient(0deg,var(--good),var(--amber) 70%,var(--accent));transform-origin:bottom;transform:scaleY(0)}
+#power::after{content:"";position:absolute;left:0;right:0;top:12%;border-top:2px solid rgba(255,255,255,.8)}
+#fightbox{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 52px);transform:translateX(-50%);width:min(440px,calc(100vw - 32px));background:var(--glass2);border:1px solid var(--line);border-radius:14px;padding:10px 14px 12px;opacity:0;transition:opacity .3s,border-color .3s}
+#fightbox.show{opacity:1}
+#fightbox.good{border-color:var(--good)}
+body.touch #fightbox{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
+.flabel{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:4px}
+.flabel b{color:var(--ink)}
+.tbar{position:relative;height:12px;border-radius:7px;background:linear-gradient(90deg,rgba(126,214,154,.25) 0 62.6%,rgba(255,198,92,.25) 62.6% 80%,rgba(255,107,91,.3) 80%);overflow:hidden}
+#tfill{position:absolute;inset:0;background:var(--good);transform-origin:left;transform:scaleX(0)}
+#tfill.amber{background:var(--amber)}
+#tfill.red{background:var(--bad)}
+.fside{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;font-size:15px;font-weight:600}
+.fside .arr{font-size:20px;color:rgba(255,255,255,.25);width:24px;text-align:center}
+.fside .arr.on{color:var(--accent)}
+.leanbar{position:relative;height:6px;margin:6px auto 0;width:110px;border-radius:3px;background:rgba(255,255,255,.15)}
+#leanDot{position:absolute;left:50%;top:-3px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--ink)}
+.slabel{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
+.sbar{height:5px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:3px}
+#sfill{height:100%;background:var(--accent);transform-origin:left}
+#toast{position:absolute;left:50%;top:22%;transform:translate(-50%,8px);background:var(--glass2);border:1px solid var(--line);border-radius:14px;padding:10px 18px;font-size:17px;font-weight:600;max-width:min(520px,calc(100vw - 32px));text-align:center;opacity:0;transition:opacity .25s,transform .25s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.bite{font-size:26px;background:var(--accent);color:#2a120a;border-color:var(--accent)}
+#toast.warn{border-color:var(--amber)}
+#toast.gift{border-color:var(--good)}
+
+#card{position:absolute;right:max(20px,env(safe-area-inset-right));top:calc(50% + 28px);max-height:calc(100% - 150px);overflow-y:auto;transform:translate(16px,-50%);width:min(320px,calc(100vw - 40px));background:var(--glass2);border:1px solid var(--line);border-radius:16px;padding:18px 20px;opacity:0;pointer-events:none;transition:opacity .35s,transform .35s;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+#card.show{opacity:1;transform:translate(0,-50%);pointer-events:auto}
+#card h3{margin:0;font-size:28px;line-height:1.1}
+#card .latin{margin:2px 0 12px;color:var(--muted);font-style:italic;font-size:14px}
+.cbadge{display:inline-block;background:var(--accent);color:#2a120a;font-weight:700;font-size:13px;border-radius:8px;padding:2px 8px;margin-bottom:8px}
+.cstats{display:flex;gap:10px;margin-bottom:10px}
+.cstats div{flex:1;background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px}
+.cstats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.cstats span{font-size:12px;color:var(--muted)}
+.cdesc{font-size:14px;color:var(--muted);margin:0 0 14px}
+.cact{display:flex;gap:8px}
+.cact button{flex:1}
+.cact .primary{background:var(--accent);color:#2a120a;border-color:var(--accent);font-weight:700}
+.chint{font-size:12px;color:var(--muted);margin:8px 0 0}
+#card.decided .cact,#card.decided .chint,#card.decided .cdesc{display:none}
+.cres p{margin:6px 0 0;font-size:15px}
+
+/* ---------- tutoriel ---------- */
+#tuto{position:fixed;left:max(12px,env(safe-area-inset-left));top:calc(max(12px,env(safe-area-inset-top)) + 58px);width:min(350px,calc(100vw - 24px));background:var(--glass2);border:1px solid var(--line);border-radius:16px;padding:14px 16px 14px;z-index:5;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:border-color .3s}
+body:not(.playing) #tuto{display:none}
+#tuto.ok{border-color:var(--good)}
+.tstep{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.tstep button{min-height:30px;padding:0 10px;font-size:12px;text-transform:none;letter-spacing:0;border-radius:8px}
+.tprog{height:3px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden;margin:8px 0 10px}
+#tutoBar{display:block;height:100%;background:var(--accent);transform-origin:left;transition:transform .5s}
+#tuto h2{font-size:21px;line-height:1.2;margin:0 0 6px}
+#tutoText{margin:0;font-size:15px;color:var(--ink)}
+#tutoText b{color:var(--accent)}
+#tutoExtra{margin:8px 0 0;font-size:14px;color:var(--amber);min-height:0}
+#tutoExtra:empty{display:none}
+#tuto.ok #tutoExtra{color:var(--good);font-weight:700}
+.trow{display:flex;gap:8px;margin-top:12px}
+#tutoNext{background:var(--accent);color:#2a120a;border-color:var(--accent);font-weight:700}
+#tutoSkip{font-size:14px;color:var(--muted)}
+#marker{position:fixed;left:0;top:0;z-index:3;pointer-events:none;display:flex;flex-direction:column;align-items:center;margin:-62px 0 0 -60px;width:120px}
+#marker .pin{background:var(--accent);color:#2a120a;font-weight:700;font-size:13px;border-radius:10px;padding:3px 10px;white-space:nowrap;text-align:center;line-height:1.3}
+#marker .pin span{display:block;font-weight:600;font-size:12px}
+#marker .stem{width:2px;height:16px;background:var(--accent)}
+#marker .dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--accent)}
+#marker.off .stem,#marker.off .dot{display:none}
+#marker[hidden]{display:none}
+body:not(.playing) #marker{display:none}
+
+/* ---------- fenêtres ---------- */
+.modal{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:rgba(6,14,11,.55)}
+.modal[hidden]{display:none}
+.mcard{width:min(640px,100%);max-height:100%;overflow:auto;background:rgba(14,30,25,.94);border:1px solid var(--line);border-radius:18px;padding:18px 20px 22px}
+.mcard header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.mcard h2{margin:0;font-size:26px}
+.mcard h3{font-size:17px;margin:18px 0 8px;color:var(--muted);font-weight:600}
+.jstats{color:var(--muted);margin:0 0 12px;font-size:14px}
+.jstats b{color:var(--ink)}
+.jgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.jcard{display:flex;gap:12px;align-items:center;background:rgba(255,255,255,.06);border-radius:12px;padding:10px 12px}
+.jcard .sw{width:44px;height:28px;border-radius:50% 40% 40% 50%/50%;flex:none;background:rgba(255,255,255,.12)}
+.jcard h4{margin:0;font-size:16px}
+.jcard .n{color:var(--accent);font-weight:700}
+.jcard p{margin:0;font-size:13px;color:var(--muted)}
+.jcard .latin{font-style:italic}
+.jcard.unknown h4{color:var(--muted)}
+.jcard .hint{font-size:12px}
+.jch{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px;color:var(--muted)}
+.jch li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.jch b{color:var(--ink)}
+.jch .tick{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);flex:none;align-self:center}
+.jch li.ok .tick{background:var(--good);border-color:var(--good)}
+.jch .xp{margin-left:auto;color:var(--accent);font-weight:600}
+.blist{display:grid;gap:8px}
+.bitem{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px;min-height:60px;border-radius:12px;width:100%}
+.bitem .bt{flex:1;display:flex;flex-direction:column}
+.bitem .bt span{font-size:13px;color:var(--muted)}
+.bitem .bs{font-size:13px;font-weight:600;color:var(--accent)}
+.bitem.eq{border-color:var(--accent)}
+.bitem:disabled .bs{color:var(--muted)}
+.mcard .warn{color:var(--amber);font-size:14px;margin:4px 0 0}
+
+/* ---------- tactile ---------- */
 #touch{position:fixed;inset:0;z-index:2;display:none;touch-action:none}
 body.touch.playing #touch{display:block}
 #joy{position:absolute;left:0;top:0;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.06);opacity:0;transition:opacity .2s}
 #joy.on{opacity:1}
 #knob{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.5)}
-.tbtns{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));display:flex;gap:12px}
-.tbtns button{width:64px;height:64px;border-radius:50%;padding:0;font-size:13px}
+.tbtns{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:flex-end}
+.tbtns button{width:62px;height:62px;border-radius:50%;padding:0;font-size:13px}
+#actBtn{width:84px;height:84px;background:var(--accent);color:#2a120a;border-color:var(--accent);font-weight:700;font-size:15px}
+#actBtn.held{filter:brightness(.85)}
+.rod-only{display:none}
+body.rod .rod-only{display:block}
+body.rod .norod-only{display:none}
+body.caught .rod-only{visibility:hidden}
 #err{position:fixed;left:16px;right:16px;bottom:16px;z-index:9;background:#5a1d1d;color:#fff;padding:14px 16px;border-radius:12px}
-@media (max-width:600px){#menu{background:linear-gradient(0deg,rgba(9,20,16,.92) 0%,rgba(9,20,16,.6) 55%,rgba(9,20,16,0) 85%)}.lead{font-size:16px}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+@media (max-width:700px){
+  #menu{background:linear-gradient(0deg,rgba(9,20,16,.94) 0%,rgba(9,20,16,.66) 60%,rgba(9,20,16,0) 90%)}
+  .lead{font-size:16px}
+  #hud{gap:6px}
+  #hud button,.time,#lvlChip{min-height:40px}
+  #hud button{padding:0 10px;font-size:14px}
+  .time{padding:0 10px;gap:6px}
+  .time span{display:none}
+  input[type=range]{width:96px}
+  #fps,#full,#baitChip{display:none}
+  #tuto{top:auto;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 96px);left:12px;width:calc(100vw - 24px);padding:10px 12px}
+  #tuto h2{font-size:17px}
+  #tutoText{font-size:14px}
+  body.rod #tuto{bottom:auto;top:calc(max(12px,env(safe-area-inset-top)) + 96px)}
+  #card{top:auto;bottom:max(16px,env(safe-area-inset-bottom));right:50%;transform:translate(50%,16px)}
+  #card.show{transform:translate(50%,0)}
+  #card h3{font-size:22px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="Paysage en 3D : lac de montagne"></canvas>
+<canvas id="c" aria-label="Lac de montagne en 3D : jeu de pêche"></canvas>
 
 <div id="menu">
   <div class="card">
+    <p class="kicker">Jeu de pêche</p>
     <h1 id="menuTitle">Lac d'altitude</h1>
-    <p class="lead">Une vallée de montagne au coucher du soleil, calculée en temps réel par ton navigateur. Tout est généré par le code&nbsp;: relief, textures, arbres et sons.</p>
+    <p class="lead">Pêche à la première personne sur un lac de montagne, calculé en temps réel par ton navigateur. Un tutoriel te guide pas à pas&nbsp;: lancer, ferrer, combattre et sortir ton premier poisson.</p>
     <div class="progress"><div id="bar"></div></div>
     <p id="status">Chargement…</p>
-    <button id="play" disabled>Explorer</button>
+    <div class="mbtns">
+      <button id="play" disabled>Pêcher</button>
+      <button id="tutoReplay" class="linkbtn" hidden>Recommencer le tutoriel</button>
+      <button id="resetAll" class="linkbtn" hidden>Nouvelle partie</button>
+    </div>
     <div class="row" id="quality" role="group" aria-label="Qualité graphique">
       <span class="lbl">Qualité</span>
       <button data-q="basse" aria-pressed="false">Basse</button>
@@ -86,38 +244,79 @@ body.touch.playing #touch{display:block}
       <button data-q="haute" aria-pressed="false">Haute</button>
     </div>
     <ul class="keys desk-only">
-      <li><b>ZQSD / WASD</b></li><li>marcher (flèches aussi)</li>
-      <li><b>Souris</b></li><li>regarder</li>
-      <li><b>Maj · Espace</b></li><li>courir · sauter</li>
-      <li><b>T / Y</b></li><li>avancer / reculer l'heure</li>
-      <li><b>H · M · Échap</b></li><li>mode photo · son · pause</li>
+      <li><b>ZQSD · Maj · Espace</b></li><li>marcher · courir · sauter</li>
+      <li><b>F</b></li><li>sortir ou ranger la canne</li>
+      <li><b>Clic ou E</b></li><li>maintenir : lancer, mouliner · cliquer : ferrer</li>
+      <li><b>R · Souris ou Q/D</b></li><li>ramener la ligne · pencher la canne en combat</li>
+      <li><b>B · J · T/Y</b></li><li>sac d'appâts · carnet · heure</li>
+      <li><b>H · M · Échap</b></li><li>mode photo · son · menu</li>
     </ul>
     <ul class="keys touch-only">
-      <li><b>Pouce gauche</b></li><li>se déplacer (pousser à fond pour courir)</li>
-      <li><b>Glisser à droite</b></li><li>regarder</li>
-      <li><b>Boutons</b></li><li>courir, sauter</li>
+      <li><b>Pouce gauche</b></li><li>se déplacer (à fond pour courir)</li>
+      <li><b>Glisser à droite</b></li><li>regarder, ou pencher la canne en combat</li>
+      <li><b>Canne · Action</b></li><li>sortir la canne · lancer, ferrer, mouliner</li>
     </ul>
-    <p class="note">HTML + JavaScript avec la bibliothèque Three.js (WebGL).</p>
+    <p class="note">HTML + JavaScript avec Three.js (WebGL). Relief, poissons, textures et sons sont générés par le code. Ta progression reste dans ce navigateur.</p>
   </div>
 </div>
 
 <div id="hud">
   <span id="fps"></span>
-  <label class="time"><span>Heure</span><input id="hour" type="range" min="5.8" max="20.6" step="0.01" value="18.9"><b id="hourVal"></b></label>
+  <span id="baitChip"></span>
+  <div id="lvlChip"><span id="lvlTxt">Niv. 1</span><span class="xpb"><i id="lvlFill"></i></span></div>
+  <label class="time"><span>Heure</span><input id="hour" type="range" min="5.8" max="20.6" step="0.01" value="18.9" aria-label="Heure de la journée"><b id="hourVal"></b></label>
+  <button id="journalBtn">Carnet</button>
+  <button id="bagBtn">Sac</button>
   <button id="sound" aria-pressed="true">Son</button>
   <button id="photo">Photo</button>
   <button id="full">Plein écran</button>
   <button id="pauseBtn">Menu</button>
 </div>
+<button id="photoExit" aria-label="Quitter le mode photo">×</button>
 
 <div id="crosshair"></div>
-<div id="hint">Souris pour regarder · ZQSD / WASD pour marcher · Maj pour courir · Échap pour le menu</div>
+<div id="hint"></div>
+
+<div id="fishui">
+  <div id="prompt" role="status"></div>
+  <div id="power" aria-hidden="true"><i id="powerFill"></i></div>
+  <div id="fightbox">
+    <div class="flabel"><span>Tension du fil</span><b id="fdist"></b></div>
+    <div class="tbar"><i id="tfill"></i></div>
+    <div class="fside"><span id="fleft" class="arr" aria-hidden="true">◀</span><span id="fmsg"></span><span id="fright" class="arr" aria-hidden="true">▶</span></div>
+    <div class="leanbar" aria-hidden="true"><i id="leanDot"></i></div>
+    <div class="slabel"><span>Énergie du poisson</span></div>
+    <div class="sbar"><i id="sfill"></i></div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="card" aria-live="polite"></div>
+</div>
+
+<aside id="tuto" hidden aria-live="polite">
+  <div class="tstep"><span id="tutoNum"></span><button id="tutoQuit">Quitter le tuto</button></div>
+  <div class="tprog"><i id="tutoBar"></i></div>
+  <h2 id="tutoTitle"></h2>
+  <p id="tutoText"></p>
+  <p id="tutoExtra"></p>
+  <div class="trow"><button id="tutoNext">Continuer</button><button id="tutoSkip">Passer l'étape</button></div>
+</aside>
+<div id="marker" hidden aria-hidden="true"><div class="pin"><b id="mLabel"></b><span id="mDist"></span></div><div class="stem"></div><div class="dot"></div></div>
+
+<div id="journal" class="modal" hidden role="dialog" aria-label="Carnet de pêche">
+  <div class="mcard"><header><h2>Carnet de pêche</h2><button data-close="journal">Fermer <kbd class="desk-only">J</kbd></button></header><div id="jbody"></div></div>
+</div>
+<div id="bag" class="modal" hidden role="dialog" aria-label="Sac de pêche">
+  <div class="mcard"><header><h2>Sac de pêche</h2><button data-close="bag">Fermer <kbd class="desk-only">B</kbd></button></header><div id="bbody"></div></div>
+</div>
 
 <div id="touch">
   <div id="joy"><div id="knob"></div></div>
   <div class="tbtns">
-    <button id="runBtn" aria-pressed="false">Courir</button>
-    <button id="jumpBtn">Sauter</button>
+    <button id="rodBtn">Canne</button>
+    <button id="runBtn" class="norod-only" aria-pressed="false">Courir</button>
+    <button id="jumpBtn" class="norod-only">Sauter</button>
+    <button id="reelBtn" class="rod-only">Ramener</button>
+    <button id="actBtn" class="rod-only">Action</button>
   </div>
 </div>
 

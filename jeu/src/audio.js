@@ -47,6 +47,105 @@ export class Ambience {
     const wb = ctx.createBiquadFilter(); wb.type = 'bandpass'; wb.frequency.value = 650; wb.Q.value = 1.4;
     this.waterG = ctx.createGain(); this.waterG.gain.value = 0;
     water.connect(wb).connect(this.waterG).connect(this.master);
+
+    // cliquetis du moulinet : train de clics en boucle (vitesse = playbackRate)
+    const clk = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const cd = clk.getChannelData(0);
+    const per = Math.floor(ctx.sampleRate / 16);
+    for (let i = 0; i < cd.length; i++) {
+      const k = i % per;
+      cd[i] = k < 240 ? (Math.random() * 2 - 1) * Math.exp(-k / 35) : 0;
+    }
+    const mk = (freq, q) => {
+      const src = loop(clk);
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+      const g = ctx.createGain(); g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.master);
+      return { src, g };
+    };
+    this.reelSnd = mk(3200, 1.2);
+    this.dragSnd = mk(5200, 0.9);
+    this.dragSnd.src.playbackRate.value = 4.2;
+  }
+
+  _ok() { return this.ctx && this.ctx.state === 'running'; }
+
+  // moulinet : vitesse 0 (arrêt) à 1 ; frein : le poisson prend du fil
+  reel(speed) {
+    if (!this._ok()) return;
+    const now = this.ctx.currentTime;
+    this.reelSnd.g.gain.setTargetAtTime(speed > 0 ? 0.13 : 0, now, 0.03);
+    if (speed > 0) this.reelSnd.src.playbackRate.setTargetAtTime(0.7 + speed * 0.8, now, 0.05);
+  }
+  drag(on, amount = 1) {
+    if (!this._ok()) return;
+    this.dragSnd.g.gain.setTargetAtTime(on ? 0.1 * amount : 0, this.ctx.currentTime, 0.04);
+  }
+
+  _noise(t, dur, type, freq, q, vol, attack = 0.005) {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource(); s.buffer = this.white;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+    s.connect(f).connect(g).connect(this.master);
+    s.start(t, Math.random() * 3, dur + 0.05);
+    return f;
+  }
+  _tone(t, f0, f1, dur, vol, type = 'sine') {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+
+  // sifflement de la canne au lancer
+  whoosh(power) {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    const f = this._noise(t, 0.35, 'bandpass', 900, 1.5, 0.06 + power * 0.08, 0.06);
+    f.frequency.setValueAtTime(600, t);
+    f.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
+  }
+  // plouf (taille 0..1, distance en mètres)
+  plop(size = 0.3, dist = 10) {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime + Math.min(dist / 340, 0.15);
+    const v = Math.min(1, 6 / (dist + 3));
+    this._tone(t, 700 - size * 300, 180, 0.12 + size * 0.1, 0.09 * v * (0.6 + size));
+    this._noise(t, 0.15 + size * 0.35, 'lowpass', 1200 + size * 1500, 0.7, 0.08 * v * (0.4 + size));
+  }
+  tick() {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    this._tone(t, 1300, 900, 0.06, 0.03);
+  }
+  snap() {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    this._noise(t, 0.12, 'highpass', 2500, 0.7, 0.25, 0.002);
+    this._tone(t, 2400, 300, 0.25, 0.05, 'triangle');
+  }
+  // petites mélodies d'interface : 'step' (tuto), 'catch', 'level', 'bite', 'fail'
+  chime(kind) {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    const seq = {
+      step: [[880, 0], [1320, 0.09]],
+      catch: [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.32]],
+      level: [[392, 0], [523, 0.12], [659, 0.24], [784, 0.36], [1047, 0.5]],
+      bite: [[740, 0], [740, 0.12]],
+      fail: [[392, 0], [311, 0.16]]
+    }[kind] || [];
+    for (const [f, d] of seq) this._tone(t + d, f, f * 0.998, kind === 'level' ? 0.5 : 0.3, kind === 'bite' ? 0.05 : 0.06, 'triangle');
   }
 
   setMuted(m) {
@@ -95,9 +194,16 @@ export class Ambience {
     g.gain.value = 1;
   }
 
-  step(run, wet) {
+  step(run, wet, wood) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
+    if (wood) {
+      // pas sur les planches : choc sourd + résonance
+      const t = ctx.currentTime;
+      this._tone(t, 160 + Math.random() * 40, 90, 0.12, run ? 0.12 : 0.08);
+      this._noise(t, 0.08, 'bandpass', 900, 1.5, run ? 0.06 : 0.04, 0.003);
+      return;
+    }
     const s = ctx.createBufferSource();
     s.buffer = this.white;
     const f = ctx.createBiquadFilter();

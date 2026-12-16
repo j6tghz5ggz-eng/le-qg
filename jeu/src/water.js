@@ -76,7 +76,7 @@ export class Lake extends THREE.Mesh {
           gl_FragColor = vec4(src, a);
         }`,
       transparent: true,
-      depthWrite: true,
+      depthWrite: false, // les poissons sous la surface sont dessinés après l'eau (voir fishmesh.js)
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
