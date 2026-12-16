@@ -496,6 +496,98 @@ function badgesHTML(a) {
   return `<div class="card"><p class="kick">${on.length}/${B.length} trophées</p><div class="bdg" style="--c:${colOf(a)};margin-top:10px">${on.concat(off.slice(0, k)).map(cell).join('')}</div>${off.length > k ? `<details style="margin-top:8px"><summary class="sm b">Les ${off.length - k} autres trophées à décrocher</summary><div class="bdg" style="--c:${colOf(a)}">${off.slice(k).map(cell).join('')}</div></details>` : ''}</div>`;
 }
 
+/* ---------- expérience et niveau du joueur : tout se calcule depuis l'historique, les deux voient les mêmes chiffres ---------- */
+const XP = { sess: 50, short: 35, warm: 10, cool: 5, set: 2, ok: 5, up: 30, pr: 10, weigh: 20, crea: 3, badge: 25 };
+const RANKS = [[1, 'Recrue'], [3, 'Apprenti'], [5, 'Régulier'], [8, 'Solide'], [11, 'Costaud'], [14, 'Athlète'], [17, 'Machine'], [20, 'Monstre'], [25, 'Légende'], [30, 'Mythe']];
+const xpNeed = L => 150 + 60 * (L - 1);
+const xpAt = L => 150 * (L - 1) + 30 * (L - 1) * (L - 2);
+const rankOf = L => RANKS.filter(r => L >= r[0]).pop()[1];
+const nextRank = L => RANKS.find(r => r[0] > L) || null;
+function lvOf(xp) { let L = 1; while (xp >= xpAt(L + 1)) L++; const cur = xp - xpAt(L), need = xpNeed(L); return { L, xp, cur, need, rank: rankOf(L), pc: cur / need }; }
+function sessXP(s, first) {
+  const it = (s.items || []).filter(x => !x.skip), sets = it.reduce((t, x) => t + (x.sets || []).length, 0), r = [];
+  const ok = it.filter(x => x.ok).length, up = it.filter(x => x.dec && x.dec.k === 'up').length, pr = it.filter(x => x.pr).length;
+  if (first) r.push([s.short ? XP.short : XP.sess, s.short ? 'Séance express terminée' : 'Séance terminée']);
+  if (s.warm) r.push([XP.warm, 'Échauffement complet']);
+  if (s.cool) r.push([XP.cool, 'Retour au calme']);
+  if (sets) r.push([sets * XP.set, `${sets} série${sets > 1 ? 's' : ''} faite${sets > 1 ? 's' : ''}`]);
+  if (ok) r.push([ok * XP.ok, `${ok} exercice${ok > 1 ? 's' : ''} réussi${ok > 1 ? 's' : ''}`]);
+  if (up) r.push([up * XP.up, `${up} niveau${up > 1 ? 'x' : ''} d’exercice débloqué${up > 1 ? 's' : ''}`]);
+  if (pr) r.push([pr * XP.pr, `${pr} record${pr > 1 ? 's' : ''} perso`]);
+  return r;
+}
+function xpEvents(a, extra) {
+  const ev = [], days = new Set(), wk = new Set();
+  const ss = sessOf(a.id).concat(extra ? [extra] : []).sort((x, y) => (x.end || x.ts) - (y.end || y.ts));
+  for (const s of ss) { const first = !days.has(s.date); days.add(s.date); for (const [v, why] of sessXP(s, first)) ev.push({ ts: s.end || s.ts, v, why }); }
+  for (const w of wOf(a.id)) { const m = monday(w.date); if (!w.start && wk.has(m)) continue; if (!w.start) wk.add(m); ev.push({ ts: w.ts || pd(w.date).getTime(), v: XP.weigh, why: w.start ? 'Pesée de départ' : 'Pesée de la semaine' }); }
+  if ((a.q.supps || []).includes('creatine')) for (const c of new Set(a.crea || [])) ev.push({ ts: pd(c).getTime() + 432e5, v: XP.crea, why: 'Créatine prise' });
+  for (const b of badges(a, extra)) if (b.ts) ev.push({ ts: b.ts + 1, v: XP.badge, why: `Trophée « ${b.n} »` });
+  return ev.sort((x, y) => x.ts - y.ts);
+}
+const xpOf = (a, extra) => lvOf(xpEvents(a, extra).reduce((t, e) => t + e.v, 0));
+const xpWeek = a => { const t0 = pd(monday(dk())).getTime(); return xpEvents(a).filter(e => e.ts >= t0).reduce((t, e) => t + e.v, 0); };
+function lvUps(a) { const out = []; let t = 0, L = 1; for (const e of xpEvents(a)) { t += e.v; while (t >= xpAt(L + 1)) { L++; out.push({ ts: e.ts + 2, L }); } } return out; }
+const XP_RULES = () => `Séance terminée : +${XP.sess} XP (express : +${XP.short}, une par jour). Échauffement complet : +${XP.warm}. Retour au calme : +${XP.cool}. Chaque série : +${XP.set}. Exercice réussi : +${XP.ok}. Niveau d’exercice débloqué : +${XP.up}. Record perso : +${XP.pr}. Pesée du dimanche : +${XP.weigh}. Créatine : +${XP.crea} par jour. Trophée : +${XP.badge}. Rien à noter : tout se calcule tout seul.`;
+function xpCard(a, opt = {}) {
+  const l = xpOf(a), nr = nextRank(l.L), wk = xpWeek(a), c = colOf(a);
+  let h = `<div class="card" style="--c:${c}"><div class="row" style="gap:14px;align-items:center"><div class="lvb num" aria-hidden="true">${l.L}</div><div class="sp"><p class="kick" style="color:${c}">Niveau ${l.L}${opt.who ? ' · ' + esc(a.name) : ''}</p><h3>${esc(l.rank)}</h3><div class="sm mut num">${l.cur} / ${l.need} XP · encore ${l.need - l.cur} pour le niveau ${l.L + 1}</div></div></div>`;
+  h += `<div class="bar" style="margin:12px 0 6px" role="img" aria-label="${Math.round(l.pc * 100)} % du niveau ${l.L}"><i style="width:${Math.max(2, Math.round(l.pc * 100))}%"></i></div>`;
+  h += `<p class="sm"><b class="num">+${wk} XP</b> cette semaine · ${l.xp} XP au total${nr ? ` · rang «\u00a0${esc(nr[1])}\u00a0» au niveau\u00a0${nr[0]}` : ''}</p>`;
+  if (opt.log) { const ev = xpEvents(a).slice(-12).reverse(); if (ev.length) h += `<details><summary class="sm b">Derniers gains d’XP</summary>${ev.map(e => `<div class="row sm" style="padding:5px 0;border-top:1px solid var(--line)"><span class="sp">${esc(e.why)}<br><span class="xs mut">${esc(fDs(dk(new Date(e.ts))))}</span></span><b class="num" style="color:${c}">+${e.v}</b></div>`).join('')}</details>`; }
+  if (opt.rules) h += `<details><summary class="sm b">Comment gagner de l’XP</summary><p class="sm mut">${esc(XP_RULES())}</p></details>`;
+  return h + `</div>`;
+}
+
+/* ---------- rappels : c'est l'agenda du téléphone qui envoie la notification (Android et iPhone, appli fermée) ---------- */
+const REM_DEF = { sess: true, weigh: true, crea: true, tS: '18:00', tW: '09:30', tC: '12:00', added: 0, hide: 0 };
+const remGet = a => ({ ...REM_DEF, ...(LS.get('rb.rem.' + (a && a.id), {}) || {}) });
+const remSet = (a, r) => LS.set('rb.rem.' + a.id, r);
+const hm = (v, d) => (/^\d{2}:\d{2}$/.test(v || '') ? v : d);
+let DL = null;
+const ICSD = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const icsEsc = t => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+function icsFold(line) { const enc = new TextEncoder(), out = []; let cur = ''; for (const ch of line) { if (enc.encode(cur + ch).length > (out.length ? 74 : 75)) { out.push(cur); cur = ch; } else cur += ch; } out.push(cur); return out.join('\r\n '); }
+function firstDay(days) { for (let i = 0; i < 7; i++) { const d = addD(dk(), i); if (days.includes(String(pd(d).getDay()))) return d; } return dk(); }
+function remItems(a, r) {
+  const out = [], days = (a.q.days || []).map(String);
+  if (r.sess && days.length) out.push({ id: 'sess', t: hm(r.tS, REM_DEF.tS), d: firstDay(days), by: days.map(x => ICSD[+x]).join(','), dur: +a.q.dur || 45, sum: 'Séance Rouge & Bleu', desc: 'Ouvre Rouge & Bleu : échauffement guidé, puis ta séance du jour.', lab: 'Séances' });
+  if (r.weigh) out.push({ id: 'weigh', t: hm(r.tW, REM_DEF.tW), d: firstDay(['0']), by: 'SU', dur: 10, sum: 'Pesée du dimanche', desc: 'Le matin, à jeun, après les toilettes. Note ton poids dans Rouge & Bleu.', lab: 'Pesée' });
+  if (r.crea && (a.q.supps || []).includes('creatine')) out.push({ id: 'crea', t: hm(r.tC, REM_DEF.tC), d: dk(), by: '', dur: 5, sum: 'Créatine', desc: '3 à 5 g avec un grand verre d’eau, puis coche-la dans Rouge & Bleu.', lab: 'Créatine' });
+  return out;
+}
+const icsT = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
+function icsOf(a, r) {
+  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rouge et Bleu//Rappels//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Rouge & Bleu'];
+  for (const it of remItems(a, r)) L.push('BEGIN:VEVENT', `UID:rb-${it.id}-${String(a.id).replace(/[^\w-]/g, '')}@rouge-bleu`, `DTSTAMP:${now}`, `DTSTART:${icsT(it.d, it.t)}`, `DURATION:PT${it.dur}M`, it.by ? `RRULE:FREQ=WEEKLY;BYDAY=${it.by}` : 'RRULE:FREQ=DAILY', `SUMMARY:${icsEsc(it.sum)}`, `DESCRIPTION:${icsEsc(it.desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(it.sum)}`, 'TRIGGER:-PT0M', 'END:VALARM', 'END:VEVENT');
+  L.push('END:VCALENDAR');
+  return L.map(icsFold).join('\r\n') + '\r\n';
+}
+function gcalUrl(it) {
+  const [h, m] = it.t.split(':').map(Number), st = pd(it.d); st.setHours(h, m, 0, 0); const en = new Date(st.getTime() + it.dur * 60000), z = n => String(n).padStart(2, '0');
+  const f = d => `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}T${z(d.getHours())}${z(d.getMinutes())}00`;
+  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: it.sum, dates: `${f(st)}/${f(en)}`, details: it.desc, recur: it.by ? `RRULE:FREQ=WEEKLY;BYDAY=${it.by}` : 'RRULE:FREQ=DAILY' }).toString();
+}
+function remHTML(a) {
+  const r = remGet(a), crea = (a.q.supps || []).includes('creatine'), days = labels('days', a.q.days || []);
+  const row = (k, tk, t, sub, al) => `<div class="li rm"><button class="ck ${r[k] ? 'on' : ''}" data-act="remTog" data-k="${k}" aria-pressed="${!!r[k]}" aria-label="${esc(al)}">${r[k] ? '✓' : ''}</button><div class="sp"><div class="b">${esc(t)}</div><div class="sm mut">${esc(sub)}</div></div><input class="in tmi" type="time" data-rem="${tk}" value="${esc(hm(r[tk], REM_DEF[tk]))}" aria-label="Heure : ${esc(t)}" ${r[k] ? '' : 'disabled'}></div>`;
+  const items = remItems(a, r);
+  let h = `<div class="card"><p class="sm">Ton téléphone t’envoie une notification les jours de séance, le dimanche pour la pesée${crea ? ' et chaque jour pour la créatine' : ''}. Les rappels passent par l’agenda du téléphone : ça marche sur Android comme sur iPhone, même appli fermée.</p>`;
+  h += row('sess', 'tS', 'Jours de séance', days || 'Choisis tes jours dans tes préférences', 'Rappel les jours de séance');
+  h += row('weigh', 'tW', 'Pesée du dimanche', 'Le matin, à jeun', 'Rappel de la pesée du dimanche');
+  if (crea) h += row('crea', 'tC', 'Créatine', 'Tous les jours', 'Rappel de la créatine');
+  if (DL) h += `<button class="btn w" style="margin-top:12px" data-act="remAdd" ${items.length ? '' : 'disabled'}>Ajouter à mon agenda</button><p class="xs mut" style="margin-top:6px">Ouvre le fichier proposé, puis touche « Ajouter » (sur iPhone : « Tout ajouter »). C’est tout.</p>`;
+  h += `<details ${DL ? '' : 'open'}><summary class="sm b">${DL ? 'Avec Google Agenda (Android)' : 'Ajouter avec Google Agenda'}</summary>${items.length ? items.map(it => `<a class="lnk" style="display:block" href="${esc(gcalUrl(it))}" target="_blank" rel="noopener">Ajouter « ${esc(it.lab)} » à ${esc(it.t)}</a>`).join('') : '<p class="sm mut">Coche au moins un rappel.</p>'}<p class="xs mut">Un lien par rappel. Google Agenda prévient 30 min avant par défaut : tu peux changer ça dans l’événement.</p></details>`;
+  h += `<details><summary class="sm b">Activer, couper ou réactiver les notifications</summary><p class="sm"><b>Autoriser :</b> si le téléphone demande d’autoriser les notifications de l’agenda, accepte. Sinon : Réglages › Notifications › Calendrier (iPhone) ou Paramètres › Applis › Agenda › Notifications (Android).</p><p class="sm"><b>Couper un temps :</b> désactive les notifications de l’agenda dans ces mêmes réglages. Les rappels restent prêts, tu les rallumes quand tu veux.</p><p class="sm"><b>Supprimer :</b> dans l’agenda, ouvre un rappel Rouge &amp; Bleu › Supprimer › « Tous les événements futurs ».</p><p class="sm"><b>Réactiver ou changer l’heure :</b> supprime les anciens, règle ici, puis ajoute-les de nouveau.</p></details>`;
+  if (r.added) h += `<p class="xs mut" style="margin-top:6px">Ajoutés à l’agenda le ${esc(fD(dk(new Date(r.added)), { day: 'numeric', month: 'long' }))}.</p>`;
+  return h + `</div>`;
+}
+function remNudge(a) {
+  const r = remGet(a); if (r.added || r.hide) return '';
+  return `<div class="card"><p class="kick">Nouveau</p><h3>Reçois un rappel sur ton téléphone</h3><p class="sm mut">Une notification les jours de séance et le dimanche pour la pesée, via l’agenda du téléphone.</p><div class="row" style="margin-top:10px;gap:10px"><button class="btn s sp" data-act="remOpen">Configurer</button><button class="btn s g" data-act="remHide">Plus tard</button></div></div>`;
+}
+
 function mealPlan(a) {
   const N = nutri(a), s = a.q.supps || [], wh = s.includes('whey'), cl = s.includes('clear');
   const M = [
@@ -568,14 +660,14 @@ function whoV() {
 const V = {};
 V.home = () => {
   const a = me();
-  return hero(a) + roNote() + localNote() + todayCard(a) + duelCard() + weighCard(a) + fuelCard(a) + `<section class="sec"><h2>Le fil du duo</h2>${feedHTML(8)}</section>`;
+  return hero(a) + roNote() + localNote() + todayCard(a) + xpCard(a, { rules: 1 }) + duelCard() + weighCard(a) + fuelCard(a) + remNudge(a) + `<section class="sec"><h2>Le fil du duo</h2>${feedHTML(8)}</section>`;
 };
 function hero(a) {
   const L = athletes().slice(0, 2);
   const half = x => {
     if (!x) return `<div class="h"><div class="nm">Ton binôme</div><p class="wait">Pas encore de profil. ${ST.isOwner ? 'Touche « Inviter » en haut pour partager l’appli.' : 'Il arrive bientôt.'}</p></div>`;
     const c = curW(x), s = startW(x), g = +x.q.goal, pc = g !== s ? clamp((c - s) / (g - s), 0, 1) : 0;
-    return `<div class="h"><div class="nm">${esc(x.name)}</div><div class="kg num">${n1(c)}<small>kg</small></div><div class="gl">${sg(c - s)} kg · vise ${esc(goalTxt(x.q))}</div><div class="pb"><i style="width:${Math.round(pc * 100)}%"></i></div></div>`;
+    return `<div class="h"><div class="nm">${esc(x.name)}</div><div class="kg num">${n1(c)}<small>kg</small></div><div class="gl">${sg(c - s)} kg · vise ${esc(goalTxt(x.q))}</div><div class="pb"><i style="width:${Math.round(pc * 100)}%"></i></div><div class="lvp">Niv. ${xpOf(x).L} · ${esc(xpOf(x).rank)}</div></div>`;
   };
   const c1 = L[0] ? colOf(L[0]) : 'var(--red)', c2 = L[1] ? colOf(L[1]) : (c1 === 'var(--red)' ? 'var(--blue)' : 'var(--red)');
   const left = diffD(dk(), a.q.goalDate || GOAL_DATE), ph = phase(a);
@@ -623,6 +715,7 @@ function feedHTML(n) {
     const ws = wOf(a.id);
     ws.forEach((w, i) => { const p = ws[i - 1]; ev.push({ ts: w.ts || pd(w.date).getTime(), a, txt: w.start ? `${a.name} démarre l’aventure à ${kg(w.kg)}.` : `${a.name} s’est pesé : ${kg(w.kg)}${p ? ` (${sg(w.kg - p.kg)} kg)` : ''}.` }); });
     for (const b of badges(a)) if (b.ts) ev.push({ ts: b.ts + 1, a, txt: `${a.name} décroche le trophée « ${b.n} ».`, sub: b.d });
+    for (const u of lvUps(a)) ev.push({ ts: u.ts, a, txt: `${a.name} passe niveau ${u.L}.`, sub: rankOf(u.L) !== rankOf(u.L - 1) ? `Nouveau rang : ${rankOf(u.L)}` : '' });
   }
   ev.sort((x, y) => y.ts - x.ts);
   const top = ev.slice(0, n);
@@ -701,6 +794,7 @@ function progHTML(a, mine) {
     return `<div class="li"><div class="sp"><div class="t">${esc(fD(w.date))}</div><div class="sm mut">à ${fT(w.ts || pd(w.date).getTime())}${w.start ? ' · pesée de départ' : ''}</div></div><div style="text-align:right"><div class="b num">${kg(w.kg)}</div>${p ? `<div class="sm num mut">${sg(w.kg - p.kg)} kg</div>` : ''}</div>${mine && !w.start ? `<button class="x" style="width:36px;height:36px;font-size:18px" data-act="wDel" data-d="${esc(w.id)}" aria-label="Supprimer la pesée du ${esc(fD(w.date))}">×</button>` : ''}</div>`;
   }).join('') : '<p class="mut">Aucune pesée.</p>'}</div></section>`;
   const ss = sessOf(a.id), wkN = ss.filter(x => x.date >= monday(dk())).length, ups = ss.reduce((t, x) => t + (x.ups || 0), 0);
+  h += `<section class="sec"><h2>Niveau</h2>${xpCard(a, { log: 1, rules: 1 })}</section>`;
   h += `<section class="sec"><h2>Trophées</h2>${badgesHTML(a)}</section>`;
   h += `<section class="sec"><h2>Séances</h2><div class="card"><div class="kpis"><div class="kpi"><div class="v num">${ss.length}</div><div class="l">au total</div></div><div class="kpi"><div class="v num">${wkN}/${dpw(a)}</div><div class="l">cette semaine</div></div><div class="kpi"><div class="v num">${ups}</div><div class="l">niveaux débloqués</div></div></div>${heatHTML(a)}</div>${histHTML(a)}</section>`;
   return h;
@@ -736,6 +830,7 @@ V.duo = () => {
   const lastS = a => { const s = sessOf(a.id)[0]; return s ? `${esc(SHORT[s.key] || s.title)} · ${s.ok}/${s.n}<br><span class="xs mut">${esc(fDs(s.date))}</span>` : '—'; };
   const rows = [
     ['Âge', a => `${ageOf(a.q)} ans`],
+    ['Niveau', a => { const l = xpOf(a); return `<b class="num">${l.L}</b> · ${esc(l.rank)}<br><span class="xs mut">${l.xp} XP</span>`; }],
     ['Départ', a => { const w = wOf(a.id)[0]; return `<b class="num">${kg(startW(a))}</b><br><span class="xs mut">${esc(fDm(w ? w.date : a.start))}</span>`; }],
     ['Actuel', a => { const w = wOf(a.id), l = w[w.length - 1]; return `<b class="num">${kg(curW(a))}</b><br><span class="xs mut">${l ? esc(fDs(l.date)) : ''}</span>`; }],
     ['Gagné', a => `<b class="num">${sg(curW(a) - startW(a))} kg</b>`],
@@ -992,6 +1087,9 @@ function ovSess() {
     const mon = monday(L.date), wkN = sessOf(a.id).filter(s => s.date >= mon && s.date <= addD(mon, 6)).length, pts = wkN < dpw(a) ? sessPts(doc) : 0;
     h += `<h1>${ok === done && done ? 'Séance réussie.' : 'Séance terminée.'}</h1><div class="kpis" style="margin-top:12px"><div class="kpi"><div class="v num">${ok}/${done}</div><div class="l">exercices réussis</div></div><div class="kpi"><div class="v num">${ups}</div><div class="l">niveau${ups > 1 ? 'x' : ''} débloqué${ups > 1 ? 's' : ''}</div></div><div class="kpi"><div class="v num">${Math.round((Date.now() - L.started) / 60000)}</div><div class="l">minutes</div></div></div>`;
     h += `<div class="card hot"><p class="kick">Duel de la semaine</p><h2>${pts ? `+${pts} points` : 'Séance bonus'}</h2>${pts ? '' : '<p class="sm">Toutes tes séances prévues de la semaine sont déjà faites : celle-ci compte pour tes progrès, pas pour le duel (le repos fait aussi grandir le muscle).</p>'}${nb.length ? `<p class="b" style="margin-top:8px">Nouveau trophée : ${nb.map(b => `« ${esc(b.n)} »`).join(', ')} !</p>` : ''}</div>`;
+    const xb = xpOf(a), xa = xpOf(a, doc), gain = xa.xp - xb.xp, first = !sessOf(a.id).some(x => x.date === doc.date);
+    const lines = sessXP(doc, first).concat(nb.map(b => [XP.badge, `Trophée « ${b.n} »`]));
+    h += `<div class="card ${xa.L > xb.L ? 'hot' : ''}" style="--c:${colOf(a)}"><p class="kick">Expérience</p><h2 class="num">+${gain} XP</h2>${xa.L > xb.L ? `<p class="b" style="margin-top:4px">Niveau ${xa.L} atteint${xa.rank !== xb.rank ? ` : nouveau rang « ${esc(xa.rank)} »` : ''} !</p>` : `<p class="sm ${''}mut">Niveau ${xa.L} · ${esc(xa.rank)} · encore ${xa.need - xa.cur} XP pour le niveau ${xa.L + 1}</p>`}<div class="bar" style="margin:10px 0 6px;${xa.L > xb.L ? 'background:rgba(255,255,255,.3);--c:#fff' : ''}"><i style="width:${Math.max(2, Math.round(xa.pc * 100))}%"></i></div>${lines.map(([v, w]) => `<div class="row sm"><span class="sp">${esc(w)}</span><b class="num">+${v}</b></div>`).join('')}</div>`;
     h += `<div class="card">${L.items.map((it, i) => `<div class="dec"><div class="row"><span class="t sp">${esc(it.name)}</span>${decTag({ ...it, ok: list[i].ok, dec: list[i].dec })}</div><div class="sm num">${it.skip ? 'Non fait' : `${esc(it.sets.filter(x => x != null).join(' · ') || '—')}${esc(unitShort(it))} · objectif ${it.nsets}×${it.tgt}`}${list[i].pr ? ' · record perso' : ''}</div><div class="sm mut">${esc(list[i].dec.txt)}</div></div>`).join('')}</div>`;
     h += `<p class="sm mut">${athletes().length > 1 ? 'Ton binôme verra cette séance et chaque résultat dans l’onglet Duo.' : 'Elle apparaîtra dans ton historique.'}</p>`;
     foot = `<button class="btn g" data-act="backCool" style="flex:0 0 auto">Retour</button><button class="btn" data-act="saveSess">Enregistrer la séance</button>`;
@@ -1009,13 +1107,13 @@ function liveDoc(L, a, res, end) {
 async function saveSession(btn) {
   const L = ST.live, a = me(); if (!L || !a) return;
   if (btn) btn.disabled = true;
-  const res = computeResults(L, a), doc = liveDoc(L, a, res, Date.now());
+  const res = computeResults(L, a), doc = liveDoc(L, a, res, Date.now()), xb = xpOf(a), xa = xpOf(a, doc);
   try {
     await put(`athletes/${a.id}/sessions/${L.sid}`, doc);
     await upd(`athletes/${a.id}`, { prog: res.prog, last: doc.end });
     LS.del('rb.live'); ST.live = null; try { WL && WL.release(); } catch (e) {}
     closeOv(); ST.view = 'home'; render(); window.scrollTo(0, 0);
-    toast(doc.ups ? `Séance enregistrée : ${doc.ups} niveau${doc.ups > 1 ? 'x' : ''} débloqué${doc.ups > 1 ? 's' : ''} !` : 'Séance enregistrée. Bien joué.');
+    toast(xa.L > xb.L ? `Niveau ${xa.L} atteint${xa.rank !== xb.rank ? ` : tu passes « ${xa.rank} »` : ''} ! +${xa.xp - xb.xp} XP` : `Séance enregistrée : +${xa.xp - xb.xp} XP.${doc.ups ? ` ${doc.ups} niveau${doc.ups > 1 ? 'x' : ''} débloqué${doc.ups > 1 ? 's' : ''} !` : ''}`, 4500);
   } catch (e) { if (btn) btn.disabled = false; wErr(e); }
 }
 
@@ -1088,6 +1186,7 @@ function ovProfile() {
   let h = `<div class="hd"><button class="x" data-act="ovClose" aria-label="Fermer">×</button><h3 class="sp">Mon profil</h3></div><div class="bd">`;
   h += `<p class="kick">${ageOf(q)} ans${q.height ? ` · ${nn(q.height)} cm` : ''} · départ le ${esc(fD(a.start))}</p><h1>${esc(a.name)}</h1><p class="mut">${kg(startW(a))} au départ → objectif ${esc(goalTxt(q))} pour le ${esc(fD(q.goalDate || GOAL_DATE))}.</p>`;
   h += `<button class="btn w" style="margin-top:8px" data-act="qEdit">Modifier mes préférences</button>`;
+  h += `<section class="sec" id="rem"><h2>Rappels et notifications</h2>${remHTML(a)}</section>`;
   h += `<section class="sec"><h2>Nutrition</h2><div class="card"><div class="kpis"><div class="kpi"><div class="v num">${N.kcal}</div><div class="l">kcal par jour</div></div><div class="kpi"><div class="v num">${N.prot} g</div><div class="l">protéines</div></div><div class="kpi"><div class="v num">${N.carb} g</div><div class="l">glucides</div></div></div>`;
   h += `<p class="sm">Calculé avec ton poids, ta taille, ton âge et ta journée, plus un petit surplus de 350 kcal pour construire du muscle sans gras. Lipides : environ ${N.fat} g. Eau : ${N.water} L.${N.adj ? ` <b>Ajusté de ${N.adj > 0 ? '+' : '−'}${Math.abs(N.adj)} kcal d’après tes pesées.</b>` : ' Ça s’ajuste tout seul avec tes pesées du dimanche.'}</p>`;
   h += `<p class="sm">Protéines : environ ${per} g à chacun de tes ${N.meals} repas. Sources simples : œufs, poulet, thon, steak haché, fromage blanc ou skyr, lait, lentilles, pois chiches.</p></div></section>`;
@@ -1151,6 +1250,25 @@ const ACT = {
     else if (r === 'drop') { LS.del('rb.live'); ST.live = null; closeOv(); }
   },
   demo(b) { showDemo(b.dataset.a, b.dataset.n, b.dataset.d); },
+  remTog(b) { const a = me(), r = remGet(a), k = b.dataset.k; r[k] = !r[k]; remSet(a, r); renderOv(); },
+  remHide() { const a = me(), r = remGet(a); r.hide = Date.now(); remSet(a, r); render(); toast('D’accord. Tu les retrouves dans ton profil, rubrique Rappels.'); },
+  remOpen() { openOv('profile'); const el = document.getElementById('rem'); if (el) el.scrollIntoView({ block: 'start' }); },
+  async remAdd(b) {
+    const a = me(), r = remGet(a);
+    if (!remItems(a, r).length) { toast('Coche au moins un rappel.'); return; }
+    if (!DL) { toast('Le fichier agenda n’est pas disponible ici : utilise les liens Google Agenda.'); return; }
+    try {
+      await DL.save({ filename: 'rappels-rouge-bleu.ics', data: icsOf(a, r) });
+      r.added = Date.now(); remSet(a, r); renderOv();
+      toast('Ouvre le fichier et touche « Ajouter » : les notifications sont prêtes.', 5000);
+    } catch (e) {
+      const c = e && e.code;
+      if (c === 'declined') return;
+      if (c === 'rate_limited') toast('Une demande est déjà ouverte : réessaie dans un instant.');
+      else if (c === 'host_unavailable') toast('Cette appli ne peut pas enregistrer de fichier : utilise les liens Google Agenda, ou ouvre Rouge & Bleu dans le navigateur.', 6000);
+      else toast('Impossible de créer le fichier agenda ici : utilise les liens Google Agenda.', 5000);
+    }
+  },
   demoX() { closeDemo(); },
   wTick(b) { const w = ST.live.warm[+b.dataset.i]; w.done = !w.done; saveLive(); renderOv(); },
   cTick(b) { const w = ST.live.cool[+b.dataset.i]; w.done = !w.done; saveLive(); renderOv(); },
@@ -1260,6 +1378,10 @@ document.addEventListener('input', e => {
   if (t.dataset && t.dataset.q && ST.qz) { const f = fieldDef(t.dataset.q); ST.qz.q[t.dataset.q] = f && f.type === 'num' ? num(t.value) : t.value; }
   if (t.id === 'sNote' && ST.live) { ST.live.note = t.value; saveLive(); }
 });
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.rem) return;
+  const a = me(); if (!a) return; const r = remGet(a); r[t.dataset.rem] = hm(t.value, REM_DEF[t.dataset.rem]); remSet(a, r); renderOv();
+});
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'wIn') { e.preventDefault(); ACT.wSave($('[data-act=wSave]')); } if (e.key === 'Escape' && document.getElementById('dm')) closeDemo(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ST.ov && ST.ov.kind === 'sess') wake(); });
 
@@ -1278,6 +1400,7 @@ async function boot() {
   render();
   const C = window.claude;
   if (!C || typeof C.use !== 'function') { goLocal('Aperçu hors de Claude : les données restent sur ce téléphone et ne sont pas partagées.'); return; }
+  C.use('downloads').then(d => { DL = d || null; if (DL && ST.ov && ST.ov.kind === 'profile') renderOv(); }).catch(() => {});
   const tm = setTimeout(() => { ST.slow = true; render(); }, 10000);
   let db = null, user = null;
   try { [db, user] = await Promise.all([C.use('db').catch(() => null), C.use('user').catch(() => null)]); } catch (e) {}
