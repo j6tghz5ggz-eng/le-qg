@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lac d'altitude</title>
+<meta name="claude:search" content="Démo de jeu 3D réaliste qui tourne dans le navigateur, écrite en HTML et JavaScript avec Three.js. On marche à la première personne autour d'un lac de montagne au coucher du soleil, entre herbe agitée par le vent, pins, rochers et reflets dans l'eau. Un curseur change l'heure du jour. Proche d'un simulateur de marche ou d'une démo technique de rendu de paysage.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--glass:rgba(14,30,25,.62);--glass2:rgba(14,30,25,.82);--ink:#f4f1ea;--muted:#c3cdc6;--accent:#ff9f80;--line:rgba(255,255,255,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0d1a16;color:var(--ink);font:16px/1.5 Outfit,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--glass);border-radius:12px;min-height:44px;padding:0 16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+button:hover{background:var(--glass2)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:#12241e;border-color:var(--ink)}
+
+#menu{position:fixed;inset:0;display:flex;align-items:flex-end;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:linear-gradient(90deg,rgba(9,20,16,.88) 0%,rgba(9,20,16,.55) 38%,rgba(9,20,16,0) 70%);transition:opacity .5s;z-index:5}
+#menu.hidden{opacity:0;pointer-events:none}
+.card{width:min(460px,100%);padding:clamp(4px,2vw,28px)}
+h1{font-size:clamp(38px,6vw,56px);line-height:1.02;font-weight:700;margin:0 0 10px;letter-spacing:-.01em}
+.lead{color:var(--muted);margin:0 0 22px;font-size:17px;max-width:40ch}
+.progress{height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;margin:0 0 8px}
+#bar{height:100%;width:0;background:var(--accent);transition:width .25s}
+#status{color:var(--muted);font-size:14px;min-height:21px;margin:0 0 14px}
+#menu.ready .progress{display:none}
+#play{background:var(--accent);color:#2a120a;border-color:var(--accent);font-weight:700;font-size:18px;min-height:54px;padding:0 34px;border-radius:14px}
+#play:disabled{opacity:.45;cursor:wait}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 0}
+.row .lbl{color:var(--muted);font-size:14px;margin-right:4px}
+#quality button{min-width:88px}
+.keys{margin:20px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:14px;color:var(--muted)}
+.keys b{color:var(--ink);font-weight:600;white-space:nowrap}
+.touch-only{display:none}
+body.touch .touch-only{display:grid}
+body.touch .desk-only{display:none}
+.note{font-size:13px;color:var(--muted);margin:18px 0 0;max-width:44ch}
+
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:flex-end;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));z-index:4;pointer-events:none;transition:opacity .4s}
+#hud>*{pointer-events:auto}
+.time{display:flex;align-items:center;gap:10px;background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:0 14px;min-height:44px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.time span{font-size:14px;color:var(--muted)}
+#hourVal{color:var(--ink);font-weight:600;min-width:58px;text-align:right}
+input[type=range]{width:min(180px,32vw);accent-color:var(--accent);height:28px}
+#fps{font-size:13px;color:var(--muted);background:var(--glass);border-radius:10px;padding:2px 8px;align-self:center}
+body:not(.playing) #hud{opacity:0;pointer-events:none}
+body:not(.playing) #hud *{pointer-events:none}
+body.photo #hud,body.photo #hint{opacity:0}
+body.photo #hud:hover{opacity:1}
+
+#hint{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translate(-50%,10px);background:var(--glass2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:14px;color:var(--ink);opacity:0;transition:opacity .6s,transform .6s;z-index:4;pointer-events:none;text-align:center;width:max-content;max-width:calc(100vw - 32px)}
+#hint.show{opacity:1;transform:translate(-50%,0)}
+#crosshair{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(255,255,255,.55);z-index:3;opacity:0}
+body.playing:not(.photo):not(.touch) #crosshair{opacity:1}
+
+#touch{position:fixed;inset:0;z-index:2;display:none;touch-action:none}
+body.touch.playing #touch{display:block}
+#joy{position:absolute;left:0;top:0;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.06);opacity:0;transition:opacity .2s}
+#joy.on{opacity:1}
+#knob{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.5)}
+.tbtns{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));display:flex;gap:12px}
+.tbtns button{width:64px;height:64px;border-radius:50%;padding:0;font-size:13px}
+#err{position:fixed;left:16px;right:16px;bottom:16px;z-index:9;background:#5a1d1d;color:#fff;padding:14px 16px;border-radius:12px}
+@media (max-width:600px){#menu{background:linear-gradient(0deg,rgba(9,20,16,.92) 0%,rgba(9,20,16,.6) 55%,rgba(9,20,16,0) 85%)}.lead{font-size:16px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Paysage en 3D : lac de montagne"></canvas>
+
+<div id="menu">
+  <div class="card">
+    <h1 id="menuTitle">Lac d'altitude</h1>
+    <p class="lead">Une vallée de montagne au coucher du soleil, calculée en temps réel par ton navigateur. Tout est généré par le code&nbsp;: relief, textures, arbres et sons.</p>
+    <div class="progress"><div id="bar"></div></div>
+    <p id="status">Chargement…</p>
+    <button id="play" disabled>Explorer</button>
+    <div class="row" id="quality" role="group" aria-label="Qualité graphique">
+      <span class="lbl">Qualité</span>
+      <button data-q="basse" aria-pressed="false">Basse</button>
+      <button data-q="moyenne" aria-pressed="false">Moyenne</button>
+      <button data-q="haute" aria-pressed="false">Haute</button>
+    </div>
+    <ul class="keys desk-only">
+      <li><b>ZQSD / WASD</b></li><li>marcher (flèches aussi)</li>
+      <li><b>Souris</b></li><li>regarder</li>
+      <li><b>Maj · Espace</b></li><li>courir · sauter</li>
+      <li><b>T / Y</b></li><li>avancer / reculer l'heure</li>
+      <li><b>H · M · Échap</b></li><li>mode photo · son · pause</li>
+    </ul>
+    <ul class="keys touch-only">
+      <li><b>Pouce gauche</b></li><li>se déplacer (pousser à fond pour courir)</li>
+      <li><b>Glisser à droite</b></li><li>regarder</li>
+      <li><b>Boutons</b></li><li>courir, sauter</li>
+    </ul>
+    <p class="note">HTML + JavaScript avec la bibliothèque Three.js (WebGL).</p>
+  </div>
+</div>
+
+<div id="hud">
+  <span id="fps"></span>
+  <label class="time"><span>Heure</span><input id="hour" type="range" min="5.8" max="20.6" step="0.01" value="18.9"><b id="hourVal"></b></label>
+  <button id="sound" aria-pressed="true">Son</button>
+  <button id="photo">Photo</button>
+  <button id="full">Plein écran</button>
+  <button id="pauseBtn">Menu</button>
+</div>
+
+<div id="crosshair"></div>
+<div id="hint">Souris pour regarder · ZQSD / WASD pour marcher · Maj pour courir · Échap pour le menu</div>
+
+<div id="touch">
+  <div id="joy"><div id="knob"></div></div>
+  <div class="tbtns">
+    <button id="runBtn" aria-pressed="false">Courir</button>
+    <button id="jumpBtn">Sauter</button>
+  </div>
+</div>
+
+<div id="err" hidden></div>
+<script src="game.js"></script>
+</body>
+</html>
