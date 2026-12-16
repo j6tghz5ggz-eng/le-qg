@@ -137,7 +137,7 @@ export class Player {
     }
     const il = Math.hypot(fx, fz);
     if (il > 1) { fx /= il; fz /= il; }
-    const run = !this.frozen && (k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.joy.length() > 0.97);
+    const run = !this.frozen && (k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.joy.length() > 0.92);
     const g0 = this.groundAt(this.pos.x, this.pos.z);
     const wading = g0 < 0.15;
     const wood = onDock(this.pos.x, this.pos.z) && this.pos.y > DOCK.top - 0.1;

@@ -11,26 +11,26 @@ const STEPS = [
   {
     id: 'intro', info: true, title: 'Bienvenue au lac !',
     d: `Ce tutoriel t'apprend tout le jeu, une étape à la fois : se déplacer, lancer, ferrer, combattre un poisson, puis tout le reste. Chaque étape se valide toute seule quand tu la réussis.<br>Appuie sur ${kbd('Entrée')} pour continuer. ${kbd('P')} passe une étape.`,
-    t: 'Ce tutoriel t\'apprend tout le jeu, une étape à la fois. Chaque étape se valide toute seule quand tu la réussis.<br>Touche <b>Continuer</b>. <b>Passer</b> saute une étape.'
+    t: 'Ce tutoriel t\'apprend tout le jeu, une étape à la fois. Chaque étape se valide toute seule quand tu la réussis.<br><b>Réduire</b> range ce panneau, <b>Passer</b> saute une étape.'
   },
   {
     id: 'look', title: 'Regarder autour de toi',
     d: 'Bouge la souris pour tourner la tête. Fais un tour d\'horizon !',
     t: 'Fais glisser ton doigt sur la moitié droite de l\'écran pour tourner la tête.',
     enter: (T) => { T.s.l0 = T.player.lookAmount; },
-    check: (T) => T.player.lookAmount - T.s.l0 > 2.2
+    check: (T) => T.player.lookAmount - T.s.l0 > (T.isTouch ? 1.5 : 2.2)
   },
   {
     id: 'walk', title: 'Marcher',
     d: `Avance avec ${kbd('Z')} (ou ${kbd('W')}), recule avec ${kbd('S')}, va sur les côtés avec ${kbd('Q')}/${kbd('A')} et ${kbd('D')}. Les flèches marchent aussi.`,
-    t: 'Pose ton pouce sur la moitié gauche de l\'écran et pousse-le dans la direction où tu veux aller.',
+    t: 'Pose ton pouce dans le cercle en bas à gauche, puis fais-le glisser vers où tu veux aller.',
     enter: (T) => { T.s.m0 = T.player.moved; },
     check: (T) => T.player.moved - T.s.m0 > 8
   },
   {
     id: 'run', title: 'Courir',
     d: `Maintiens ${kbd('Maj')} en avançant pour courir.`,
-    t: 'Pousse le joystick à fond, ou active le bouton <b>Courir</b>.',
+    t: 'Pousse ton pouce jusqu\'au bord du cercle, ou active le bouton <b>Courir</b>.',
     enter: (T) => { T.s.r0 = T.player.ranTime; },
     check: (T) => T.player.ranTime - T.s.r0 > 1.5
   },
@@ -42,7 +42,9 @@ const STEPS = [
   },
   {
     id: 'dock', title: 'Va au bout du ponton',
-    d: 'Le ponton en bois avance dans le lac : au bout, l\'eau est plus profonde et les poissons plus nombreux. Suis le repère orange.',
+    d: `Le ponton en bois avance dans le lac : au bout, l\'eau est plus profonde et les poissons plus nombreux. Suis le repère orange, ou appuie sur ${kbd('Entrée')} pour y aller directement.`,
+    t: 'Au bout du ponton, l\'eau est plus profonde. Suis le repère orange, ou touche <b>M\'y emmener</b>.',
+    go: true,
     marker: () => ({ pos: DOCK_END, label: 'Bout du ponton' }),
     check: (T) => onDock(T.player.pos.x, T.player.pos.z) && dockLocal(T.player.pos.x, T.player.pos.z).a > DOCK.len - 4
   },
@@ -136,7 +138,7 @@ const STEPS = [
   {
     id: 'journal', title: 'Ton carnet de pêche',
     d: `Appuie sur ${kbd('J')} pour ouvrir ton carnet : espèces trouvées, records, niveau et défis. Appuie à nouveau sur ${kbd('J')} pour le fermer.`,
-    t: 'Touche <b>Carnet</b> en haut de l\'écran, regarde tes prises, puis ferme-le.',
+    t: 'Touche le <b>carnet</b> (l\'icône livre, en haut), regarde tes prises, puis ferme-le.',
     highlight: '#journalBtn',
     enter: (T) => { T.s.opened = false; },
     on: { journal: (open, T) => { if (open) T.s.opened = true; return !open && T.s.opened; } }
@@ -144,7 +146,7 @@ const STEPS = [
   {
     id: 'bait', title: 'Changer d\'appât',
     d: `Cadeau : une <b>cuillère tournante</b> ! Appuie sur ${kbd('B')} pour ouvrir ton sac, puis choisis la cuillère (touche ${kbd('2')}). Si ta ligne est à l'eau, ramène-la d'abord avec ${kbd('R')}.`,
-    t: 'Cadeau : une <b>cuillère tournante</b> ! Touche <b>Sac</b> en haut, puis choisis la cuillère.',
+    t: 'Cadeau : une <b>cuillère tournante</b> ! Touche le <b>sac</b> (l\'icône sac à dos, en haut), puis choisis la cuillère.',
     highlight: '#bagBtn',
     enter: (T) => {
       if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); T.toast('Nouvel appât : cuillère tournante !'); }
@@ -163,7 +165,7 @@ const STEPS = [
   {
     id: 'hour', title: 'L\'heure de la pêche',
     d: `Les poissons mordent mieux à l'aube et au crépuscule, et la truite dorée ne sort qu'à l'heure dorée. Change l'heure avec ${kbd('T')} / ${kbd('Y')} ou avec le curseur <b>Heure</b> en haut.`,
-    t: 'Les poissons mordent mieux à l\'aube et au crépuscule. Fais glisser le curseur <b>Heure</b> en haut de l\'écran.',
+    t: 'Les poissons mordent mieux à l\'aube et au crépuscule. Touche l\'<b>heure</b> en haut, puis fais glisser le curseur.',
     highlight: '.time',
     enter: (T) => { T.s.h0 = T.getHour(); },
     check: (T) => Math.abs(T.getHour() - T.s.h0) >= 0.5
@@ -187,7 +189,7 @@ const STEPS = [
   {
     id: 'photo', title: 'Mode photo',
     d: `Appuie sur ${kbd('H')} pour cacher l'interface et profiter du paysage. Appuie encore sur ${kbd('H')} pour la retrouver.`,
-    t: 'Touche <b>Photo</b> en haut pour cacher l\'interface, puis le bouton <b>×</b> pour la retrouver.',
+    t: 'Touche l\'<b>appareil photo</b> en haut pour cacher l\'interface, puis le bouton <b>×</b> pour la retrouver.',
     enter: (T) => { T.s.on = false; },
     on: { photo: (on, T) => { if (on) T.s.on = true; return !on && T.s.on; } }
   },
@@ -200,16 +202,20 @@ const STEPS = [
 ];
 
 export const TUTO_COUNT = STEPS.length;
+const FIGHT = ['reel', 'tension', 'counter', 'land'];
 
 export class Tutorial {
-  constructor({ fishing, player, progress, camera, isTouch, audio, getHour, toast }) {
-    Object.assign(this, { fishing, player, progress, camera, isTouch, audio, getHour, toast });
+  constructor({ fishing, player, progress, camera, isTouch, audio, getHour, toast, travel }) {
+    Object.assign(this, { fishing, player, progress, camera, isTouch, audio, getHour, toast, travel });
     const $ = (id) => document.getElementById(id);
     this.el = {
       box: $('tuto'), num: $('tutoNum'), title: $('tutoTitle'), text: $('tutoText'), extra: $('tutoExtra'),
       bar: $('tutoBar'), next: $('tutoNext'), skip: $('tutoSkip'), quit: $('tutoQuit'), marker: $('marker'),
-      mlabel: $('mLabel'), mdist: $('mDist')
+      mlabel: $('mLabel'), mdist: $('mDist'), pill: $('tutoPill'), pnum: $('tutoPillNum'), ptitle: $('tutoPillTitle'),
+      min: $('tutoMin'), go: $('tutoGo')
     };
+    this.mini = false;       // panneau réduit en pastille (par le joueur ou automatiquement)
+    this.autoMinT = 0;
     this.i = -1;
     this.s = {};
     this.active = false;
@@ -218,6 +224,16 @@ export class Tutorial {
     this.el.next.addEventListener('click', () => this.info());
     this.el.skip.addEventListener('click', () => this.skip());
     this.el.quit.addEventListener('click', () => this.quit());
+    this.el.min.addEventListener('click', () => { this.mini = true; this.autoMinT = 0; });
+    this.el.pill.addEventListener('click', () => { this.mini = false; this.autoMinT = 0; });
+    this.el.go.addEventListener('click', () => { if (this.travel) this.travel(); });
+    this.el.row = this.el.box.querySelector('.trow');
+    // tactile : en-tête sur une ligne, « Passer » remonte dans l'en-tête pour raccourcir le panneau
+    if (isTouch) {
+      this.el.box.querySelector('.thead').prepend(this.el.skip);
+      this.el.skip.textContent = 'Passer';
+      this.el.quit.textContent = 'Quitter';
+    }
     this._p = new THREE.Vector3();
   }
 
@@ -242,7 +258,7 @@ export class Tutorial {
     const e = this.el;
     e.box.hidden = false;
     e.box.classList.remove('ok');
-    e.num.textContent = `Tutoriel · étape ${i + 1} / ${STEPS.length}`;
+    e.num.textContent = this.isTouch ? `Étape ${i + 1}/${STEPS.length}` : `Tutoriel · étape ${i + 1} / ${STEPS.length}`;
     e.title.textContent = st.title;
     e.text.innerHTML = this.isTouch && st.t ? st.t : st.d;
     e.extra.textContent = '';
@@ -250,9 +266,20 @@ export class Tutorial {
     e.next.hidden = !st.info;
     e.next.textContent = st.button || 'Continuer';
     e.skip.hidden = !!st.info;
+    e.go.hidden = !st.go;
+    e.row.hidden = this.isTouch && e.next.hidden && e.go.hidden;
+    e.pnum.textContent = `${i + 1}/${STEPS.length}`;
+    e.ptitle.textContent = st.title;
+    document.body.classList.add('tuto-on');
+    // sur un écran bas (téléphone à l'horizontale), le panneau se range tout seul après lecture
+    this.mini = false;
+    const len = e.text.textContent.length;
+    this.autoMinT = this.isTouch && !st.info && this.shortScreen() ? Math.min(12, Math.max(7, 4 + len / 20)) : 0;
     this.setHighlight(st.highlight || null);
     if (st.enter) st.enter(this);
   }
+
+  shortScreen() { return innerHeight < 560 && innerWidth > innerHeight; }
 
   setHighlight(sel) {
     if (this.hl) this.hl.forEach((el) => el.classList.remove('tuto-hl'));
@@ -268,6 +295,7 @@ export class Tutorial {
     this.doneT = 0.9;
     this.el.box.classList.add('ok');
     this.el.extra.textContent = 'Réussi !';
+    this.el.ptitle.textContent = 'Réussi !';
     this.audio.chime('step');
   }
 
@@ -287,6 +315,8 @@ export class Tutorial {
     this.progress.d.tuto = 0;
     this.progress.save();
     this.el.box.hidden = true;
+    this.el.box.classList.remove('mini');
+    document.body.classList.remove('tuto-on');
     this.el.marker.hidden = true;
     this.setHighlight(null);
     this.fishing.tuto = null;
@@ -301,6 +331,15 @@ export class Tutorial {
       this.go(STEPS.findIndex((x) => x.id === st.retreat));
       return;
     }
+    // pendant les étapes du combat : poisson sorti plus tôt que prévu, ou poisson perdu
+    if (FIGHT.includes(st.id)) {
+      if (name === 'landed' && st.id !== 'land') { this.go(STEPS.findIndex((x) => x.id === 'decide')); return; }
+      if (name === 'lost' || (name === 'state' && (data === 'ready' || data === 'off'))) {
+        this.go(STEPS.findIndex((x) => x.id === 'cast'));
+        this.extra('Le poisson s\'est échappé. Relance, il va revenir !');
+        return;
+      }
+    }
     if (st.on && st.on[name]) {
       if (st.on[name](data, this)) this.done();
     }
@@ -308,7 +347,10 @@ export class Tutorial {
 
   key(code) {
     if (!this.active) return false;
-    if (code === 'Enter' || code === 'NumpadEnter') { if (STEPS[this.i].info) { this.info(); return true; } }
+    if (code === 'Enter' || code === 'NumpadEnter') {
+      if (STEPS[this.i].info) { this.info(); return true; }
+      if (STEPS[this.i].go && this.travel && this.doneT <= 0) { this.travel(); return true; }
+    }
     if (code === 'KeyP') { this.skip(); return true; }
     return false;
   }
@@ -316,6 +358,10 @@ export class Tutorial {
   update(dt) {
     if (!this.active) return;
     const st = STEPS[this.i];
+    if (this.autoMinT > 0) { this.autoMinT -= dt; if (this.autoMinT <= 0) this.mini = true; }
+    // pendant la prise, le panneau se range pour laisser voir le poisson et sa fiche
+    const caught = this.fishing.state === 'landing' || this.fishing.state === 'caught';
+    this.el.box.classList.toggle('mini', this.mini || caught);
     if (this.doneT > 0) {
       this.doneT -= dt;
       if (this.doneT <= 0) this.go(this.i + 1);
@@ -338,10 +384,20 @@ export class Tutorial {
       x /= k; y /= k;
     }
     const W = innerWidth, H = innerHeight;
-    m.style.transform = `translate(${((x * 0.5 + 0.5) * W).toFixed(0)}px, ${((-y * 0.5 + 0.5) * H).toFixed(0)}px)`;
+    let px = (x * 0.5 + 0.5) * W, py = (-y * 0.5 + 0.5) * H;
+    // hors écran, le repère ne doit pas se poser sur le panneau du tuto
+    if (off && !this.el.box.hidden) {
+      const r = this.el.box.getBoundingClientRect();
+      if (px > r.left - 70 && px < r.right + 70 && py > r.top - 10 && py < r.bottom + 70) {
+        if (r.bottom + 80 < H - 20) py = r.bottom + 80; else px = r.right + 80;
+      }
+    }
+    px = THREE.MathUtils.clamp(px, 64, W - 64);
+    py = THREE.MathUtils.clamp(py, 70, H - 12);
+    m.style.transform = `translate(${px.toFixed(0)}px, ${py.toFixed(0)}px)`;
     m.classList.toggle('off', off);
     const d = Math.hypot(mk.pos.x - this.player.pos.x, mk.pos.z - this.player.pos.z);
-    this.el.mlabel.textContent = mk.label;
+    this.el.mlabel.textContent = off ? (x < 0 ? '◀ ' : '') + mk.label + (x < 0 ? '' : ' ▶') : mk.label;
     this.el.mdist.textContent = Math.round(d) + ' m';
   }
 }

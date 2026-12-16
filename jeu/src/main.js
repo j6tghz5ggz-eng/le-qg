@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-import { QUALITY, autoQuality, LAKE, SPAWN } from './config.js';
+import { QUALITY, autoQuality, LAKE, SPAWN, DOCK } from './config.js';
 import { U } from './materials.js';
 import { HeightField, SunVisBaker } from './heightmap.js';
 import { TextureBaker } from './textures.js';
@@ -35,7 +35,7 @@ const ui = {
   knob: $('knob'), joy: $('joy'), run: $('runBtn'), jump: $('jumpBtn'), quality: $('quality'), err: $('err'),
   journalBtn: $('journalBtn'), bagBtn: $('bagBtn'), rodBtn: $('rodBtn'), actBtn: $('actBtn'), reelBtn: $('reelBtn'),
   card: $('card'), photoExit: $('photoExit'), tutoReplay: $('tutoReplay'), resetAll: $('resetAll'),
-  journal: $('journal'), bag: $('bag'), bbody: $('bbody')
+  journal: $('journal'), bag: $('bag'), bbody: $('bbody'), timeBox: $('timeBox'), fade: $('fade'), fullMenu: $('fullMenu')
 };
 
 const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -120,7 +120,7 @@ async function boot() {
   S.fishing = new Fishing({ scene, camera, player: S.player, field, audio: S.audio, progress: S.progress, sky: S.sky });
   S.tuto = new Tutorial({
     fishing: S.fishing, player: S.player, progress: S.progress, camera, isTouch, audio: S.audio,
-    getHour: () => parseFloat(ui.hour.value), toast: (t) => S.hud.toast(t, 'gift', 3.5)
+    getHour: () => parseFloat(ui.hour.value), toast: (t) => S.hud.toast(t, 'gift', 3.5), travel: travelToDock
   });
   S.fishing.on(onFishEvent);
   S.player.onJump = () => S.tuto.event('jump');
@@ -229,7 +229,7 @@ function setHour(h) {
   U.uSunVis.value = S.sunVis.bake(S.sky.dir);
   S.envDirty = true;
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
-  ui.hourVal.textContent = `${hh} h ${String(mm).padStart(2, '0')}`;
+  ui.hourVal.textContent = isTouch ? `${hh}h${String(mm).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')}`;
   S.audio.day = THREE.MathUtils.smoothstep(S.sky.dir.y, -0.05, 0.12);
 }
 
@@ -343,8 +343,10 @@ ui.play.addEventListener('click', start);
 ui.pause.addEventListener('click', pause);
 ui.sound.addEventListener('click', () => {
   S.audio.setMuted(!S.audio.muted);
+  const label = S.audio.muted ? 'Son coupé' : 'Son';
   ui.sound.setAttribute('aria-pressed', S.audio.muted ? 'false' : 'true');
-  ui.sound.textContent = S.audio.muted ? 'Son coupé' : 'Son';
+  ui.sound.setAttribute('aria-label', label);
+  ui.sound.querySelector('.lb').textContent = label;
 });
 ui.photo.addEventListener('click', () => togglePhoto());
 ui.photoExit.addEventListener('click', () => togglePhoto());
@@ -407,12 +409,63 @@ addEventListener('pointerup', (e) => {
   if (e.pointerType === 'touch' || e.button !== 0) return;
   if (S.fishing) S.fishing.release();
 });
-ui.full.addEventListener('click', async () => {
+async function toggleFull() {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
-  } catch (e) { ui.full.hidden = true; }
-});
+  } catch (e) { ui.full.hidden = true; ui.fullMenu.hidden = true; }
+}
+ui.full.addEventListener('click', toggleFull);
+ui.fullMenu.addEventListener('click', toggleFull);
+ui.fullMenu.hidden = !(isTouch && document.fullscreenEnabled);
+
+// tactile : l'heure est une pastille ; on la touche pour sortir le curseur
+if (isTouch) {
+  let tClose = 0;
+  const closeTime = () => { clearTimeout(tClose); ui.timeBox.classList.remove('open'); };
+  const armClose = (ms) => { clearTimeout(tClose); tClose = setTimeout(closeTime, ms); };
+  ui.timeBox.addEventListener('click', (e) => {
+    if (e.target.closest('.pop')) return;
+    e.preventDefault();
+    if (ui.timeBox.classList.toggle('open')) armClose(5000); else closeTime();
+  });
+  ui.hour.addEventListener('input', () => armClose(2500));
+  // curseur au doigt : on suit le doigt partout sur la piste (iOS n'accepte sinon que la poignée)
+  let hourDrag = null;
+  const hourFromX = (x) => {
+    const r = ui.hour.getBoundingClientRect(), lo = parseFloat(ui.hour.min), hi = parseFloat(ui.hour.max);
+    const v = lo + THREE.MathUtils.clamp((x - r.left) / r.width, 0, 1) * (hi - lo);
+    ui.hour.value = String(v);
+    setHour(v);
+    armClose(2500);
+  };
+  ui.hour.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    e.preventDefault();
+    hourDrag = e.pointerId;
+    try { ui.hour.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    hourFromX(e.clientX);
+  });
+  ui.hour.addEventListener('pointermove', (e) => { if (e.pointerId === hourDrag) hourFromX(e.clientX); });
+  const hourUp = (e) => { if (e.pointerId === hourDrag) hourDrag = null; };
+  ui.hour.addEventListener('pointerup', hourUp);
+  ui.hour.addEventListener('pointercancel', hourUp);
+  document.addEventListener('pointerdown', (e) => { if (!ui.timeBox.contains(e.target)) closeTime(); }, true);
+}
+
+// fondu au noir, puis on pose le joueur au bout du ponton, face au large
+function travelToDock() {
+  if (S.fishing.busy) return;
+  ui.fade.classList.add('on');
+  setTimeout(() => {
+    const P = S.player;
+    P.pos.set(DOCK.x + DOCK.ux * (DOCK.len - 2), DOCK.top, DOCK.z + DOCK.uz * (DOCK.len - 2));
+    P.vel.set(0, 0, 0);
+    P.yaw = Math.atan2(-DOCK.ux, -DOCK.uz);
+    P.pitch = -0.03;
+    ui.fade.classList.remove('on');
+  }, 420);
+}
 function togglePhoto() {
   S.photo = !S.photo;
   document.body.classList.toggle('photo', S.photo);
@@ -482,6 +535,7 @@ function frame(now) {
     H.tick(dt);
     document.body.classList.toggle('fighting', F.state === 'fight');
     document.body.classList.toggle('caught', F.state === 'landing' || F.state === 'caught' || H.el.card.classList.contains('show'));
+    if (!S.walked && S.player.moved > 40) { S.walked = true; document.body.classList.add('walked'); }
     const fov = S.baseFov * (1 - 0.13 * F.zoom);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   }

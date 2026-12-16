@@ -546,9 +546,10 @@ export class Fishing {
     const W = window.innerWidth || 960, H = window.innerHeight || 540;
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2), tanH = tanV * W / H;
     const L = this.fish ? this.fish.cm / 100 : 0.3;
-    const narrow = W <= 700;
-    const cardW = narrow ? 0 : Math.min(360, W * 0.45);
-    const cardH = narrow ? Math.min(360, H * 0.45) : 0;
+    const bottomCard = W <= 700 && H > W;                    // téléphone en portrait : fiche en bas
+    const shortLand = W > H && H < 560 && document.body.classList.contains('touch'); // téléphone à l'horizontale : fiche compacte
+    const cardW = bottomCard ? 0 : shortLand ? Math.min(300, W * 0.42) + 24 : Math.min(360, W * 0.45);
+    const cardH = bottomCard ? Math.min(360, H * 0.45) : 0;
     const freeW = (W - cardW) / W, freeH = (H - cardH) / H;
     const d = Math.max(0.55, L / (2 * 0.78 * tanH * freeW), L * 0.3 / (2 * 0.7 * tanV * freeH));
     const cx = (W - cardW) / 2 / W * 2 - 1;          // centre de la zone libre, en coordonnées écran (-1..1)

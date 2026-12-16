@@ -136,7 +136,10 @@ export class Fight {
       if (this.opts.forgiving) { this.over = 0.3; this.tension = 0.85; this.events.push('nearbreak'); }
       else return this._end('break', 'La ligne a cassé ! La tension est restée trop longtemps dans le rouge.');
     }
-    if (this.D > rod.spool) return this._end('spool', 'Le poisson a vidé ta bobine… La ligne a cassé.');
+    if (this.D > rod.spool) {
+      if (this.opts.forgiving) { this.D = rod.spool - 4; if (this.mode === 'rush') this.mode = 'calm'; }
+      else return this._end('spool', 'Le poisson a vidé ta bobine… La ligne a cassé.');
+    }
     if (this.slack > 2.6) {
       if (this.opts.forgiving) { this.slack = 1.2; this.events.push('nearslack'); }
       else return this._end('unhook', 'Fil mou : le poisson s\'est décroché. Mouline quand il revient vers toi !');
@@ -173,7 +176,10 @@ export class Fight {
     this.stam = Math.max(this.opts.minStam || 0, this.stam - drain * dt);
 
     // tutoriel : le poisson ne se laisse pas sortir avant la fin des explications
-    if (this.opts.noLand && this.D < 8 && this.mode !== 'rush') this.forceRush();
+    if (this.opts.noLand) {
+      if (this.D < 8 && this.mode !== 'rush') this.forceRush();
+      this.D = Math.max(this.D, 4.5);              // il reste à distance tant que l'étape n'est pas finie
+    }
     if (this.D < 2.3) return this._end('landed', '');
   }
 

@@ -16,22 +16,22 @@ Au premier lancement, un **tutoriel en 22 étapes** présente chaque fonctionnal
 - le carnet, le sac et les appâts ;
 - la pêche au leurre, l'heure de pêche, les gobages et le mode photo.
 
-Tu peux passer une étape (P) ou quitter le tuto, et le recommencer depuis le menu.
+Tu peux passer une étape (P) ou quitter le tuto, et le recommencer depuis le menu. Pour aller au bout du ponton, « M'y emmener » (ou Entrée) t'y amène directement. Sur téléphone, le panneau du tuto laisse passer les doigts ; « Réduire » le range en une petite pastille, et il se range tout seul quand l'écran est à l'horizontale.
 
 ## Commandes
 
 | Ordinateur | Téléphone / tablette |
 |---|---|
-| ZQSD ou WASD (ou flèches) : marcher | Pouce gauche : se déplacer (à fond = courir) |
+| ZQSD ou WASD (ou flèches) : marcher | Pouce dans le cercle en bas à gauche : se déplacer (jusqu'au bord = courir) |
 | Souris : regarder | Glisser à droite : regarder |
 | Maj : courir · Espace : sauter | Boutons « Courir » et « Sauter » |
 | F : sortir / ranger la canne | Bouton « Canne » |
 | Clic gauche ou E : maintenir pour lancer et mouliner, cliquer pour ferrer | Bouton « Action » |
 | R : ramener la ligne · R / G sur la fiche : relâcher / garder | Bouton « Ramener », boutons de la fiche |
 | Pendant un combat, souris ou Q / D : pencher la canne | Pendant un combat, glisser le doigt |
-| B : sac (appâts, cannes) · J : carnet · 1 à 5 : changer d'appât ou de canne | Boutons « Sac » et « Carnet » en haut |
-| T / Y : avancer ou reculer l'heure | Curseur « Heure » en haut |
-| H : mode photo · M : son · Échap : menu | |
+| B : sac (appâts, cannes) · J : carnet · 1 à 5 : changer d'appât ou de canne | Icônes sac et carnet en haut |
+| T / Y : avancer ou reculer l'heure | Toucher l'heure en haut, puis glisser le curseur |
+| H : mode photo · M : son · Échap : menu | Icônes appareil photo, son et pause en haut |
 
 La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution baisse toute seule si l'appareil peine.
 
