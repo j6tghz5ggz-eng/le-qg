@@ -2,13 +2,58 @@
 // L'atelier de montage est dans workshop.js.
 import { SPECIES, CHALLENGES, fmtKg, fmtCm } from './species.js';
 import { summary } from './tackle.js';
+import { input, G } from '../input.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Ce que fait chaque bouton en ce moment : le verbe suit la situation (Lancer, Ferrer, Mouliner…).
+// ctl = [commande, verbe, précision] ; act = nom du gros bouton tactile.
+export function contextActions(F) {
+  const s = F.state, b = F.baitId, fond = F.gear && F.gear.fond, pl = F.plan;
+  const take = s === 'waiting' && !!pl && pl.phase === 'take';
+  const o = { text: '', touchText: '', ctl: [], act: null, reel: null, hot: take };
+  if (s === 'off') {
+    o.ctl = [['rod', 'Sortir la canne'], ['bag', 'Montage'], ['journal', 'Carnet']];
+    o.touchText = 'Touche <b>Canne</b> pour pêcher';
+  } else if (s === 'ready') {
+    o.ctl = [['action', 'Lancer', 'maintenir'], ['rod', 'Ranger la canne'], ['bag', 'Montage']];
+    o.touchText = 'Maintiens <b>Lancer</b> : la jauge monte et descend';
+    o.act = 'Lancer';
+  } else if (s === 'charging') {
+    o.text = 'Relâche quand la jauge est en haut';
+    o.ctl = [['action', 'Relâcher pour lancer']];
+    o.act = 'Lâcher !';
+  } else if (s === 'flying') {
+    o.act = 'Lancer';
+  } else if (s === 'waiting') {
+    if (fond) o.text = 'Surveille le scion, le bout de la canne : ferre quand il plonge';
+    else if (b === 'alevin') o.text = 'Quand le flotteur part sur le côté, attends qu\'il plonge, puis ferre';
+    else if (b === 'cuillere') o.text = 'Mouline doucement pour animer la cuillère, ferre quand ça tape';
+    else if (b === 'mouche') o.text = 'Ferre dès que l\'eau éclate sur la mouche';
+    else o.text = 'Surveille le bouchon : ferre quand il coule';
+    o.ctl = b === 'cuillere'
+      ? [['action', 'Mouliner', 'maintenir'], ['action', 'Ferrer', 'appuyer'], ['reel', 'Ramener']]
+      : [['action', 'Ferrer'], ['reel', 'Ramener']];
+    o.act = take ? 'Ferrer !' : b === 'cuillere' ? 'Mouliner' : 'Ferrer';
+    o.reel = 'Ramener';
+  } else if (s === 'fight') {
+    o.ctl = [['action', 'Mouliner', 'maintenir'], ['lean', 'Pencher la canne']];
+    o.touchText = 'Maintiens <b>Mouliner</b> · pouce gauche (joystick) pour pencher la canne';
+    o.act = 'Mouliner';
+  } else if (s === 'retrieve') {
+    o.text = 'On ramène la ligne…';
+    o.act = '…';
+  }
+  if (!o.touchText) o.touchText = o.text;
+  return o;
+}
+
 export class FishHud {
   constructor(isTouch) {
     this.touch = isTouch;
+    this.act = $('actBtn');
+    this.reelBtn = $('reelBtn');
     this.el = {
       prompt: $('prompt'), power: $('power'), powerFill: $('powerFill'), fight: $('fightbox'),
       tfill: $('tfill'), fdist: $('fdist'), fmsg: $('fmsg'), fleft: $('fleft'), fright: $('fright'),
@@ -20,26 +65,31 @@ export class FishHud {
     this.cardT = 0;
   }
 
-  key(desk, touch) { return this.touch ? touch : desk; }
-
+  // Consigne + barre des commandes (verbe et bouton de l'appareil utilisé) ; sur écran tactile, les gros boutons changent de nom.
   prompt(state, bait, fishing) {
-    const k = (d, t) => this.key(d, t);
+    const c = contextActions(fishing);
+    const dev = input.device;
     let t = '';
-    if (state === 'off') t = k('<kbd>F</kbd> sortir la canne', 'Touche <b>Canne</b> pour pêcher');
-    else if (state === 'ready') t = k('Maintiens <kbd>clic</kbd> ou <kbd>E</kbd> pour armer · <kbd>B</kbd> montage · <kbd>F</kbd> ranger', 'Maintiens <b>Action</b> pour armer le lancer');
-    else if (state === 'charging') t = k('Relâche pour lancer', 'Relâche pour lancer');
-    else if (state === 'waiting') {
-      if (fishing && fishing.gear && fishing.gear.fond) t = k('Surveille le scion, le bout de la canne · <kbd>clic</kbd> quand il plonge · <kbd>R</kbd> ramener', 'Surveille le scion (le bout de la canne) · touche <b>Action</b> quand il plonge');
-      else if (bait === 'ver' || bait === 'asticot' || bait === 'mais') t = k('Surveille le bouchon · <kbd>clic</kbd> quand il coule · maintiens pour ramener · <kbd>R</kbd> tout ramener', 'Touche <b>Action</b> quand le bouchon coule · <b>Ramener</b> pour relancer');
-      else if (bait === 'alevin') t = k('Pêche au vif : quand le flotteur part sur le côté, attends qu\'il plonge, puis <kbd>clic</kbd> · <kbd>R</kbd> ramener', 'Quand le flotteur part, attends qu\'il plonge, puis touche <b>Action</b>');
-      else if (bait === 'cuillere') t = k('Maintiens <kbd>clic</kbd> pour mouliner doucement · re-clique quand ça tape · <kbd>R</kbd> ramener', 'Maintiens <b>Action</b> pour mouliner · re-touche quand ça tape');
-      else t = k('Ferre dès que l\'eau éclate sur la mouche · <kbd>R</kbd> ramener', 'Touche <b>Action</b> dès que l\'eau éclate sur la mouche');
-    } else if (state === 'fight') t = k('Maintiens <kbd>clic</kbd> pour mouliner · relâche dans le rouge · penche la canne avec la souris ou <kbd>Q</kbd>/<kbd>D</kbd>', 'Maintiens <b>Action</b> pour mouliner · glisse le doigt pour pencher la canne');
-    else if (state === 'retrieve') t = 'On ramène la ligne…';
-    else if (state === 'caught') t = '';
+    if (dev === 'touch') t = c.touchText;
+    else {
+      const ctl = c.ctl.map(([a, verb, how]) => {
+        const g = input.glyph(a);
+        if (!g) return '';
+        const hot = c.hot && verb.startsWith('Ferrer') ? ' hot' : '';
+        return `<span class="ctl${hot}">${g}<b>${verb}</b>${how ? `<small>${how}</small>` : ''}</span>`;
+      }).join('');
+      t = (c.text ? `<span class="ptx">${c.text}</span>` : '') + (ctl ? `<span class="ctls">${ctl}</span>` : '');
+    }
     if (t !== this._lastPrompt) { this.el.prompt.innerHTML = t; this._lastPrompt = t; }
     this.el.prompt.classList.toggle('show', !!t);
+    // boutons tactiles
+    const act = c.act || 'Action';
+    if (this.act && act !== this._lastAct) { this.act.textContent = act; this._lastAct = act; }
+    if (this.act) this.act.classList.toggle('hot', c.hot);
+    if (this.reelBtn) this.reelBtn.classList.toggle('dim', !c.reel && state !== 'caught');
   }
+
+  refresh() { this._lastPrompt = null; input.refresh(document); }
 
   power(p) {
     const on = p !== null;
@@ -73,9 +123,9 @@ export class FishHud {
     this.el.lean.style.transform = `translateX(${(lean * 46).toFixed(1)}px)`;
   }
 
-  toast(text, kind = 'info', dur = 2.6) {
+  toast(text, kind = 'info', dur = 2.6, html = false) {
     const t = this.el.toast;
-    t.textContent = text;
+    if (html) t.innerHTML = text; else t.textContent = text;
     t.className = 'show ' + kind;
     this.toastT = dur;
   }
@@ -114,8 +164,8 @@ export class FishHud {
       <div class="cstats"><div><b>${fmtKg(fish.kg)}</b><span>poids</span></div><div><b>${fmtCm(fish.cm)}</b><span>longueur</span></div></div>
       <p class="cdesc">${esc(sp.desc)}</p>
       <div class="cact">
-        <button id="keepBtn">Garder <kbd>G</kbd></button>
-        <button id="relBtn" class="primary">Relâcher <kbd>R</kbd></button>
+        <button id="keepBtn">Garder ${G('keep')}</button>
+        <button id="relBtn" class="primary">Relâcher ${G('release')}</button>
       </div>
       <p class="chint">Relâcher rapporte 25 % d'XP en plus.</p>
       <div class="cres" id="cres"></div>`;
@@ -130,7 +180,7 @@ export class FishHud {
     if (res.levelUp) lines.push(`<b>Niveau ${res.levelUp} !</b>`);
     if (res.vif) lines.push(`Mis dans ton seau à vifs (${res.vifs})`);
     if (res.vifGift) lines.push(`Cadeau : <b>6 alevins</b> pour pêcher au vif !`);
-    for (const u of res.unlocked.slice(0, 4)) lines.push(`Débloqué : <b>${esc(u)}</b>${this.touch ? '' : ' (atelier : <kbd>B</kbd>)'}`);
+    for (const u of res.unlocked.slice(0, 4)) lines.push(`Débloqué : <b>${esc(u)}</b>${input.device === 'touch' ? '' : ` (atelier : ${G('bag')})`}`);
     if (res.unlocked.length > 4) lines.push(`… et ${res.unlocked.length - 4} autre${res.unlocked.length > 5 ? 's' : ''} dans l'atelier`);
     for (const d of res.done) lines.push(`Défi réussi : <b>${esc(d.name)}</b> (+${d.xp} XP)`);
     r.innerHTML = lines.map((l) => `<p>${l}</p>`).join('');

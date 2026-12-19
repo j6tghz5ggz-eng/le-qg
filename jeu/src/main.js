@@ -28,6 +28,7 @@ import { Progress } from './progress.js';
 import { Workshop } from './workshop.js';
 import { DEFAULT_RIG } from './fishing/tackle.js';
 import { Tutorial } from './tutorial.js';
+import { input, G } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -37,11 +38,13 @@ const ui = {
   knob: $('knob'), joy: $('joy'), run: $('runBtn'), jump: $('jumpBtn'), quality: $('quality'), err: $('err'),
   journalBtn: $('journalBtn'), bagBtn: $('bagBtn'), rodBtn: $('rodBtn'), actBtn: $('actBtn'), reelBtn: $('reelBtn'),
   card: $('card'), photoExit: $('photoExit'), tutoReplay: $('tutoReplay'), resetAll: $('resetAll'),
-  journal: $('journal'), bag: $('bag'), bbody: $('bbody'), timeBox: $('timeBox'), fade: $('fade'), fullMenu: $('fullMenu')
+  journal: $('journal'), bag: $('bag'), bbody: $('bbody'), timeBox: $('timeBox'), fade: $('fade'), fullMenu: $('fullMenu'),
+  soundMenu: $('soundMenu')
 };
 
 const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
+input.applyBodyClass();
 
 function fail(e) {
   console.error(e);
@@ -255,6 +258,7 @@ ui.quality.addEventListener('click', (e) => {
 async function start() {
   if (!S.field) return;
   S.audio.start();
+  ui.status.textContent = '';
   const first = !S.started;
   S.started = true;
   S.paused = false;
@@ -264,14 +268,18 @@ async function start() {
   ui.play.textContent = 'Reprendre';
   document.body.classList.add('playing');
   let locked = true;
-  if (!isTouch) locked = await S.player.lock();
+  if (!isTouch && input.device !== 'pad') locked = await S.player.lock();
+  S.lockFailed = !locked;
   if ((first || S.tutoRestart) && !S.progress.d.tutoDone) S.tuto.start(S.tutoRestart ? 0 : S.progress.d.tuto);
   S.tutoRestart = false;
   updateMenuButtons();
   let hint = '';
   if (!locked) hint = 'Souris non capturée : clic maintenu pour regarder (clic droit quand la canne est sortie)';
-  else if (!S.tuto.active) hint = isTouch ? 'Touche Canne pour pêcher · carnet et atelier de montage en haut' : 'F : canne · clic : lancer / ferrer / mouliner · J : carnet · B : montage · Échap : menu';
-  ui.hint.textContent = hint;
+  else if (!S.tuto.active) {
+    hint = input.device === 'touch' ? 'Touche Canne pour pêcher · carnet et atelier de montage en haut'
+      : `${G('rod')} canne · ${G('action')} lancer, ferrer, mouliner · ${G('journal')} carnet · ${G('bag')} montage · ${G('menu')} menu`;
+  }
+  ui.hint.innerHTML = hint;
   ui.hint.classList.toggle('show', !!hint);
   clearTimeout(S.hintT);
   S.hintT = setTimeout(() => ui.hint.classList.remove('show'), 7000);
@@ -299,7 +307,14 @@ function updateMenuButtons() {
 // ---------- événements de pêche ----------
 function onFishEvent(name, data) {
   const H = S.hud;
-  if (name === 'toast') H.toast(data.text, data.kind, data.dur);
+  if (name === 'toast') H.toast(data.html || data.text, data.kind, data.dur, !!data.html);
+  // vibrations de la manette
+  if (name === 'nibble') input.rumble(0, 0.3, 90);
+  if (name === 'bite') input.rumble(0.55, 0.8, 260);
+  if (name === 'hook') input.rumble(0.9, 0.4, 220);
+  if (name === 'cast') input.rumble(0.15, 0.35, 120);
+  if (name === 'landed') input.rumble(0.25, 0.25, 160);
+  if (name === 'lost') input.rumble(1, 1, 380);
   if (name === 'state') {
     document.body.classList.toggle('rod', data !== 'off');
     if (data === 'charging' || data === 'off' || data === 'fight') H.hideCard();
@@ -351,13 +366,16 @@ const anyModal = () => S.hud && (S.hud.isOpen('journal') || S.hud.isOpen('bag'))
 
 ui.play.addEventListener('click', start);
 ui.pause.addEventListener('click', pause);
-ui.sound.addEventListener('click', () => {
+function toggleSound() {
   S.audio.setMuted(!S.audio.muted);
   const label = S.audio.muted ? 'Son coupé' : 'Son';
   ui.sound.setAttribute('aria-pressed', S.audio.muted ? 'false' : 'true');
   ui.sound.setAttribute('aria-label', label);
   ui.sound.querySelector('.lb').textContent = label;
-});
+  ui.soundMenu.textContent = S.audio.muted ? 'Son : coupé' : 'Son : activé';
+}
+ui.sound.addEventListener('click', toggleSound);
+ui.soundMenu.addEventListener('click', toggleSound);
 ui.photo.addEventListener('click', () => togglePhoto());
 ui.photoExit.addEventListener('click', () => togglePhoto());
 ui.journalBtn.addEventListener('click', () => toggleModal('journal'));
@@ -409,7 +427,10 @@ ui.actBtn.addEventListener('pointerup', actUp);
 ui.actBtn.addEventListener('pointercancel', actUp);
 // souris : clic gauche = action quand la canne est sortie
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch' || e.button !== 0 || S.paused || !S.started || anyModal()) return;
+  if (e.pointerType === 'touch' || S.paused || !S.started || anyModal()) return;
+  // on reprend la souris après avoir joué à la manette
+  if (!S.player.locked && !isTouch && !S.lockFailed) S.player.lock().then((ok) => { if (!ok) S.lockFailed = true; });
+  if (e.button !== 0) return;
   if (S.player.locked || S.fishing.state !== 'off') S.fishing.press();
 });
 addEventListener('pointerup', (e) => {
@@ -481,37 +502,121 @@ function togglePhoto() {
 ui.run.addEventListener('pointerdown', (e) => { e.stopPropagation(); S.player.touchRun = !S.player.touchRun; ui.run.setAttribute('aria-pressed', String(S.player.touchRun)); });
 ui.jump.addEventListener('pointerdown', (e) => { e.stopPropagation(); S.player.jumpReq = true; });
 
+// Raccourcis : la lettre imprimée sur la touche (marche en AZERTY, QWERTY, QWERTZ…) ;
+// les déplacements, eux, suivent la position des touches (ZQSD en AZERTY, WASD en QWERTY).
+const letter = (e, l) => (e.key && e.key.length === 1 && /[a-z]/i.test(e.key)) ? e.key.toLowerCase() === l : e.code === 'Key' + l.toUpperCase();
+
 addEventListener('keydown', (e) => {
   if (!S.started) return;
   if (e.code === 'Escape' && !S.paused && !S.player.locked) { if (anyModal()) closeModals(); else pause(); return; }
   if (S.paused) return;
-  if (S.tuto.key(e.code)) { e.preventDefault(); return; }
+  if (S.tuto.key(e.code, letter(e, 'p'))) { e.preventDefault(); return; }
   const F = S.fishing;
   if (!e.repeat) {
-    if (e.code === 'KeyF') F.toggleRod();
-    if (e.code === 'KeyE' && !anyModal()) F.press();
-    if (e.code === 'KeyR') F.reelIn();
-    if (e.code === 'KeyG') F.decide(true);
-    if (e.code === 'KeyJ') toggleModal('journal');
-    if (e.code === 'KeyB') toggleModal('bag');
+    if (letter(e, 'f')) F.toggleRod();
+    if (letter(e, 'e') && !anyModal()) F.press();
+    if (letter(e, 'r')) F.reelIn();
+    if (letter(e, 'g')) F.decide(true);
+    if (letter(e, 'j')) toggleModal('journal');
+    if (letter(e, 'b')) toggleModal('bag');
     if (S.hud.isOpen('bag')) {
       const m = /^(?:Digit|Numpad)([1-7])$/.exec(e.code);
       if (m && !S.workshop.g) {
-        if (S.fishing.busy) S.hud.toast('Ramène d\'abord ta ligne (R)', 'warn');
+        if (S.fishing.busy) S.hud.toast(`Ramène d'abord ta ligne ${G('reel')}`, 'warn', 2.6, true);
         else S.workshop.presetIndex(Number(m[1]) - 1);
       }
     }
   }
-  if (e.code === 'KeyH') togglePhoto();
-  if (e.code === 'KeyM') ui.sound.click();
-  if (e.code === 'KeyT' || e.code === 'KeyY') {
-    const v = parseFloat(ui.hour.value) + (e.code === 'KeyT' ? 0.25 : -0.25);
-    ui.hour.value = String(THREE.MathUtils.clamp(v, parseFloat(ui.hour.min), parseFloat(ui.hour.max)));
-    setHour(parseFloat(ui.hour.value));
-  }
+  if (letter(e, 'h')) togglePhoto();
+  if (letter(e, 'm')) toggleSound();
+  if (letter(e, 't') || letter(e, 'y')) stepHour(letter(e, 't') ? 0.25 : -0.25);
 });
 
-addEventListener('keyup', (e) => { if (e.code === 'KeyE' && S.fishing) S.fishing.release(); });
+addEventListener('keyup', (e) => { if (letter(e, 'e') && S.fishing) S.fishing.release(); });
+
+function stepHour(d) {
+  const v = parseFloat(ui.hour.value) + d;
+  ui.hour.value = String(THREE.MathUtils.clamp(v, parseFloat(ui.hour.min), parseFloat(ui.hour.max)));
+  setHour(parseFloat(ui.hour.value));
+}
+
+// ---------- manette ----------
+// Stick gauche : marcher (en combat : pencher la canne) · stick droit : regarder · L3 : courir
+// RT ou A : lancer / ferrer / mouliner (A saute quand la canne est rangée) · Y : canne · B : ramener, relâcher, fermer
+// X : garder le poisson · LB : atelier · RB : carnet · View : photo · Menu : pause · croix ◀ ▶ : heure, ▲ : passer l'étape du tuto
+const pad = { held: false, hourT: 0 };
+function navRoot() {
+  if (!ui.menu.classList.contains('hidden')) return ui.menu;
+  if (S.hud && S.hud.isOpen('bag')) return ui.bag;
+  if (S.hud && S.hud.isOpen('journal')) return ui.journal;
+  return null;
+}
+function padUpdate(dt) {
+  const I = input, P = S.player, F = S.fishing;
+  S.padLean = 0;
+  P.pad.set(0, 0);
+  if (!I.poll(dt) || !F) return;
+  const root = navRoot();
+  if (root) {
+    if (pad.held) { pad.held = false; F.release(); }
+    if (I.pressed('MENU')) { if (S.paused) start(); else pause(); return; }
+    if (root !== ui.menu && I.pressed('LB')) { toggleModal('bag'); return; }
+    if (root !== ui.menu && I.pressed('RB')) { toggleModal('journal'); return; }
+    I.navigate(root, dt, () => { if (root === ui.menu) { if (S.started) start(); } else closeModals(); });
+    return;
+  }
+  I.navigate(null, dt);
+  if (!S.started || S.paused) return;
+  if (I.pressed('MENU')) { pause(); return; }
+  if (S.photo && (I.pressed('B') || I.pressed('VIEW'))) { togglePhoto(); return; }
+  const T = S.tuto;
+  // déplacements et vue
+  const fight = F.state === 'fight';
+  P.pad.set(I.ls.x, -I.ls.y);
+  if (I.pressed('L3')) P.padRun = !P.padRun;
+  if (Math.hypot(I.ls.x, I.ls.y) < 0.15) P.padRun = false;
+  const cx = I.rs.x * Math.abs(I.rs.x), cy = I.rs.y * Math.abs(I.rs.y);
+  if (cx || cy) P.look(fight ? 0 : cx * 2.6 * dt / P.sens, cy * 1.7 * dt / P.sens);
+  if (fight) S.padLean = THREE.MathUtils.clamp(I.ls.x + I.rs.x, -1, 1);
+  // A : continuer le tuto ; canne rangée : sauter ; sinon, comme RT
+  const info = T.active && T.isInfo();
+  if (I.pressed('A')) {
+    if (info) T.info();
+    else if (F.state === 'off') P.jumpReq = true;
+  }
+  const want = F.state !== 'off' && (I.down('RT') || (I.down('A') && !info));
+  if (want && !pad.held) { pad.held = true; F.press(); }
+  else if (!want && pad.held) { pad.held = false; F.release(); }
+  if (I.pressed('RT') && F.state === 'off') { F.press(); F.release(); }
+  if (I.pressed('Y')) F.toggleRod();
+  if (I.pressed('B')) F.reelIn();
+  if (I.pressed('X')) { if (F.state === 'caught') F.decide(true); else if (T.active && T.canGo()) T.travel(); }
+  if (I.pressed('LB')) toggleModal('bag');
+  if (I.pressed('RB')) toggleModal('journal');
+  if (I.pressed('VIEW')) togglePhoto();
+  if (I.pressed('UP') && T.active) T.skip();
+  // heure : un cran par appui, puis ça défile si on maintient
+  const hd = (I.down('RIGHT') ? 1 : 0) - (I.down('LEFT') ? 1 : 0);
+  if (hd && (I.pressed('RIGHT') || I.pressed('LEFT'))) { stepHour(hd * 0.25); pad.hourT = 0.45; }
+  else if (hd) { pad.hourT -= dt; if (pad.hourT <= 0) { stepHour(hd * 0.25); pad.hourT = 0.12; } }
+  // le fil vibre dans la main pendant le combat
+  if (fight && F.fight) {
+    const f = F.fight;
+    I.hum(THREE.MathUtils.clamp((f.tension - 0.7) * 2.4, 0, 1), f.slipping ? 0.45 : THREE.MathUtils.clamp(f.tension * 0.22, 0, 0.25));
+  }
+}
+input.on((name) => {
+  if (name === 'device') {
+    if (S.hud) S.hud.refresh();
+    if (S.tuto) S.tuto.refresh();
+    if (S.hud && S.hud.isOpen('bag')) S.workshop.render();
+    if (ui.hint.classList.contains('show')) ui.hint.classList.remove('show');
+  }
+  if (name === 'disconnect' && S.started && !S.paused) {
+    pause();
+    ui.status.textContent = 'Manette déconnectée : rebranche-la, puis appuie sur Pêcher.';
+  }
+});
 
 // ---------- boucle ----------
 let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0;
@@ -528,10 +633,14 @@ function frame(now) {
     // écran d'accueil : la caméra pivote lentement
     S.player.yaw += Math.sin(S.time * 0.12) * 0.0006;
   }
+  padUpdate(dt);
+  if (S.fishing) S.player.joyLean = S.fishing.state === 'fight';
   S.player.update(S.paused ? 0 : dt);
   if (S.started && !S.paused) {
-    const k = S.player.keys, F = S.fishing;
-    F.leanKeys = F.state === 'fight' ? (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) : 0;
+    const k = S.player.keys, F = S.fishing, P = S.player;
+    // pencher la canne : Q/D (ou A/D, flèches), stick de la manette, joystick tactile (pouce gauche)
+    const keyLean = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    F.leanKeys = F.state === 'fight' ? THREE.MathUtils.clamp(keyLean + (S.padLean || 0) + (P.joyLean ? P.joy.x : 0), -1, 1) : 0;
     F.exposure = S.exposure;
     F.update(dt);
     S.tuto.update(dt);
@@ -587,4 +696,4 @@ function frame(now) {
 boot().then(() => requestAnimationFrame(frame)).catch(fail);
 
 // accès pour le débogage dans la console
-window.__lac = { S, U, scene, camera, renderer, setHour, applyQuality, start, pause, toggleModal };
+window.__lac = { S, U, scene, camera, renderer, setHour, applyQuality, start, pause, toggleModal, input };

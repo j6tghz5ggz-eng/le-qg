@@ -4,6 +4,7 @@
 //         → waiting (ligne à l'eau) → fight (poisson ferré) → landing → caught (fiche) → ready
 //         retrieve : on ramène la ligne sans poisson.
 import * as THREE from 'three';
+import { G } from '../input.js';
 import { BAITS, speciesWeights, pickSpecies, rollFish, timeFactor, SPECIES_BY_ID } from './species.js';
 import { RODS, DEFAULT_RIG, analyze, baitOf, speciesMod, unhookRisk, f1 } from './tackle.js';
 import { Fight } from './fight.js';
@@ -114,13 +115,13 @@ export class Fishing {
       this.emit('rod', false);
       return;
     }
-    this.emit('toast', { text: 'Ramène d\'abord ta ligne (R)', kind: 'info' });
+    this.emit('toast', { text: 'Ramène d\'abord ta ligne', html: `Ramène d'abord ta ligne ${G('reel')}`, kind: 'info' });
   }
 
   press() {
     this.holding = true;
     const s = this.state;
-    if (s === 'off') { this.emit('toast', { text: 'Sors ta canne d\'abord (F)', kind: 'info' }); return; }
+    if (s === 'off') { this.emit('toast', { text: 'Sors d\'abord ta canne', html: `Sors d'abord ta canne ${G('rod')}`, kind: 'info' }); return; }
     if (s === 'ready') {
       if (this.baitId === 'alevin' && this.progress.d.vifs <= 0) {
         this.emit('toast', { text: 'Ton seau à vifs est vide ! Garde de petits gardons ou de petites perches, ou change de montage dans l\'atelier.', kind: 'warn', dur: 4 });
@@ -577,7 +578,7 @@ export class Fishing {
       this.plan = null;
       this.scare = 2;
       this.emit('late');
-      this.emit('toast', { text: 'Trop tard : il a recraché l\'appât. Clique dès que ça mord !', kind: 'warn' });
+      this.emit('toast', { text: 'Trop tard : il a recraché l\'appât. Ferre dès que ça mord !', kind: 'warn' });
     }
   }
 

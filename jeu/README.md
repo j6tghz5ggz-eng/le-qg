@@ -16,22 +16,34 @@ Au premier lancement, un **tutoriel en 22 étapes** présente chaque fonctionnal
 - le carnet, puis l'atelier de montage, où un guide t'apprend à monter ta canne ;
 - la pêche au leurre, l'heure de pêche, les gobages et le mode photo.
 
-Tu peux passer une étape (P) ou quitter le tuto, et le recommencer depuis le menu. Pour aller au bout du ponton, « M'y emmener » (ou Entrée) t'y amène directement. Sur téléphone, le panneau du tuto laisse passer les doigts ; « Réduire » le range en une petite pastille, et il se range tout seul quand l'écran est à l'horizontale.
+Tu peux passer une étape (P, ou haut de la croix à la manette) ou quitter le tuto, et le recommencer depuis le menu. Pour aller au bout du ponton, « M'y emmener » (ou Entrée) t'y amène directement. Sur téléphone, le panneau du tuto laisse passer les doigts ; « Réduire » le range en une petite pastille, et il se range tout seul quand l'écran est à l'horizontale.
 
 ## Commandes
 
-| Ordinateur | Téléphone / tablette |
-|---|---|
-| ZQSD ou WASD (ou flèches) : marcher | Pouce dans le cercle en bas à gauche : se déplacer (jusqu'au bord = courir) |
-| Souris : regarder | Glisser à droite : regarder |
-| Maj : courir · Espace : sauter | Boutons « Courir » et « Sauter » |
-| F : sortir / ranger la canne | Bouton « Canne » |
-| Clic gauche ou E : maintenir pour lancer et mouliner, cliquer pour ferrer | Bouton « Action » |
-| R : ramener la ligne · R / G sur la fiche : relâcher / garder | Bouton « Ramener », boutons de la fiche |
-| Pendant un combat, souris ou Q / D : pencher la canne | Pendant un combat, glisser le doigt |
-| B : atelier de montage · J : carnet · 1 à 7 (atelier ouvert) : montages tout prêts | Icônes hameçon (atelier) et carnet en haut |
-| T / Y : avancer ou reculer l'heure | Toucher l'heure en haut, puis glisser le curseur |
-| H : mode photo · M : son · Échap : menu | Icônes appareil photo, son et pause en haut |
+Le jeu se joue au clavier et à la souris, à la manette ou au doigt. Il reconnaît tout seul ce que tu utilises : dès que tu touches la manette, les touches affichées deviennent celles de la manette (Xbox ou PlayStation), et elles redeviennent celles du clavier quand tu tapes une touche.
+
+Le bouton d'action change de nom selon ce que tu fais : **Lancer** (canne prête), **Relâcher pour lancer** (pendant la charge), **Ferrer** (ligne à l'eau), **Mouliner** (combat). La barre du bas montre à chaque instant les deux ou trois touches utiles, avec la bonne touche dessinée.
+
+| Action | Clavier et souris | Manette (Xbox · PlayStation) | Téléphone / tablette |
+|---|---|---|---|
+| Marcher | ZQSD ou WASD (ou flèches) | stick gauche | pouce dans le cercle en bas à gauche (jusqu'au bord = courir) |
+| Regarder | souris | stick droit | glisser à droite |
+| Courir · sauter | Maj · Espace | clic du stick gauche (L3) · A / ✕ (canne rangée) | boutons « Courir » et « Sauter » |
+| Sortir / ranger la canne | F | Y / △ | bouton « Canne » |
+| Lancer (maintenir), ferrer, mouliner (maintenir) | clic gauche ou E | gâchette droite (RT / R2) | gros bouton, qui affiche Lancer, Ferrer ou Mouliner |
+| Ramener la ligne | R | B / ○ | bouton « Ramener » |
+| **Pencher la canne pendant un combat** | Q / D (A / D en QWERTY), ou la souris | **stick gauche** (le stick droit marche aussi) | **pouce gauche dans le cercle** (le joystick de marche) |
+| Garder · relâcher le poisson | G · R | X / □ · B / ○ | boutons de la fiche |
+| Atelier de montage · carnet | B · J | LB / L1 · RB / R1 | icônes hameçon et carnet en haut |
+| Montages tout prêts | 1 à 7 (atelier ouvert) | croix + A dans l'atelier | toucher la carte |
+| Heure | T / Y | croix gauche / droite | toucher l'heure, puis glisser le curseur |
+| Mode photo · son · menu | H · M · Échap | Affichage / Create · bouton Son du menu · Menu / Options | icônes en haut |
+
+Pendant un combat, on ne tourne pas la vue : la vue reste sur le poisson, et le joystick de marche sert à pencher la canne du côté opposé à la flèche orange.
+
+À la manette, les menus, l'atelier et le carnet se parcourent à la croix ou au stick (A / ✕ pour valider, B / ○ pour revenir, stick droit pour faire défiler). La manette vibre à la touche, au ferrage, au lancer, quand le poisson tire fort et quand il se décroche. Si elle se débranche, le jeu se met en pause.
+
+Les raccourcis suivent la lettre écrite sur la touche, donc ils marchent en AZERTY comme en QWERTY ; les déplacements, eux, suivent la place des touches (ZQSD en AZERTY, WASD en QWERTY), et le jeu affiche les bonnes lettres.
 
 La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution baisse toute seule si l'appareil peine.
 
@@ -119,7 +131,7 @@ npm run build      # version finale, compressée
 | `src/fishing/rodmodel.js` | modèles détaillés des quatre cannes et des quatre moulinets : poignée liège ou EVA, porte-moulinet, ligatures, anneaux, scion, textures (carbone tissé, bambou, vernis) |
 | `src/fishing/fishmesh.js` | poissons procéduraux et leur robe |
 | `src/fishing/effects.js` | ronds dans l'eau et éclaboussures |
-| `src/fishing/hud.js` | jauges, fiche de prise, carnet |
+| `src/fishing/hud.js` | jauges, fiche de prise, carnet, barre des touches qui change selon l'action (Lancer, Ferrer, Mouliner) |
 | `src/tutorial.js` | tutoriel guidé |
 | `src/progress.js` | sauvegarde : expérience, records, défis, montage, seau à vifs |
 | `src/dock.js` | ponton en bois |
@@ -132,6 +144,7 @@ npm run build      # version finale, compressée
 | `src/sky.js` | ciel physique, nuages, soleil, lune et clair de lune, heure du jour, exposition automatique |
 | `src/horizon.js` | chaînes de montagnes lointaines |
 | `src/player.js` | déplacements, collisions, commandes tactiles |
+| `src/input.js` | appareil utilisé (clavier, manette, doigt), manette (Gamepad API, vibrations, navigation dans les menus), dessin des touches selon l'appareil |
 | `src/audio.js` | vent, clapotis, oiseaux, pas, moulinet, grelot, plouf (Web Audio) |
 | `src/textures.js` | textures dessinées par le GPU (herbe, roche, galets, écorce, bois, eau) |
 

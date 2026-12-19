@@ -1,4 +1,4 @@
-// Déplacement à la première personne : clavier/souris (ZQSD ou WASD) et commandes tactiles.
+// Déplacement à la première personne : clavier/souris (ZQSD ou WASD), commandes tactiles et manette.
 import * as THREE from 'three';
 import { SPAWN, WALK_RADIUS, DOCK, onDock } from './config.js';
 
@@ -17,6 +17,9 @@ export class Player {
     this.keys = new Set();
     this.joy = new THREE.Vector2();
     this.touchRun = false;
+    this.pad = new THREE.Vector2();   // stick gauche de la manette
+    this.padRun = false;
+    this.joyLean = false;             // pendant un combat, le joystick tactile penche la canne
     this.jumpReq = false;
     this.enabled = false;
     this.walkPhase = 0;
@@ -90,8 +93,8 @@ export class Player {
     zone.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || !this.enabled) return;
       zone.setPointerCapture(e.pointerId);
-      // ligne à l'eau : le pouce gauche sert aussi à regarder / pencher la canne
-      if (e.clientX < window.innerWidth * 0.45 && joyId === null && !this.frozen) {
+      // ligne à l'eau : le pouce gauche sert à regarder ; en combat, il penche la canne (joystick)
+      if (e.clientX < window.innerWidth * 0.45 && joyId === null && (!this.frozen || this.joyLean)) {
         joyId = e.pointerId; cx = e.clientX; cy = e.clientY;
         base.style.transform = `translate(${cx - 60}px, ${cy - 60}px)`;
         base.classList.add('on');
@@ -133,11 +136,11 @@ export class Player {
       if (k.has('KeyS') || k.has('ArrowDown')) fz -= 1;
       if (k.has('KeyA') || k.has('ArrowLeft')) fx -= 1;
       if (k.has('KeyD') || k.has('ArrowRight')) fx += 1;
-      fx += this.joy.x; fz += this.joy.y;
+      fx += this.joy.x + this.pad.x; fz += this.joy.y + this.pad.y;
     }
     const il = Math.hypot(fx, fz);
     if (il > 1) { fx /= il; fz /= il; }
-    const run = !this.frozen && (k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.joy.length() > 0.92);
+    const run = !this.frozen && (k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.padRun || this.joy.length() > 0.92);
     const g0 = this.groundAt(this.pos.x, this.pos.z);
     const wading = g0 < 0.15;
     const wood = onDock(this.pos.x, this.pos.z) && this.pos.y > DOCK.top - 0.1;

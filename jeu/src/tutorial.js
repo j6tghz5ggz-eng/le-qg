@@ -1,48 +1,53 @@
 // Tutoriel guidé : une étape par fonctionnalité, validée automatiquement quand le joueur la réussit.
 import * as THREE from 'three';
 import { DOCK, dockLocal, onDock } from './config.js';
+import { input, G } from './input.js';
 
 const kbd = (k) => `<kbd>${k}</kbd>`;
 const RISE_SPOT = { x: DOCK.x + DOCK.ux * (DOCK.len + 13) + DOCK.uz * 4, z: DOCK.z + DOCK.uz * (DOCK.len + 13) - DOCK.ux * 4 };
 const DOCK_END = new THREE.Vector3(DOCK.x + DOCK.ux * (DOCK.len - 1.5), DOCK.top + 0.9, DOCK.z + DOCK.uz * (DOCK.len - 1.5));
 
-// d = texte ordinateur, t = texte tactile (sinon d)
+// d = texte clavier-souris, p = texte manette (sinon d), t = texte tactile (sinon d).
+// G('rod') affiche le bouton de la commande pour l'appareil utilisé (F au clavier, Y à la manette…).
 const STEPS = [
   {
     id: 'intro', info: true, title: 'Bienvenue au lac !',
-    d: `Ce tutoriel t'apprend tout le jeu, une étape à la fois : se déplacer, lancer, ferrer, combattre un poisson, puis tout le reste. Chaque étape se valide toute seule quand tu la réussis.<br>Appuie sur ${kbd('Entrée')} pour continuer. ${kbd('P')} passe une étape.`,
+    d: `Ce tutoriel t'apprend tout le jeu, une étape à la fois : se déplacer, lancer, ferrer, combattre un poisson, puis tout le reste. Chaque étape se valide toute seule quand tu la réussis.<br>Appuie sur ${G('next')} pour continuer. ${G('skip')} passe une étape.`,
     t: 'Ce tutoriel t\'apprend tout le jeu, une étape à la fois. Chaque étape se valide toute seule quand tu la réussis.<br><b>Réduire</b> range ce panneau, <b>Passer</b> saute une étape.'
   },
   {
     id: 'look', title: 'Regarder autour de toi',
     d: 'Bouge la souris pour tourner la tête. Fais un tour d\'horizon !',
+    p: `Pousse le stick droit ${G('look')} pour tourner la tête. Fais un tour d'horizon !`,
     t: 'Fais glisser ton doigt sur la moitié droite de l\'écran pour tourner la tête.',
     enter: (T) => { T.s.l0 = T.player.lookAmount; },
     check: (T) => T.player.lookAmount - T.s.l0 > (T.isTouch ? 1.5 : 2.2)
   },
   {
     id: 'walk', title: 'Marcher',
-    d: `Avance avec ${kbd('Z')} (ou ${kbd('W')}), recule avec ${kbd('S')}, va sur les côtés avec ${kbd('Q')}/${kbd('A')} et ${kbd('D')}. Les flèches marchent aussi.`,
+    d: `Marche avec ${G('move')} (ou les flèches) : avancer, reculer, aller sur les côtés.`,
+    p: `Pousse le stick gauche ${G('move')} pour marcher.`,
     t: 'Pose ton pouce dans le cercle en bas à gauche, puis fais-le glisser vers où tu veux aller.',
     enter: (T) => { T.s.m0 = T.player.moved; },
     check: (T) => T.player.moved - T.s.m0 > 8
   },
   {
     id: 'run', title: 'Courir',
-    d: `Maintiens ${kbd('Maj')} en avançant pour courir.`,
+    d: `Maintiens ${G('run')} en avançant pour courir.`,
+    p: `Pousse le stick gauche à fond et clique dessus ${G('run')} pour courir.`,
     t: 'Pousse ton pouce jusqu\'au bord du cercle, ou active le bouton <b>Courir</b>.',
     enter: (T) => { T.s.r0 = T.player.ranTime; },
     check: (T) => T.player.ranTime - T.s.r0 > 1.5
   },
   {
     id: 'jump', title: 'Sauter',
-    d: `Appuie sur ${kbd('Espace')} pour sauter. Pratique pour grimper sur les rochers.`,
+    d: `Appuie sur ${G('jump')} pour sauter. Pratique pour grimper sur les rochers.`,
     t: 'Touche le bouton <b>Sauter</b>.',
     on: { jump: () => true }
   },
   {
     id: 'dock', title: 'Va au bout du ponton',
-    d: `Le ponton en bois avance dans le lac : au bout, l\'eau est plus profonde et les poissons plus nombreux. Suis le repère orange, ou appuie sur ${kbd('Entrée')} pour y aller directement.`,
+    d: `Le ponton en bois avance dans le lac : au bout, l\'eau est plus profonde et les poissons plus nombreux. Suis le repère orange, ou appuie sur ${G('go')} pour y aller directement.`,
     t: 'Au bout du ponton, l\'eau est plus profonde. Suis le repère orange, ou touche <b>M\'y emmener</b>.',
     go: true,
     marker: () => ({ pos: DOCK_END, label: 'Bout du ponton' }),
@@ -50,15 +55,16 @@ const STEPS = [
   },
   {
     id: 'rod', title: 'Sortir la canne',
-    d: `Appuie sur ${kbd('F')} pour sortir ta canne. Le bouchon rouge pend au bout du fil.`,
+    d: `Appuie sur ${G('rod')} pour sortir ta canne. Le bouchon rouge pend au bout du fil.`,
     t: 'Touche le bouton <b>Canne</b>.',
     enter: (T) => { if (T.fishing.state !== 'off') T.done(); },
     on: { rod: (v) => v }
   },
   {
     id: 'cast', title: 'Lancer',
-    d: `Tourne-toi vers le large. Maintiens ${kbd('clic gauche')} (ou ${kbd('E')}) : la jauge monte et descend. Relâche quand elle est en haut pour lancer loin. Regarder un peu vers le haut fait aussi porter le lancer.`,
-    t: 'Tourne-toi vers le large. Maintiens le gros bouton <b>Action</b> : la jauge monte et descend. Relâche quand elle est en haut.',
+    d: `Tourne-toi vers le large. Maintiens ${G('action')} (ou ${kbd('E')}) pour <b>lancer</b> : la jauge monte et descend. Relâche quand elle est en haut pour lancer loin. Regarder un peu vers le haut fait aussi porter le lancer.`,
+    p: `Tourne-toi vers le large. Maintiens ${G('action')} pour <b>lancer</b> : la jauge monte et descend. Relâche quand elle est en haut pour lancer loin. Regarder un peu vers le haut fait aussi porter le lancer.`,
+    t: 'Tourne-toi vers le large. Maintiens le gros bouton <b>Lancer</b> : la jauge monte et descend. Relâche quand elle est en haut.',
     enter: (T) => {
       const g = T.fishing.gear;
       if (T.fishing.rig.mode !== 'flotteur' || T.fishing.baitId !== 'ver' || (g.balance && g.balance.state === 'coule') || g.overload) T.fishing.useStarterRig();
@@ -75,8 +81,8 @@ const STEPS = [
   },
   {
     id: 'strike', title: 'Ferrer',
-    d: `Quand le bouchon <b>s'enfonce sous l'eau</b>, clique tout de suite (ou ${kbd('E')}) : c'est le ferrage, il plante l'hameçon.`,
-    t: 'Quand le bouchon <b>s\'enfonce sous l\'eau</b>, touche <b>Action</b> tout de suite : c\'est le ferrage.',
+    d: `Quand le bouchon <b>s'enfonce sous l'eau</b>, appuie tout de suite sur ${G('action')} pour <b>ferrer</b> : ça plante l'hameçon.`,
+    t: 'Quand le bouchon <b>s\'enfonce sous l\'eau</b>, touche tout de suite <b>Ferrer</b> : ça plante l\'hameçon.',
     on: {
       hook: () => true,
       early: (d, T) => T.extra('Trop tôt : le bouchon n\'avait pas coulé. Le poisson revient, attends le bon moment.'),
@@ -86,15 +92,15 @@ const STEPS = [
   },
   {
     id: 'reel', title: 'Mouliner',
-    d: `Le poisson est accroché ! Maintiens ${kbd('clic gauche')} pour mouliner et le rapprocher.`,
-    t: 'Le poisson est accroché ! Maintiens <b>Action</b> pour mouliner.',
+    d: `Le poisson est accroché ! Maintiens ${G('action')} pour <b>mouliner</b> et le rapprocher.`,
+    t: 'Le poisson est accroché ! Maintiens <b>Mouliner</b>.',
     highlight: '#fightbox',
     check: (T) => T.fishing.stats.reelGain > 4
   },
   {
     id: 'tension', title: 'Surveiller la tension',
-    d: 'Le poisson démarre ! Si la jauge de tension passe <b>dans le rouge</b>, relâche le clic, sinon la ligne casse. Le frein du moulinet lui laisse prendre du fil. Reprends quand la jauge redescend.',
-    t: 'Le poisson démarre ! Si la jauge passe <b>dans le rouge</b>, relâche <b>Action</b>, sinon la ligne casse. Reprends quand elle redescend.',
+    d: `Le poisson démarre ! Si la jauge de tension passe <b>dans le rouge</b>, relâche ${G('action')}, sinon la ligne casse. Le frein du moulinet lui laisse prendre du fil. Reprends quand la jauge redescend.`,
+    t: 'Le poisson démarre ! Si la jauge passe <b>dans le rouge</b>, relâche <b>Mouliner</b>, sinon la ligne casse. Reprends quand elle redescend.',
     highlight: '#fightbox',
     enter: (T) => { T.fishing.stats.high = false; T.fishing.stats.relaxed = false; T.s.rush = 0; T.s.t = 0; },
     tick: (T, dt) => {
@@ -108,8 +114,9 @@ const STEPS = [
   },
   {
     id: 'counter', title: 'Contrer le poisson',
-    d: `La flèche orange montre de quel côté le poisson tire. Penche ta canne <b>du côté opposé</b> : bouge la souris dans l'autre sens, ou utilise ${kbd('Q')}/${kbd('A')} et ${kbd('D')}. Le cadre devient vert quand c'est bon : le poisson se fatigue plus vite.`,
-    t: 'La flèche orange montre de quel côté le poisson tire. Fais glisser ton doigt <b>du côté opposé</b> pour pencher la canne. Le cadre devient vert quand c\'est bon.',
+    d: `La flèche orange montre de quel côté le poisson tire. Penche ta canne <b>du côté opposé</b> avec ${G('lean')} (ou la souris). Le cadre devient vert quand c'est bon : le poisson se fatigue plus vite.`,
+    p: `La flèche orange montre de quel côté le poisson tire. Penche ta canne <b>du côté opposé</b> avec le stick gauche ${G('lean')}. Le cadre devient vert quand c'est bon : le poisson se fatigue plus vite.`,
+    t: 'La flèche orange montre de quel côté le poisson tire. Pose ton pouce à gauche de l\'écran (le joystick) et pousse-le <b>du côté opposé</b> pour pencher la canne. Le cadre devient vert quand c\'est bon.',
     highlight: '#fightbox',
     enter: (T) => { T.fishing.stats.counterT = 0; T.s.side = 0; },
     tick: (T, dt) => {
@@ -131,14 +138,15 @@ const STEPS = [
   },
   {
     id: 'decide', title: 'Garder ou relâcher',
-    d: `Bravo, ta première prise ! Regarde sa fiche : espèce, poids, taille. Appuie sur ${kbd('G')} pour la garder ou ${kbd('R')} pour la relâcher. Relâcher rapporte plus d'expérience.`,
+    d: `Bravo, ta première prise ! Regarde sa fiche : espèce, poids, taille. Appuie sur ${G('keep')} pour la garder ou ${G('release')} pour la relâcher. Relâcher rapporte plus d'expérience.`,
     t: 'Bravo, ta première prise ! Touche <b>Garder</b> ou <b>Relâcher</b>. Relâcher rapporte plus d\'expérience.',
     on: { decided: () => true },
     exit: (T) => { T.fishing.tuto = null; }
   },
   {
     id: 'journal', title: 'Ton carnet de pêche',
-    d: `Appuie sur ${kbd('J')} pour ouvrir ton carnet : espèces trouvées, records, niveau et défis. Appuie à nouveau sur ${kbd('J')} pour le fermer.`,
+    d: `Appuie sur ${G('journal')} pour ouvrir ton carnet : espèces trouvées, records, niveau et défis. Appuie à nouveau sur ${G('journal')} pour le fermer.`,
+    p: `Appuie sur ${G('journal')} pour ouvrir ton carnet : espèces trouvées, records, niveau et défis. Referme-le avec ${G('close')}.`,
     t: 'Touche le <b>carnet</b> (l\'icône livre, en haut), regarde tes prises, puis ferme-le.',
     highlight: '#journalBtn',
     enter: (T) => { T.s.opened = false; },
@@ -146,7 +154,7 @@ const STEPS = [
   },
   {
     id: 'bait', title: 'L\'atelier de montage',
-    d: `Ici, tu montes ta canne toi-même : moulinet, fil, flotteur, plombs, hameçon, appât, frein… Appuie sur ${kbd('B')} pour ouvrir l'<b>atelier de montage</b> et suis le guide <b>Apprendre à monter sa canne</b>. Si ta ligne est à l'eau, ramène-la d'abord avec ${kbd('R')}.`,
+    d: `Ici, tu montes ta canne toi-même : moulinet, fil, flotteur, plombs, hameçon, appât, frein… Appuie sur ${G('bag')} pour ouvrir l'<b>atelier de montage</b> et suis le guide <b>Apprendre à monter sa canne</b>. Si ta ligne est à l'eau, ramène-la d'abord avec ${G('reel')}.`,
     t: 'Ici, tu montes ta canne toi-même. Touche l\'<b>hameçon</b> en haut pour ouvrir l\'atelier de montage, puis suis le guide <b>Apprendre à monter sa canne</b>. Ramène d\'abord ta ligne si elle est à l\'eau.',
     highlight: '#bagBtn',
     // la cuillère est offerte dès maintenant : son montage tout prêt sera déjà dans l'atelier
@@ -155,8 +163,9 @@ const STEPS = [
   },
   {
     id: 'lure', title: 'Pêcher au leurre',
-    d: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${kbd('B')}) et choisis le montage tout prêt <b>Cuillère</b> (touche ${kbd('3')}). Lance-la, puis <b>maintiens le clic pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et re-clique pour ferrer.`,
-    t: 'Cadeau : une <b>cuillère tournante</b> ! Dans l\'atelier (l\'hameçon en haut), choisis le montage <b>Cuillère</b>. Lance-la, puis <b>maintiens Action pour mouliner doucement</b>. Si ça tape, relâche et re-touche pour ferrer.',
+    d: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${G('bag')}) et choisis le montage tout prêt <b>Cuillère</b> (touche ${kbd('3')}). Lance-la, puis <b>maintiens ${G('action')} pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et appuie à nouveau pour ferrer.`,
+    p: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${G('bag')}) et choisis le montage tout prêt <b>Cuillère</b>. Lance-la, puis <b>maintiens ${G('action')} pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et appuie à nouveau pour ferrer.`,
+    t: 'Cadeau : une <b>cuillère tournante</b> ! Dans l\'atelier (l\'hameçon en haut), choisis le montage <b>Cuillère</b>. Lance-la, puis <b>maintiens Mouliner pour la ramener doucement</b>. Si ça tape, relâche et touche <b>Ferrer</b>.',
     enter: (T) => {
       if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); }
       T.toast('Cadeau : une cuillère tournante !');
@@ -167,7 +176,8 @@ const STEPS = [
   },
   {
     id: 'hour', title: 'L\'heure de la pêche',
-    d: `Les poissons mordent mieux à l'aube et au crépuscule, et la truite dorée ne sort qu'à l'heure dorée. Change l'heure avec ${kbd('T')} / ${kbd('Y')} ou avec le curseur <b>Heure</b> en haut.`,
+    d: `Les poissons mordent mieux à l'aube et au crépuscule, et la truite dorée ne sort qu'à l'heure dorée. Change l'heure avec ${G('hour')} ou avec le curseur <b>Heure</b> en haut.`,
+    p: `Les poissons mordent mieux à l'aube et au crépuscule, et certains ne sortent que la nuit. Change l'heure avec la croix ${G('hour')}.`,
     t: 'Les poissons mordent mieux à l\'aube et au crépuscule. Touche l\'<b>heure</b> en haut, puis fais glisser le curseur.',
     highlight: '.time',
     enter: (T) => { T.s.h0 = T.getHour(); },
@@ -175,7 +185,7 @@ const STEPS = [
   },
   {
     id: 'rise', title: 'Les gobages',
-    d: `Tu vois des ronds dans l'eau ? Un poisson mange en surface : c'est un <b>gobage</b>. Lance près de ces ronds (suis le repère) pour avoir plus de touches. ${kbd('R')} ramène ta ligne si elle est à l'eau.`,
+    d: `Tu vois des ronds dans l'eau ? Un poisson mange en surface : c'est un <b>gobage</b>. Lance près de ces ronds (suis le repère) pour avoir plus de touches. ${G('reel')} ramène ta ligne si elle est à l'eau.`,
     t: 'Tu vois des ronds dans l\'eau ? Un poisson mange en surface : c\'est un <b>gobage</b>. Lance près de ces ronds (suis le repère). <b>Ramener</b> récupère ta ligne.',
     marker: () => ({ pos: new THREE.Vector3(RISE_SPOT.x, 0.4, RISE_SPOT.z), label: 'Gobages' }),
     enter: (T) => { T.fishing.tuto = { riseAt: RISE_SPOT }; T.fishing.riseClock = 0.5; },
@@ -191,15 +201,16 @@ const STEPS = [
   },
   {
     id: 'photo', title: 'Mode photo',
-    d: `Appuie sur ${kbd('H')} pour cacher l'interface et profiter du paysage. Appuie encore sur ${kbd('H')} pour la retrouver.`,
+    d: `Appuie sur ${G('photo')} pour cacher l'interface et profiter du paysage. Appuie encore sur ${G('photo')} pour la retrouver.`,
     t: 'Touche l\'<b>appareil photo</b> en haut pour cacher l\'interface, puis le bouton <b>×</b> pour la retrouver.',
     enter: (T) => { T.s.on = false; },
     on: { photo: (on, T) => { if (on) T.s.on = true; return !on && T.s.on; } }
   },
   {
     id: 'end', info: true, title: 'Tu es prêt !',
-    d: `Bravo, tu connais tout le jeu. Tes objectifs : trouver les 5 espèces du lac, battre tes records, réussir les défis du carnet… et attraper la légendaire <b>truite dorée</b>. On dit qu'elle mord à l'heure dorée, au-dessus des eaux profondes.<br>${kbd('Échap')} menu · ${kbd('M')} son · ${kbd('J')} carnet · ${kbd('B')} atelier de montage. Bonne pêche !`,
-    t: 'Bravo, tu connais tout le jeu. Objectifs : les 5 espèces du lac, tes records, les défis du carnet… et la légendaire <b>truite dorée</b>, qui mord à l\'heure dorée au-dessus des eaux profondes. Bonne pêche !',
+    d: `Bravo, tu connais tout le jeu. Tes objectifs : les 12 espèces du lac, tes records, les défis du carnet… et les deux légendes : la <b>truite dorée</b>, à l'heure dorée au-dessus des eaux profondes, et <b>la Reine du lac</b>, une carpe géante qui sort la nuit. À partir du niveau 3, essaie la pêche au fond !<br>${G('menu')} menu · ${G('sound')} son · ${G('journal')} carnet · ${G('bag')} atelier de montage. Bonne pêche !`,
+    p: `Bravo, tu connais tout le jeu. Tes objectifs : les 12 espèces du lac, tes records, les défis du carnet… et les deux légendes : la <b>truite dorée</b>, à l'heure dorée au-dessus des eaux profondes, et <b>la Reine du lac</b>, une carpe géante qui sort la nuit. À partir du niveau 3, essaie la pêche au fond !<br>${G('menu')} menu · ${G('journal')} carnet · ${G('bag')} atelier de montage. Bonne pêche !`,
+    t: 'Bravo, tu connais tout le jeu. Objectifs : les 12 espèces du lac, tes records, les défis du carnet… et les deux légendes : la <b>truite dorée</b> à l\'heure dorée, et <b>la Reine du lac</b>, une carpe géante qui sort la nuit. Bonne pêche !',
     button: 'Terminer'
   }
 ];
@@ -231,10 +242,12 @@ export class Tutorial {
     this.el.pill.addEventListener('click', () => { this.mini = false; this.autoMinT = 0; });
     this.el.go.addEventListener('click', () => { if (this.travel) this.travel(); });
     this.el.row = this.el.box.querySelector('.trow');
+    this.el.go.innerHTML = `M'y emmener ${G('go')}`;
+    this.el.skip.innerHTML = `Passer l'étape ${G('skip')}`;
     // tactile : en-tête sur une ligne, « Passer » remonte dans l'en-tête pour raccourcir le panneau
     if (isTouch) {
       this.el.box.querySelector('.thead').prepend(this.el.skip);
-      this.el.skip.textContent = 'Passer';
+      this.el.skip.innerHTML = `Passer ${G('skip')}`;
       this.el.quit.textContent = 'Quitter';
     }
     this._p = new THREE.Vector3();
@@ -263,11 +276,12 @@ export class Tutorial {
     e.box.classList.remove('ok');
     e.num.textContent = this.isTouch ? `Étape ${i + 1}/${STEPS.length}` : `Tutoriel · étape ${i + 1} / ${STEPS.length}`;
     e.title.textContent = st.title;
-    e.text.innerHTML = this.isTouch && st.t ? st.t : st.d;
+    e.text.innerHTML = this.textFor(st);
     e.extra.textContent = '';
     e.bar.style.transform = `scaleX(${(i / (STEPS.length - 1)).toFixed(3)})`;
     e.next.hidden = !st.info;
-    e.next.textContent = st.button || 'Continuer';
+    e.next.innerHTML = `${st.button || 'Continuer'} ${G('next')}`;
+    input.refresh(e.box);
     e.skip.hidden = !!st.info;
     e.go.hidden = !st.go;
     e.row.hidden = this.isTouch && e.next.hidden && e.go.hidden;
@@ -283,6 +297,22 @@ export class Tutorial {
   }
 
   shortScreen() { return innerHeight < 560 && innerWidth > innerHeight; }
+
+  // texte de l'étape pour l'appareil utilisé (clavier, manette ou écran tactile)
+  textFor(st) {
+    const dev = input.device;
+    if (dev === 'touch' && st.t) return st.t;
+    if (dev === 'pad' && st.p) return st.p;
+    return st.d;
+  }
+  // on a changé d'appareil : nouveau texte et nouveaux boutons
+  refresh() {
+    if (!this.active || !STEPS[this.i]) return;
+    if (this.doneT <= 0) this.el.text.innerHTML = this.textFor(STEPS[this.i]);
+    input.refresh(this.el.box);
+  }
+  isInfo() { return !!(STEPS[this.i] && STEPS[this.i].info); }
+  canGo() { return !!(STEPS[this.i] && STEPS[this.i].go && this.travel && this.doneT <= 0); }
 
   setHighlight(sel) {
     if (this.hl) this.hl.forEach((el) => el.classList.remove('tuto-hl'));
@@ -348,13 +378,13 @@ export class Tutorial {
     }
   }
 
-  key(code) {
+  key(code, isP) {
     if (!this.active) return false;
     if (code === 'Enter' || code === 'NumpadEnter') {
-      if (STEPS[this.i].info) { this.info(); return true; }
-      if (STEPS[this.i].go && this.travel && this.doneT <= 0) { this.travel(); return true; }
+      if (this.isInfo()) { this.info(); return true; }
+      if (this.canGo()) { this.travel(); return true; }
     }
-    if (code === 'KeyP') { this.skip(); return true; }
+    if (isP) { this.skip(); return true; }
     return false;
   }
 

@@ -1,5 +1,6 @@
 // Atelier de montage (le sac) : on monte sa ligne pièce par pièce, avec un schéma qui suit
 // chaque réglage, des jauges pour gérer les poids, les conseils du moniteur et un guide pas à pas.
+import { input, G } from './input.js';
 import {
   RODS, REELS, LINES, FLOATS, HOOKS, LEADERS, SPOONS, BOMBETTES, PLOMBS, MODES, MODE_BAITS, BAIT_NAME, PRESETS, DEFAULT_RIG,
   analyze, presetRig, sanitize, unlocked, lineKg, f1, fmtMm, fmtG, fmtKgS
@@ -361,7 +362,7 @@ export class Workshop {
             <div class="wschecks"></div>
           </div>
           <div class="wsright">
-            ${busy ? '<p class="warn">Ta ligne est à l\'eau : ramène-la (<kbd class="desk-only">R</kbd> ou <b>Ramener</b>) pour changer ton montage.</p>' : ''}
+            ${busy ? `<p class="warn">Ta ligne est à l'eau : ramène-la (${input.device === 'touch' ? '<b>Ramener</b>' : G('reel')}) pour changer ton montage.</p>` : ''}
             <fieldset class="wsparts" ${busy ? 'disabled' : ''}></fieldset>
           </div>
         </div>
@@ -385,7 +386,7 @@ export class Workshop {
     }
     const pre = PRESETS.map((p, i) => {
       const ok = !!presetRig(p.id, this.level, this.progress.d.gift);
-      return `<button class="pre" data-preset="${p.id}" ${ok && !this.fishing.busy ? '' : 'disabled'} title="${esc(p.desc)}">${this.isTouch ? '' : `<kbd>${i + 1}</kbd> `}${esc(p.name)}${ok ? '' : ' <small>(verrouillé)</small>'}</button>`;
+      return `<button class="pre" data-preset="${p.id}" ${ok && !this.fishing.busy ? '' : 'disabled'} title="${esc(p.desc)}">${input.device === 'kbm' ? `<kbd>${i + 1}</kbd> ` : ''}${esc(p.name)}${ok ? '' : ' <small>(verrouillé)</small>'}</button>`;
     }).join('');
     el.innerHTML = `<div class="wspre"><span class="wsl">Montages tout prêts</span><div class="wsprel">${pre}</div></div>
       <button class="primary wsguide" data-g="start" ${this.fishing.busy ? 'disabled' : ''}>${this.progress.d.guideDone ? '' : '<span class="new">Nouveau</span> '}Apprendre à monter sa canne</button>
