@@ -54,6 +54,58 @@ function moonTexture() {
   return t;
 }
 
+// Ciel étoilé : 2400 étoiles derrière les montagnes lointaines (rayon 3300), plus denses le long
+// d'une bande de Voie lactée. Elles se reflètent dans le lac et scintillent un peu.
+function makeStars() {
+  const N = 2400, pos = new Float32Array(N * 3), mag = new Float32Array(N), col = new Float32Array(N * 3);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const band = new THREE.Vector3(0.35, 0.55, -0.76).normalize();   // pôle de la Voie lactée
+  const v = new THREE.Vector3();
+  for (let i = 0; i < N; i++) {
+    do {
+      const z = rnd() * 1.08 - 0.08, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+      v.set(r * Math.cos(a), z, r * Math.sin(a));
+    } while (i % 3 === 0 && Math.abs(v.dot(band)) > 0.16 + rnd() * 0.2);   // un tiers serré sur la bande
+    pos.set([v.x * 3300, v.y * 3300 + 60, v.z * 3300], i * 3);
+    mag[i] = Math.pow(rnd(), 5);                                      // peu d'étoiles brillantes
+    const t = rnd();
+    col.set(t < 0.15 ? [1, 0.82, 0.62] : t < 0.35 ? [0.72, 0.82, 1] : [1, 1, 1], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aMag', new THREE.BufferAttribute(mag, 1));
+  g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: 0 }, uScale: { value: 1 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */`
+      attribute float aMag; attribute vec3 aCol;
+      uniform float uScale, uTime;
+      varying vec3 vCol; varying float vA;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float tw = 0.8 + 0.2 * sin(uTime * (1.3 + fract(position.x * 0.137) * 2.0) + position.z);
+        vA = (0.22 + aMag * 1.6) * tw * smoothstep(-0.02, 0.12, normalize(position).y);
+        vCol = aCol;
+        gl_PointSize = (1.4 + aMag * 2.2) * uScale;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uOpacity;
+      varying vec3 vCol; varying float vA;
+      void main() {
+        float a = smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));
+        gl_FragColor = vec4(vCol * vA * a * uOpacity, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  pts.renderOrder = -2;
+  pts.visible = false;
+  return pts;
+}
+
 export class SkySystem {
   constructor(renderer, scene) {
     this.renderer = renderer;
@@ -69,8 +121,14 @@ export class SkySystem {
       // limite la luminance du disque solaire (évite l'infini en demi-flottants)
       const fs = s.material.fragmentShader;
       if (!fs.includes('gl_FragColor = vec4( texColor, 1.0 );')) throw new Error('Sky: point d\'insertion manquant');
-      s.material.fragmentShader = fs.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( min( texColor, vec3( 40.0 ) ), 1.0 );');
+      // la nuit, le modèle de ciel laisse un reste rougeâtre que l'exposition de nuit amplifie en brun :
+      // on le remplace peu à peu par un bleu nuit, plus clair vers l'horizon
+      s.material.fragmentShader = 'uniform float uNightK;\n' + fs.replace('gl_FragColor = vec4( texColor, 1.0 );', `
+        vec3 nightCol = mix(vec3(0.0042, 0.0064, 0.0135), vec3(0.0016, 0.0026, 0.0072), clamp(direction.y * 1.6, 0.0, 1.0));
+        texColor = mix(texColor, nightCol, uNightK);
+        gl_FragColor = vec4( min( texColor, vec3( 40.0 ) ), 1.0 );`);
       const u = s.material.uniforms;
+      u.uNightK = { value: 0 };
       u.turbidity.value = P.turbidity; u.rayleigh.value = P.rayleigh;
       u.mieCoefficient.value = P.mie; u.mieDirectionalG.value = P.g;
       u.cloudCoverage.value = 0.34; u.cloudDensity.value = 0.5; u.cloudElevation.value = 0.55;
@@ -96,6 +154,8 @@ export class SkySystem {
     this.moonDisc.scale.setScalar(64);
     this.moonDisc.renderOrder = -1;
     scene.add(this.moonDisc);
+    this.stars = makeStars();
+    scene.add(this.stars);
     this.dir = new THREE.Vector3();
     this.hour = 18.9;
     this.exposure = 0.5;
@@ -130,6 +190,11 @@ export class SkySystem {
     U.uMoonCol.value.copy(this.moon.color).multiplyScalar(this.moon.intensity);
     this.moonDisc.material.opacity = night;
     this.moonDisc.visible = night > 0.01;
+    const deep = THREE.MathUtils.smoothstep(-d.y, 0.04, 0.2);
+    this.sky.material.uniforms.uNightK.value = deep;
+    this.envSky.material.uniforms.uNightK.value = deep;
+    this.stars.material.uniforms.uOpacity.value = deep;
+    this.stars.visible = deep > 0.01;
 
     // brouillard : couleur du ciel à l'horizon, vers le soleil / sur le côté / à l'opposé
     const h = 0.035;
@@ -183,5 +248,9 @@ export class SkySystem {
 
   tick(t) {
     this.sky.material.uniforms.time.value = t;
+    this.stars.material.uniforms.uTime.value = t;
   }
+
+  // taille des étoiles en pixels de l'écran, quelle que soit la résolution de rendu
+  setPixelRatio(pr) { this.stars.material.uniforms.uScale.value = pr; }
 }

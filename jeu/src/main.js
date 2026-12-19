@@ -23,6 +23,8 @@ import { Player } from './player.js';
 import { Ambience } from './audio.js';
 import { createDock } from './dock.js';
 import { Fishing } from './fishing/fishing.js';
+import { makeFish, warmFishGeometry } from './fishing/fishmesh.js';
+import { SPECIES } from './fishing/species.js';
 import { FishHud } from './fishing/hud.js';
 import { Progress } from './progress.js';
 import { Workshop } from './workshop.js';
@@ -146,11 +148,26 @@ async function boot() {
   await nextFrame();
   applyQuality(pickQuality());
   S.player.update(0);
+  warmFish();
   progress(1, '');
   ui.status.textContent = '';
   ui.menu.classList.add('ready');
   ui.play.disabled = false;
   ui.play.focus();
+}
+
+// Prépare ce qui apparaît au ferrage : le shader du poisson (et son ombre) est compilé ici, en
+// cachant un poisson sous le sol le temps d'une image, et les formes des espèces se construisent
+// ensuite une par une, au repos. Sinon le téléphone fige l'image pile au moment de ferrer.
+function warmFish() {
+  const m = makeFish(SPECIES[0]);
+  m.frustumCulled = false;
+  m.position.set(camera.position.x, S.field.sample(camera.position.x, camera.position.z) - 25, camera.position.z);
+  scene.add(m);
+  try { S.composer.render(0); } catch (e) { /* rien : le poisson se compilera au premier ferrage */ }
+  scene.remove(m);
+  m.material.dispose();
+  SPECIES.forEach((sp, i) => setTimeout(() => warmFishGeometry(sp), 400 + i * 120));
 }
 
 function pickQuality() {
@@ -186,7 +203,7 @@ function applyQuality(name) {
   S.pollen = createPollen(q.particles);
   scene.add(S.pollen);
   S.pollen.renderOrder = 2;
-  S.lake.hidden = [...S.grass, S.pollen, ...S.fishing.fx.hiddenInReflection];
+  S.lake.hidden = [...S.grass, S.pollen, S.sky.stars, ...S.fishing.fx.hiddenInReflection];
 
   const sun = S.sky.sun;
   sun.shadow.mapSize.set(q.shadow, q.shadow);
@@ -198,7 +215,8 @@ function applyQuality(name) {
   S.composer.addPass(new RenderPass(scene, camera));
   S.bloom = null;
   if (q.bloom) {
-    S.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.5, 6.0);
+    S.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.14, 0.22, 1.6);
+    tameBloom(S.bloom);
     S.composer.addPass(S.bloom);
   }
   S.composer.addPass(new OutputPass());
@@ -221,6 +239,29 @@ function applyQuality(name) {
   S.forest.update(S.player.pos, true);
 }
 
+// La lueur (bloom) travaille sur la lumière brute, avant l'exposition : le soleil et son reflet
+// (des milliers d'unités) débordaient sur tout l'écran et voilaient l'image. Ici, le filtre voit
+// l'image exposée (ce que l'œil voit), ne garde que ce qui dépasse vraiment le blanc, et plafonne
+// la force de chaque point : un halo doux autour du soleil, plus de voile.
+function tameBloom(bloom) {
+  const u = bloom.highPassUniforms;
+  u.smoothWidth.value = 1.2;
+  u.uExposure = { value: 1 };
+  u.uMaxL = { value: 1.5 };
+  bloom.materialHighPassFilter.fragmentShader = /* glsl */`
+    uniform sampler2D tDiffuse; uniform float luminosityThreshold; uniform float smoothWidth;
+    uniform float uExposure; uniform float uMaxL;
+    varying vec2 vUv;
+    float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+    void main() {
+      vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(6.0e4)) * uExposure;
+      vec3 o = c * smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, lum(c));
+      o *= min(1.0, uMaxL / max(lum(o), 1e-4));
+      gl_FragColor = vec4(o / max(uExposure, 1e-4), 1.0);
+    }`;
+  bloom.materialHighPassFilter.needsUpdate = true;
+}
+
 function resize() {
   const w = innerWidth, h = innerHeight;
   const pr = Math.min(devicePixelRatio || 1, S.q ? S.q.pixelRatio : 1) * S.dyn;
@@ -230,6 +271,7 @@ function resize() {
   camera.updateProjectionMatrix();
   if (S.fishing) S.fishing.fx.setPixelScale(3.1 * h * pr / 720);
   renderer.setPixelRatio(pr);
+  if (S.sky) S.sky.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   if (S.composer) { S.composer.setPixelRatio(pr); S.composer.setSize(w, h); }
   if (S.lake && S.q) S.lake.setSize(w * pr, h * pr, S.q.water);
@@ -239,7 +281,8 @@ addEventListener('resize', resize);
 function setHour(h) {
   S.sky.setHour(h);
   U.uSunVis.value = S.sunVis.bake(S.sky.dir);
-  S.envDirty = true;
+  // reflets du ciel recalculés 0,3 s après le dernier changement d'heure (pas pendant qu'on glisse)
+  S.envDirty = true; S.envTimer = 0.3;
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   ui.hourVal.textContent = isTouch ? `${hh}h${String(mm).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')}`;
   S.audio.day = THREE.MathUtils.smoothstep(S.sky.dir.y, -0.05, 0.12);
@@ -632,7 +675,7 @@ input.on((name) => {
 });
 
 // ---------- boucle ----------
-let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0;
+let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0, upWait = 4, upAt = -1e9;
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S.composer) return;
@@ -680,13 +723,16 @@ function frame(now) {
 
   if (S.envDirty) {
     S.envTimer -= dt;
-    if (S.envTimer <= 0) { S.sky.updateEnvironment(); S.envDirty = false; S.envTimer = 0.25; }
-  } else S.envTimer = Math.max(0, S.envTimer - dt);
+    if (S.envTimer <= 0) { S.sky.updateEnvironment(); S.envDirty = false; }
+  }
 
   S.exposure += (S.sky.exposure - S.exposure) * (1 - Math.exp(-dt * 2.5));
   renderer.toneMappingExposure = S.exposure;
   S.finalPass.uniforms.uTime.value = S.time;
-  if (S.bloom) S.bloom.strength = 0.08 + 0.06 * THREE.MathUtils.smoothstep(0.25 - S.sky.dir.y, 0, 0.25);
+  if (S.bloom) {
+    S.bloom.highPassUniforms.uExposure.value = S.exposure;
+    S.bloom.strength = 0.12 + 0.06 * THREE.MathUtils.smoothstep(0.25 - S.sky.dir.y, 0, 0.25);
+  }
 
   const g = 0.5 + 0.5 * Math.sin(S.time * 0.23) * Math.sin(S.time * 0.071 + 1.3);
   const nearWater = THREE.MathUtils.smoothstep(4 - S.field.sample(S.player.pos.x, S.player.pos.z), 0, 3.5);
@@ -702,8 +748,13 @@ function frame(now) {
     if (S.started && !S.paused) {
       const cap = S.ips || 60;
       if (fps < cap * 0.63) { slow++; fast = 0; } else if (fps > cap * 0.95) { fast++; slow = 0; } else { slow = 0; fast = 0; }
-      if (slow >= 2 && S.dyn > 0.6) { S.dyn = Math.max(0.6, S.dyn - 0.1); resize(); slow = 0; }
-      if (fast >= 4 && S.dyn < 1) { S.dyn = Math.min(1, S.dyn + 0.1); resize(); fast = 0; }
+      // chaque changement de résolution coûte un à-coup : si une hausse est suivie d'une baisse
+      // en moins de 15 s, on attend de plus en plus longtemps avant de remonter (4, 8, 16, 30 s)
+      if (slow >= 2 && S.dyn > 0.6) {
+        S.dyn = Math.max(0.6, S.dyn - 0.1); resize(); slow = 0; fast = 0;
+        if (now - upAt < 15000) upWait = Math.min(30, upWait * 2);
+      }
+      if (fast >= upWait && S.dyn < 1) { S.dyn = Math.min(1, S.dyn + 0.1); resize(); fast = 0; upAt = now; }
     }
     fpsAcc = 0; fpsN = 0;
   }

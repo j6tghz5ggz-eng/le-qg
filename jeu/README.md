@@ -141,7 +141,7 @@ npm run build      # version finale, compressée
 | `src/trees.js`, `src/forest.js` | pins procéduraux, placement des forêts, deux niveaux de détail |
 | `src/rocks.js` | rochers déformés avec mousse |
 | `src/water.js` | lac : reflet, transparence selon la profondeur, reflet du soleil et chemin de lune |
-| `src/sky.js` | ciel physique, nuages, soleil, lune et clair de lune, heure du jour, exposition automatique |
+| `src/sky.js` | ciel physique, nuages, soleil, lune et clair de lune, bleu de nuit et ciel étoilé, heure du jour, exposition automatique |
 | `src/horizon.js` | chaînes de montagnes lointaines |
 | `src/player.js` | déplacements, collisions, commandes tactiles |
 | `src/input.js` | appareil utilisé (clavier, manette, doigt), manette (Gamepad API, vibrations, navigation dans les menus), dessin des touches selon l'appareil |
@@ -158,7 +158,7 @@ npm run build      # version finale, compressée
 - Cannes modélisées en détail (blank effilé, liège, porte-moulinet, ligatures vernies, anneaux à insert céramique) qui plient selon la tension, avec le fil qui passe dans chaque anneau ; moulinet animé (rotor, bobine qui va et vient, pick-up qui s'ouvre au lancer)
 - Fil qui pend quand il est mou, bouchon qui oscille, scion qui tape aux touches
 - La nuit : clair de lune, chemin de lune sur le lac, lampe frontale sur le poisson sorti de l'eau
-- Tone mapping ACES, bloom léger, vignettage et grain
+- Tone mapping ACES, bloom léger calculé sur l'image exposée et plafonné (pas de voile autour du soleil), vignettage et grain
 
 ## Pistes pour aller plus loin
 

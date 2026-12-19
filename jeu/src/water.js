@@ -136,6 +136,7 @@ export class Lake extends THREE.Mesh {
       const prevRT = renderer.getRenderTarget();
       const prevShadow = renderer.shadowMap.autoUpdate;
       this.visible = false;
+      const was = this.hidden.map((o) => o.visible);   // rendre à chacun son état (les étoiles sont cachées le jour)
       for (const o of this.hidden) o.visible = false;
       renderer.shadowMap.autoUpdate = false;
       renderer.setRenderTarget(rt);
@@ -143,7 +144,7 @@ export class Lake extends THREE.Mesh {
       if (renderer.autoClear === false) renderer.clear();
       renderer.render(scene, mirrorCam);
       this.visible = true;
-      for (const o of this.hidden) o.visible = true;
+      this.hidden.forEach((o, i) => { o.visible = was[i]; });
       renderer.shadowMap.autoUpdate = prevShadow;
       renderer.setRenderTarget(prevRT);
     };

@@ -307,6 +307,11 @@ export function fishMaterial(sp) {
   return mat;
 }
 
+// Construit à l'avance la forme d'une espèce (appelé au repos, pas au moment du ferrage).
+export function warmFishGeometry(sp) {
+  if (!geoCache.has(sp.id)) geoCache.set(sp.id, fishGeometry(sp.look));
+}
+
 // Un poisson prêt à afficher : géométrie partagée par espèce, matériau propre (uniforms d'animation).
 export function makeFish(sp) {
   if (!geoCache.has(sp.id)) geoCache.set(sp.id, fishGeometry(sp.look));
