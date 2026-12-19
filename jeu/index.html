@@ -56,8 +56,6 @@ h1{font-size:clamp(38px,6vw,56px);line-height:1.02;font-weight:700;margin:0 0 10
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 0}
 .row .lbl{color:var(--muted);font-size:14px;margin-right:4px}
 #quality button{min-width:88px}
-#ips button{min-width:88px}
-.ipsnote{margin:8px 0 0;color:var(--muted);font-size:13px}
 .keys{margin:20px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:14px;color:var(--muted)}
 .keys b{color:var(--ink);font-weight:600;white-space:nowrap}
 .touch-only,.pad-only{display:none}
@@ -502,12 +500,6 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
       <button data-q="moyenne" aria-pressed="false">Moyenne</button>
       <button data-q="haute" aria-pressed="false">Haute</button>
     </div>
-    <div class="row" id="ips" role="group" aria-label="Images par seconde">
-      <span class="lbl">Images/s</span>
-      <button data-ips="60" aria-pressed="true">60</button>
-      <button data-ips="30" aria-pressed="false">30 · économie</button>
-    </div>
-    <p class="ipsnote">30 images/s : le téléphone chauffe moins et la batterie dure plus longtemps.</p>
     <ul class="keys desk-only">
       <li><b><span class="gl" data-a="move">ZQSD</span> · Maj · Espace</b></li><li>marcher · courir · sauter</li>
       <li><b>F</b></li><li>sortir ou ranger la canne</li>

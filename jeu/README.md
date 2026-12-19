@@ -45,7 +45,7 @@ Pendant un combat, on ne tourne pas la vue : la vue reste sur le poisson, et le 
 
 Les raccourcis suivent la lettre écrite sur la touche, donc ils marchent en AZERTY comme en QWERTY ; les déplacements, eux, suivent la place des touches (ZQSD en AZERTY, WASD en QWERTY), et le jeu affiche les bonnes lettres.
 
-La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution baisse toute seule si l'appareil peine. « Images/s : 30 · économie » limite le jeu à 30 images par seconde : le téléphone chauffe moins et la batterie dure plus longtemps.
+La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution baisse toute seule si l'appareil peine.
 
 ## Comment on pêche
 

@@ -37,7 +37,7 @@ const ui = {
   menu: $('menu'), bar: $('bar'), status: $('status'), play: $('play'), title: $('menuTitle'),
   hud: $('hud'), hour: $('hour'), hourVal: $('hourVal'), fps: $('fps'), sound: $('sound'),
   photo: $('photo'), full: $('full'), pause: $('pauseBtn'), hint: $('hint'), touch: $('touch'),
-  knob: $('knob'), joy: $('joy'), run: $('runBtn'), jump: $('jumpBtn'), quality: $('quality'), ips: $('ips'), err: $('err'),
+  knob: $('knob'), joy: $('joy'), run: $('runBtn'), jump: $('jumpBtn'), quality: $('quality'), err: $('err'),
   journalBtn: $('journalBtn'), bagBtn: $('bagBtn'), rodBtn: $('rodBtn'), actBtn: $('actBtn'), reelBtn: $('reelBtn'),
   card: $('card'), photoExit: $('photoExit'), tutoReplay: $('tutoReplay'), resetAll: $('resetAll'),
   journal: $('journal'), bag: $('bag'), bbody: $('bbody'), timeBox: $('timeBox'), fade: $('fade'), fullMenu: $('fullMenu'),
@@ -296,19 +296,6 @@ ui.quality.addEventListener('click', (e) => {
   if (!b || b.dataset.q === S.qname || !S.field) return;
   ui.status.textContent = 'Changement de qualité…';
   setTimeout(() => { applyQuality(b.dataset.q); ui.status.textContent = ''; }, 30);
-});
-
-// images par seconde : 60, ou 30 pour économiser la batterie et la chaleur du téléphone
-const readIps = () => { try { return localStorage.getItem('lac-ips') === '30' ? 30 : 60; } catch (e) { return 60; } };
-S.ips = readIps();
-const showIps = () => ui.ips.querySelectorAll('button[data-ips]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.ips === S.ips)));
-showIps();
-ui.ips.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-ips]');
-  if (!b) return;
-  S.ips = +b.dataset.ips;
-  try { localStorage.setItem('lac-ips', String(S.ips)); } catch (err) { /* stockage indisponible */ }
-  showIps();
 });
 
 async function start() {
@@ -679,8 +666,6 @@ let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0, upWait =
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S.composer) return;
-  // limite à 30 i/s : on saute une image sur deux (marge de 4 ms pour les écrans à 60 Hz)
-  if (S.ips < 60 && now - last < 1000 / S.ips - 4) return;
   const realDt = Math.max(0, (now - last) / 1000);
   const dt = Math.min(realDt, S.maxDt);
   last = now;
@@ -746,8 +731,7 @@ function frame(now) {
     const fps = fpsN / fpsAcc;
     ui.fps.textContent = Math.round(fps) + ' i/s';
     if (S.started && !S.paused) {
-      const cap = S.ips || 60;
-      if (fps < cap * 0.63) { slow++; fast = 0; } else if (fps > cap * 0.95) { fast++; slow = 0; } else { slow = 0; fast = 0; }
+      if (fps < 38) { slow++; fast = 0; } else if (fps > 57) { fast++; slow = 0; } else { slow = 0; fast = 0; }
       // chaque changement de résolution coûte un à-coup : si une hausse est suivie d'une baisse
       // en moins de 15 s, on attend de plus en plus longtemps avant de remonter (4, 8, 16, 30 s)
       if (slow >= 2 && S.dyn > 0.6) {
