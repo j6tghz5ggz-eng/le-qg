@@ -298,6 +298,11 @@ ui.quality.addEventListener('click', (e) => {
   setTimeout(() => { applyQuality(b.dataset.q); ui.status.textContent = ''; }, 30);
 });
 
+// appui long sur un bouton ou sur la scène : ni sélection de texte, ni menu contextuel
+const notField = (t) => { const el = t && t.nodeType === 1 ? t : t && t.parentElement; return !(el && el.closest('input, textarea')); };
+document.addEventListener('selectstart', (e) => { if (notField(e.target)) e.preventDefault(); });
+document.addEventListener('contextmenu', (e) => { if (notField(e.target)) e.preventDefault(); });
+
 async function start() {
   if (!S.field) return;
   S.audio.start();

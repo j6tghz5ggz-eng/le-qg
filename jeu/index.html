@@ -13,6 +13,11 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:#0d1a16;color:var(--ink);font:16px/1.5 Outfit,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+/* jeu : un appui long ne sélectionne pas le texte et n'ouvre ni loupe ni menu copier (iPhone) ;
+   les champs de saisie restent sélectionnables */
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+button{touch-action:manipulation;-webkit-touch-callout:none}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:var(--glass);border-radius:12px;min-height:44px;padding:0 16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 button:hover{background:var(--glass2)}
