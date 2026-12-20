@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { U, patchCommon, GLSL_WORLD } from './materials.js';
 import { rng } from './noise.js';
+import { CHALET, CHALET_ZONE } from './config.js';
 
 function bladeGeometry(segs) {
   const pos = [];
@@ -45,7 +46,10 @@ export function createGrass(opts, forestTex) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, side: THREE.DoubleSide });
   const uniforms = {
     uTile: { value: tile }, uRange: { value: new THREE.Vector4(...range) }, uWidth: { value: width },
-    uForest: { value: forestTex }
+    uForest: { value: forestTex },
+    // pas d'herbe sous le chalet ni sous sa véranda
+    uChalet: { value: new THREE.Vector4(CHALET.x, CHALET.z, CHALET.cos, CHALET.sin) },
+    uChaletBox: { value: new THREE.Vector4(CHALET_ZONE.x0 + 0.3, CHALET_ZONE.x1 - 0.3, CHALET_ZONE.z0 + 0.3, CHALET_ZONE.z1 - 1.2) }
   };
   mat.onBeforeCompile = (shader) => {
     patchCommon(shader, { translucency: true, noFlip: true, spec: [0.6, 0.3] });
@@ -58,7 +62,7 @@ export function createGrass(opts, forestTex) {
         uniform sampler2D uHeight, uMacro, uForest;
         uniform vec3 uCamPos, uPlayer;
         uniform float uTime, uTile, uWidth;
-        uniform vec4 uRange;
+        uniform vec4 uRange, uChalet, uChaletBox;
         varying vec3 vTransColor;
         varying vec3 vGrassCol;
         ${GLSL_WORLD}
@@ -75,6 +79,9 @@ export function createGrass(opts, forestTex) {
         float dens = smoothstep(1.3, 2.4, gh) * (1.0 - smoothstep(0.2, 0.32, slope)) * (1.0 - smoothstep(95.0, 150.0, gh));
         dens *= mix(1.0, 0.3, smoothstep(0.35, 0.8, forest));
         dens *= mix(0.45, 1.0, smoothstep(0.3, 0.62, mac2.a));
+        vec2 cq = bp - uChalet.xy;
+        vec2 cl = vec2(cq.x * uChalet.z - cq.y * uChalet.w, cq.x * uChalet.w + cq.y * uChalet.z);
+        dens *= 1.0 - step(uChaletBox.x, cl.x) * step(cl.x, uChaletBox.y) * step(uChaletBox.z, cl.y) * step(cl.y, uChaletBox.w);
         float keep = step(fract(aOff.z * 7.31), dens);
         float fade = 1.0 - smoothstep(uRange.x, uRange.y, bd);
         float fadeIn = uRange.w > 0.0 ? smoothstep(uRange.z, uRange.w, bd) : 1.0;

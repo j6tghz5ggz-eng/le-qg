@@ -36,6 +36,10 @@ export class Player {
     this.ranTime = 0;
     this.lookAmount = 0;
     this.onJump = null;
+    this.extraGround = null;  // (x, z) => hauteur d'un sol construit (chalet) ou null
+    this.maxWade = 0.85;      // profondeur d'eau où l'on peut encore marcher (bottes, waders…)
+    this.onDeep = null;       // appelé quand l'eau devient trop profonde pour avancer
+    this.camY = null;         // hauteur des yeux lissée (marches)
     this._bind();
   }
 
@@ -53,6 +57,8 @@ export class Player {
 
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.dom;
+      // verrou accordé trop tard (une fenêtre s'est rouverte entre-temps) : on rend la souris
+      if (this.locked && !this.enabled) { document.exitPointerLock(); if (this.onLateLock) this.onLateLock(); return; }
       if (!this.locked && this.enabled && this.onUnlock) this.onUnlock();
     });
 
@@ -124,8 +130,10 @@ export class Player {
   }
 
   groundAt(x, z) {
-    const g = this.field.sample(x, z);
-    return onDock(x, z) ? Math.max(g, DOCK.top) : g;
+    let g = this.field.sample(x, z);
+    if (onDock(x, z)) g = Math.max(g, DOCK.top);
+    if (this.extraGround) { const e = this.extraGround(x, z); if (e !== null) g = Math.max(g, e); }
+    return g;
   }
 
   update(dt) {
@@ -143,8 +151,11 @@ export class Player {
     const run = !this.frozen && (k.has('ShiftLeft') || k.has('ShiftRight') || this.touchRun || this.padRun || this.joy.length() > 0.92);
     const g0 = this.groundAt(this.pos.x, this.pos.z);
     const wading = g0 < 0.15;
-    const wood = onDock(this.pos.x, this.pos.z) && this.pos.y > DOCK.top - 0.1;
-    const speed = (run ? 6.2 : 2.7) * (wading ? 0.55 : 1);
+    const built = this.extraGround && this.extraGround(this.pos.x, this.pos.z) !== null;
+    const wood = (onDock(this.pos.x, this.pos.z) && this.pos.y > DOCK.top - 0.1) || built;
+    // dans l'eau, on avance moins vite ; jusqu'à la taille (waders), on avance à peine
+    const deep = Math.max(0, -g0);
+    const speed = (run && deep < 0.5 ? 6.2 : 2.7) * (wading ? 0.55 - 0.3 * Math.min(1, Math.max(0, (deep - 0.3) / 0.6)) : 1);
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     // avant = -Z de la caméra
     const tx = (-sin * fz + cos * fx) * speed;
@@ -169,16 +180,33 @@ export class Player {
     if (hd > 1e-5) {
       const base = Math.max(g0, this.pos.y - 0.05);   // en l'air, on peut franchir une marche
       const climb = (g1 - base) / hd;
-      if ((climb > 0.95 && g1 > base) || g1 < -0.85) { nx = ox; nz = oz; this.vel.x *= 0.2; this.vel.z *= 0.2; }
+      // une marche d'escalier (sol construit) se monte sans sauter
+      const stair = this.extraGround && g1 - base < 0.26 && this.extraGround(nx, nz) !== null;
+      const tooDeep = g1 < -this.maxWade && g1 < g0;
+      if ((climb > 0.95 && g1 > base && !stair) || tooDeep) {
+        nx = ox; nz = oz; this.vel.x *= 0.2; this.vel.z *= 0.2;
+        if (tooDeep && this.onDeep) this.onDeep(-g1);
+      }
     }
     // collisions avec troncs et rochers
     this.colliders.length = 0;
     if (this.getColliders) this.getColliders(nx, nz, this.colliders);
     for (const c of this.colliders) {
+      if (c.top !== undefined && this.pos.y > c.top - 0.25) continue;
+      if (c.box) {
+        // boîte orientée (murs et meubles du chalet) : on ressort par le côté le plus proche
+        const dx = nx - c.x, dz = nz - c.z;
+        let lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
+        const ex = c.hx + 0.3 - Math.abs(lx), ez = c.hz + 0.3 - Math.abs(lz);
+        if (ex > 0 && ez > 0) {
+          if (ex < ez) lx = Math.sign(lx || 1) * (c.hx + 0.3); else lz = Math.sign(lz || 1) * (c.hz + 0.3);
+          nx = c.x + lx * c.c + lz * c.s; nz = c.z - lx * c.s + lz * c.c;
+        }
+        continue;
+      }
       const dx = nx - c.x, dz = nz - c.z;
       const d = Math.hypot(dx, dz);
       const min = c.r + 0.3;
-      if (c.top !== undefined && this.pos.y > c.top - 0.25) continue;
       if (d < min && d > 1e-4) { nx = c.x + dx / d * min; nz = c.z + dz / d * min; }
     }
     // limite du monde
@@ -190,7 +218,7 @@ export class Player {
     // petits rochers : on peut monter dessus
     let ground = this.groundAt(nx, nz);
     for (const c of this.colliders) {
-      if (c.top === undefined) continue;
+      if (c.top === undefined || c.box) continue;
       const d = Math.hypot(nx - c.x, nz - c.z);
       if (d < c.r * 0.75 && this.pos.y >= c.top - 0.3) ground = Math.max(ground, c.top);
     }
@@ -218,7 +246,10 @@ export class Player {
     const cam = this.camera;
     const by = Math.abs(Math.sin(this.walkPhase)) * 0.055 * this.bob;
     const bx = Math.cos(this.walkPhase) * 0.03 * this.bob;
-    cam.position.set(this.pos.x + cos * bx, this.pos.y + EYE + by, this.pos.z - sin * bx);
+    // les yeux suivent le sol en douceur (marches du chalet) ; en l'air, ils suivent exactement
+    if (this.camY === null || !this.onGround || Math.abs(this.camY - this.pos.y) > 0.6) this.camY = this.pos.y;
+    else this.camY += (this.pos.y - this.camY) * (1 - Math.exp(-dt * 16));
+    cam.position.set(this.pos.x + cos * bx, this.camY + EYE + by, this.pos.z - sin * bx);
     cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
 }

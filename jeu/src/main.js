@@ -31,6 +31,9 @@ import { Workshop } from './workshop.js';
 import { DEFAULT_RIG } from './fishing/tackle.js';
 import { Tutorial } from './tutorial.js';
 import { input, G } from './input.js';
+import { Chalet } from './chalet.js';
+import { KitPanel } from './kitpanel.js';
+import { FEET, airTemp, comfortOf, Warmth } from './gear.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -41,7 +44,7 @@ const ui = {
   journalBtn: $('journalBtn'), bagBtn: $('bagBtn'), rodBtn: $('rodBtn'), actBtn: $('actBtn'), reelBtn: $('reelBtn'),
   card: $('card'), photoExit: $('photoExit'), tutoReplay: $('tutoReplay'), resetAll: $('resetAll'),
   journal: $('journal'), bag: $('bag'), bbody: $('bbody'), timeBox: $('timeBox'), fade: $('fade'), fullMenu: $('fullMenu'),
-  soundMenu: $('soundMenu')
+  soundMenu: $('soundMenu'), kit: $('kit'), kbody: $('kbody'), useBtn: $('useBtn')
 };
 
 const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -113,11 +116,15 @@ async function boot() {
   scene.add(createHorizon());
   S.dock = createDock(field, S.tex);
   scene.add(S.dock);
+  S.chalet = new Chalet(scene, field, S.tex);
 
   S.player = new Player(camera, field, renderer.domElement);
   S.player.yaw = Math.atan2(-(LAKE.x - SPAWN.x), -(LAKE.z - SPAWN.z)) + 0.05;
-  S.player.getColliders = (x, z, out) => { S.forest && S.forest.colliders(x, z, out); S.rocks && S.rocks.colliders(x, z, out); };
+  S.player.getColliders = (x, z, out) => { S.forest && S.forest.colliders(x, z, out); S.rocks && S.rocks.colliders(x, z, out); S.chalet.colliders(x, z, out); };
+  S.player.extraGround = (x, z) => S.chalet.ground(x, z);
+  S.player.onDeep = onDeep;
   S.player.onStep = (run, wet, wood) => S.audio.step(run, wet, wood);
+  S.player.onLateLock = () => { if (anyModal()) S.relock = true; };
   S.player.onUnlock = () => { if (!S.paused && !anyModal()) pause(); };
   S.player.bindTouch(ui.touch, ui.knob, ui.joy);
 
@@ -129,8 +136,18 @@ async function boot() {
     fishing: S.fishing, player: S.player, progress: S.progress, camera, isTouch, audio: S.audio,
     getHour: () => parseFloat(ui.hour.value), toast: (t) => S.hud.toast(t, 'gift', 3.5), travel: travelToDock
   });
+  S.fishing.noRodHere = () => (S.chalet.inside(S.player.pos.x, S.player.pos.z) ? 'Pas de canne déployée dans le chalet : sors d\'abord.' : null);
+  S.warmth = new Warmth();
+  S.kit = new KitPanel({
+    root: ui.kbody, title: ui.kit.querySelector('h2'), progress: S.progress, warmth: S.warmth,
+    getHour: () => parseFloat(ui.hour.value),
+    onChange: (kit, list) => { applyKit(); S.audio.rustle(); if (list === 'feet' || list === 'wear') S.hud.temp(airTemp(parseFloat(ui.hour.value)), S.warmth.cold); },
+    onSleep: sleepUntil,
+    onRelease: releaseKeepnet
+  });
   S.workshop = new Workshop({
     root: ui.bbody, title: ui.bag.querySelector('h2'), fishing: S.fishing, progress: S.progress, isTouch,
+    place: { home: () => S.chalet.atHome(S.player.pos.x, S.player.pos.z), go: goHome },
     onEvent: (name, data) => {
       if (name === 'guide') { S.hud.level(S.progress); updateMenuButtons(); }
       S.tuto.event(name, data);
@@ -141,6 +158,7 @@ async function boot() {
   S.hud.level(S.progress);
   S.hud.bait(S.fishing.rig, S.progress.d.vifs, S.progress.missing());
   updateMenuButtons();
+  applyKit();
 
   setHour(parseFloat(ui.hour.value));
 
@@ -325,7 +343,7 @@ async function start() {
   if (!locked) hint = 'Souris non capturée : clic maintenu pour regarder (clic droit quand la canne est sortie)';
   else if (!S.tuto.active) {
     hint = input.device === 'touch' ? 'Touche Canne pour pêcher · carnet et atelier de montage en haut'
-      : `${G('rod')} canne · ${G('action')} lancer, ferrer, mouliner · ${G('journal')} carnet · ${G('bag')} montage · ${G('menu')} menu`;
+      : `${G('rod')} canne · ${G('action')} lancer, ferrer, mouliner · ${G('use')} ouvrir (chalet) · ${G('journal')} carnet · ${G('bag')} montage · ${G('menu')} menu`;
   }
   ui.hint.innerHTML = hint;
   ui.hint.classList.toggle('show', !!hint);
@@ -387,12 +405,14 @@ function toggleModal(which, force) {
   if (on) {
     closeModals(which);
     if (which === 'journal') S.hud.renderJournal(S.progress);
+    else if (which === 'kit') S.kit.render();
     else S.workshop.render();
     S.fishing.release();
   }
   if (S.hud.isOpen(which) === on) return;
   S.hud.open(which, on);
   if (which === 'bag' && !on) S.workshop.onClose();
+  if (which === 'kit' && !on && S.chalet.chestOpen) { S.chalet.chestOpen = false; S.audio.thud(0.7); }
   const open = anyModal();
   document.body.classList.toggle('modal-on', open);
   if (open) {
@@ -407,9 +427,9 @@ function toggleModal(which, force) {
   S.tuto.event(which, on);
 }
 function closeModals(except) {
-  for (const w of ['journal', 'bag']) if (w !== except && S.hud && S.hud.isOpen(w)) toggleModal(w, false);
+  for (const w of ['journal', 'bag', 'kit']) if (w !== except && S.hud && S.hud.isOpen(w)) toggleModal(w, false);
 }
-const anyModal = () => S.hud && (S.hud.isOpen('journal') || S.hud.isOpen('bag'));
+const anyModal = () => S.hud && (S.hud.isOpen('journal') || S.hud.isOpen('bag') || S.hud.isOpen('kit'));
 
 
 ui.play.addEventListener('click', start);
@@ -428,10 +448,21 @@ ui.photo.addEventListener('click', () => togglePhoto());
 ui.photoExit.addEventListener('click', () => togglePhoto());
 ui.journalBtn.addEventListener('click', () => toggleModal('journal'));
 ui.bagBtn.addEventListener('click', () => toggleModal('bag'));
-for (const w of ['journal', 'bag']) {
+for (const w of ['journal', 'bag', 'kit']) {
   ui[w].addEventListener('click', (e) => {
     if (e.target === ui[w] || e.target.closest('[data-close]')) toggleModal(w, false);
   });
+}
+ui.journal.addEventListener('click', (e) => { if (e.target.closest('[data-act="release"]')) { releaseKeepnet(); S.hud.renderJournal(S.progress); } });
+ui.useBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); useTarget(); });
+// Clic fantôme : le doigt qui ouvre une fenêtre (bouton « Coffre ») ne doit pas cliquer aussi dans
+// ce qui vient d'apparaître sous lui. Un clic n'y compte que s'il a commencé dans la fenêtre.
+let downIn = null;
+document.addEventListener('pointerdown', (e) => { downIn = e.target; }, true);
+for (const id of ['kit', 'bag', 'journal']) {
+  document.getElementById(id).addEventListener('click', (e) => {
+    if (e.detail > 0 && downIn && !e.currentTarget.contains(downIn)) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
 }
 ui.card.addEventListener('click', (e) => {
   if (e.target.closest('#keepBtn')) S.fishing.decide(true);
@@ -455,6 +486,8 @@ ui.resetAll.addEventListener('click', () => {
   if (S.fishing.busy) S.fishing.reelIn();
   S.progress.reset();
   S.fishing.setRig({ ...DEFAULT_RIG }, true, true);
+  applyKit();
+  S.warmth.cold = 0;
   if (S.workshop.g) S.workshop.quitGuide(false);
   S.hud.level(S.progress);
   S.tutoRestart = true;
@@ -479,6 +512,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   // on reprend la souris après avoir joué à la manette
   if (!S.player.locked && !isTouch && !S.lockFailed) S.player.lock().then((ok) => { if (!ok) S.lockFailed = true; });
   if (e.button !== 0) return;
+  if (useTarget()) return;
   if (S.player.locked || S.fishing.state !== 'off') S.fishing.press();
 });
 addEventListener('pointerup', (e) => {
@@ -556,13 +590,13 @@ const letter = (e, l) => (e.key && e.key.length === 1 && /[a-z]/i.test(e.key)) ?
 
 addEventListener('keydown', (e) => {
   if (!S.started) return;
-  if (e.code === 'Escape' && !S.paused && !S.player.locked) { if (anyModal()) { if (!S.workshop.back()) closeModals(); } else pause(); return; }
+  if (e.code === 'Escape' && !S.paused && !S.player.locked) { if (anyModal()) { if (!(S.hud.isOpen('bag') && S.workshop.back())) closeModals(); } else pause(); return; }
   if (S.paused) return;
   if (S.tuto.key(e.code, letter(e, 'p'))) { e.preventDefault(); return; }
   const F = S.fishing;
   if (!e.repeat) {
     if (letter(e, 'f')) F.toggleRod();
-    if (letter(e, 'e') && !anyModal()) F.press();
+    if (letter(e, 'e') && !anyModal() && !useTarget()) F.press();
     if (letter(e, 'r')) F.reelIn();
     if (letter(e, 'g')) F.decide(true);
     if (letter(e, 'j')) toggleModal('journal');
@@ -592,9 +626,10 @@ function stepHour(d) {
 // Stick gauche : marcher (en combat : pencher la canne) · stick droit : regarder · L3 : courir
 // RT ou A : lancer / ferrer / mouliner (A saute quand la canne est rangée) · Y : canne · B : ramener, relâcher, fermer
 // X : garder le poisson · LB : atelier · RB : carnet · View : photo · Menu : pause · croix ◀ ▶ : heure, ▲ : passer l'étape du tuto
-const pad = { held: false, hourT: 0 };
+const pad = { held: false, hourT: 0, useA: false };
 function navRoot() {
   if (!ui.menu.classList.contains('hidden')) return ui.menu;
+  if (S.hud && S.hud.isOpen('kit')) return ui.kit;
   if (S.hud && S.hud.isOpen('bag')) return ui.bag;
   if (S.hud && S.hud.isOpen('journal')) return ui.journal;
   return null;
@@ -630,9 +665,11 @@ function padUpdate(dt) {
   const info = T.active && T.isInfo();
   if (I.pressed('A')) {
     if (info) T.info();
+    else if (useTarget()) pad.useA = true;
     else if (F.state === 'off') P.jumpReq = true;
   }
-  const want = F.state !== 'off' && (I.down('RT') || (I.down('A') && !info));
+  if (!I.down('A')) pad.useA = false;
+  const want = F.state !== 'off' && (I.down('RT') || (I.down('A') && !info && !pad.useA));
   if (want && !pad.held) { pad.held = true; F.press(); }
   else if (!want && pad.held) { pad.held = false; F.release(); }
   if (I.pressed('RT') && F.state === 'off') { F.press(); F.release(); }
@@ -665,6 +702,137 @@ input.on((name) => {
     ui.status.textContent = 'Manette déconnectée : rebranche-la, puis appuie sur Pêcher.';
   }
 });
+
+// ---------- chalet et équipement ----------
+// Ce que le pêcheur porte change où il peut marcher (bottes, waders) ; le matériel qu'il laisse
+// au chalet y reste accroché.
+function applyKit() {
+  const k = S.progress.kit;
+  S.player.maxWade = FEET[k.feet].depth;
+  S.chalet.setKit(k);
+}
+
+let deepAt = -1e9;
+function onDeep() {
+  const now = performance.now();
+  if (now - deepAt < 3500) return;
+  deepAt = now;
+  const f = S.progress.kit.feet;
+  const msg = f === 'chaussures' ? 'Avec tes chaussures, tu restes au sec. Tes bottes sont dans le coffre du chalet.'
+    : f === 'bottes' ? 'Trop profond pour tes bottes ! Avec les waders (coffre du chalet), tu peux entrer jusqu\'à la taille.'
+      : 'Stop : l\'eau t\'arrive à la taille, et plus loin le fond se dérobe.';
+  S.hud.toast(msg, 'warn', 3.2);
+}
+
+// Utilise ce qu'on regarde (porte, coffre, lit, établi, porte-cannes). Renvoie true si quelque chose a servi.
+function useTarget() {
+  const t = S.use;
+  if (!t || !S.started || S.paused || anyModal()) return false;
+  const C = S.chalet, P = S.player;
+  if (t.id === 'door') {
+    if (C.toggleDoor(P.pos)) S.audio.door(C.doorOpen);
+    else S.hud.toast('Écarte-toi de l\'encadrement pour fermer la porte', 'info', 2.2);
+  } else if (t.id === 'rack' || t.id === 'bench') {
+    toggleModal('bag', true);
+  } else if (t.id === 'chest') {
+    C.chestOpen = true;
+    S.audio.thud(0.5);
+    S.kit.mode = 'chest';
+    toggleModal('kit', true);
+  } else if (t.id === 'bed') {
+    S.kit.mode = 'bed';
+    toggleModal('kit', true);
+  }
+  S.use = null;
+  S.hud.use(null);
+  return true;
+}
+
+// Dormir : fondu au noir, l'heure avance, on se réveille réchauffé.
+function sleepUntil(h) {
+  closeModals();
+  ui.fade.classList.add('on');
+  setTimeout(() => {
+    ui.hour.value = String(THREE.MathUtils.clamp(h, parseFloat(ui.hour.min), parseFloat(ui.hour.max)));
+    setHour(parseFloat(ui.hour.value));
+    S.warmth.cold = 0; S.warmth.warned = 0;
+    ui.fade.classList.remove('on');
+    S.hud.toast(`Bien dormi ! Il est ${ui.hourVal.textContent}.`, 'gift', 3);
+    S.tuto.event('sleep', h);
+  }, 700);
+}
+
+// Bourriche : on relâche tout d'un coup.
+function releaseKeepnet() {
+  const r = S.progress.releaseKeepnet();
+  if (!r) return;
+  const s = r.n > 1 ? 's' : '';
+  S.audio.chime(r.levelUp ? 'level' : 'step');
+  const P = S.player;
+  if (S.field.sample(P.pos.x, P.pos.z) < 1.2) {
+    const x = P.pos.x - Math.sin(P.yaw) * 1.5, z = P.pos.z - Math.cos(P.yaw) * 1.5;
+    S.fishing.fx.splash(x, z, 10, 0.6); S.fishing.fx.ring(x, z, 0.5); S.audio.plop(0.5, 2);
+  }
+  let msg = `${r.n} poisson${s} relâché${s}, bien vivant${s} : +${r.xp} XP`;
+  if (r.levelUp) msg += ` · Niveau ${r.levelUp} !`;
+  for (const d of r.done) msg += ` · Défi : ${d.name}`;
+  S.hud.toast(msg, 'gift', 3.6);
+  S.hud.level(S.progress);
+}
+
+// Voyage rapide depuis l'atelier : devant l'établi du chalet.
+function goHome() {
+  if (S.fishing.busy) { S.hud.toast(`Ramène d'abord ta ligne ${G('reel')}`, 'warn', 2.6, true); return; }
+  ui.fade.classList.add('on');
+  setTimeout(() => {
+    const b = S.chalet.benchSpot(), P = S.player;
+    if (S.fishing.state === 'ready') S.fishing.toggleRod();
+    P.pos.set(b.x, b.y, b.z);
+    P.vel.set(0, 0, 0);
+    P.yaw = b.yaw;
+    P.pitch = -0.22;
+    ui.fade.classList.remove('on');
+    if (S.hud.isOpen('bag')) S.workshop.render();
+  }, 420);
+}
+
+const _lampDir = new THREE.Vector3();
+let chaletT = 0, lampT = 0;
+function updateChalet(dt) {
+  const C = S.chalet, P = S.player, F = S.fishing, k = S.progress.kit;
+  const hour = parseFloat(ui.hour.value), temp = airTemp(hour);
+  const night = THREE.MathUtils.smoothstep(-S.sky.dir.y, -0.04, 0.09);
+  C.update(dt, { time: S.time, cam: camera.position, night, fire: temp < 13 || night > 0.3, sky: U.uFogSide.value });
+  C.setRack(S.progress.d.setups, S.progress.d.active, F.state !== 'off');
+  // lampe frontale : s'allume toute seule à la nuit tombée (et s'éteint au chalet, où le feu éclaire)
+  const lampOn = S.progress.wears('frontale') && !C.inside(P.pos.x, P.pos.z);
+  lampT += ((lampOn ? night : 0) - lampT) * (1 - Math.exp(-dt * 5));
+  const lamp = lampT;
+  U.uLampI.value = lamp * 2.4;
+  if (lamp > 0) {
+    camera.getWorldDirection(_lampDir);
+    _lampDir.y -= 0.2;
+    U.uLampDir.value.copy(_lampDir.normalize());
+    U.uLampPos.value.copy(camera.position).y += 0.06;
+  }
+  if (!S.started || S.paused) return;
+  const inside = C.inside(P.pos.x, P.pos.z);
+  // pas de canne de 3 m dans la pièce : on la range en entrant
+  if (inside && F.state === 'ready') F.toggleRod();
+  // froid (pas pendant le tutoriel)
+  if (!S.tuto.active) {
+    const msg = S.warmth.update(dt, { temp, comfort: comfortOf(k), inside, fire: C.fireNear(P.pos.x, P.pos.z), wade: Math.max(0, -P.pos.y), waders: k.feet === 'waders' });
+    if (msg === 'cold') S.hud.toast('Tu as froid : ta canne tremble et tes lancers partent de travers. Mets une polaire ou ta veste (coffre du chalet), ou réchauffe-toi près du feu.', 'warn', 5);
+    if (msg === 'freeze') S.hud.toast('Tu grelottes ! Rentre au chalet te réchauffer près du feu.', 'warn', 4.5);
+  }
+  F.tremble = S.warmth.tremble(k);
+  chaletT -= dt;
+  if (chaletT <= 0) { chaletT = 0.25; S.hud.temp(temp, S.warmth.cold); }
+  // ce qu'on peut utiliser devant soi
+  const can = !anyModal() && !S.photo && (F.state === 'off' || F.state === 'ready');
+  S.use = can ? C.target(P.pos, P.yaw) : null;
+  S.hud.use(S.use);
+}
 
 // ---------- boucle ----------
 let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0, upWait = 4, upAt = -1e9, veilT = 0;
@@ -705,6 +873,7 @@ function frame(now) {
     const fov = S.baseFov * (1 - 0.13 * F.zoom);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   }
+  if (S.chalet) updateChalet(dt);
   U.uCamPos.value.copy(camera.position);
   U.uPlayer.value.copy(S.player.pos);
   S.forest.update(camera.position);
@@ -763,4 +932,4 @@ function frame(now) {
 boot().then(() => requestAnimationFrame(frame)).catch(fail);
 
 // accès pour le débogage dans la console
-window.__lac = { S, U, scene, camera, renderer, setHour, applyQuality, start, pause, toggleModal, input };
+window.__lac = { S, U, scene, camera, renderer, setHour, applyQuality, start, pause, toggleModal, input, useTarget, sleepUntil, goHome };

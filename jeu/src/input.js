@@ -18,6 +18,7 @@ export const BINDINGS = {
   keep: { key: ['G'], pad: ['X'] },                   // garder le poisson
   release: { key: ['R'], pad: ['B'] },                // relâcher le poisson
   jump: { key: ['Espace'], pad: ['A'] },
+  use: { key: ['E'], pad: ['A'] },                    // ouvrir la porte, le coffre, dormir…
   run: { key: ['Maj'], pad: ['L3'] },
   bag: { key: ['B'], pad: ['LB'] },                   // atelier de montage
   journal: { key: ['J'], pad: ['RB'] },               // carnet

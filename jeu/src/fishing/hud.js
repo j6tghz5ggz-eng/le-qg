@@ -3,6 +3,7 @@
 import { SPECIES, CHALLENGES, fmtKg, fmtCm } from './species.js';
 import { summary, partName, listFr } from './tackle.js';
 import { input, G } from '../input.js';
+import { KEEPNET_MAX } from '../gear.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -59,7 +60,8 @@ export class FishHud {
       tfill: $('tfill'), fdist: $('fdist'), fmsg: $('fmsg'), fleft: $('fleft'), fright: $('fright'),
       sfill: $('sfill'), lean: $('leanDot'), toast: $('toast'), card: $('card'), lvl: $('lvlChip'),
       lvlFill: $('lvlFill'), lvlTxt: $('lvlTxt'), bait: $('baitChip'), journal: $('journal'), bag: $('bag'),
-      jbody: $('jbody'), bbody: $('bbody'), tdrag: $('tdrag')
+      jbody: $('jbody'), bbody: $('bbody'), tdrag: $('tdrag'), kit: $('kit'),
+      temp: $('tempChip'), tempTxt: $('tempTxt'), coldFill: $('coldFill'), useTip: $('useTip'), useBtn: $('useBtn')
     };
     this.toastT = 0;
     this.cardT = 0;
@@ -89,7 +91,7 @@ export class FishHud {
     if (this.reelBtn) this.reelBtn.classList.toggle('dim', !c.reel && state !== 'caught');
   }
 
-  refresh() { this._lastPrompt = null; input.refresh(document); }
+  refresh() { this._lastPrompt = null; this._use = null; input.refresh(document); }
 
   power(p) {
     const on = p !== null;
@@ -169,7 +171,7 @@ export class FishHud {
         <button id="keepBtn">Garder ${G('keep')}</button>
         <button id="relBtn" class="primary">Relâcher ${G('release')}</button>
       </div>
-      <p class="chint">Relâcher rapporte 25 % d'XP en plus.</p>
+      <p class="chint">${flags.keepnet ? 'Gardé, il attend vivant dans ta bourriche : tu pourras tout relâcher plus tard (carnet).' : 'Relâcher rapporte 25 % d\'XP en plus.'}</p>
       <div class="cres" id="cres"></div>`;
     c.classList.add('show');
     this.cardT = 0;
@@ -178,7 +180,8 @@ export class FishHud {
   cardResult(res) {
     const r = $('cres');
     if (!r) return;
-    const lines = [`<b>+${res.xp} XP</b>${res.keep ? ' · gardé dans ta bourriche' : ' · relâché, merci pour lui !'}`];
+    const kept = res.net ? ` · dans ta bourriche (${res.netN}/${KEEPNET_MAX})` : res.vif ? ' · gardé' : ' · gardé, il part avec toi';
+    const lines = [`<b>+${res.xp} XP</b>${res.keep ? kept : ' · relâché, merci pour lui !'}`];
     if (res.levelUp) lines.push(`<b>Niveau ${res.levelUp} !</b>`);
     if (res.vif) lines.push(`Mis dans ton seau à vifs (${res.vifs})`);
     if (res.vifGift) lines.push(`Cadeau : <b>6 alevins</b> pour pêcher au vif !`);
@@ -212,17 +215,40 @@ export class FishHud {
     }).join('');
     const ch = CHALLENGES.map((c) => `<li class="${d.challenges[c.id] ? 'ok' : ''}"><span class="tick" aria-hidden="true"></span><b>${esc(c.name)}</b> ${esc(c.desc)} <span class="xp">+${c.xp} XP</span></li>`).join('');
     const next = p.xpNext;
-    this.el.jbody.innerHTML = `
+    const net = d.keepnet || [];
+    const kn = net.length ? `<div class="knet"><p><b>Bourriche : ${net.length} poisson${net.length > 1 ? 's' : ''}</b> (${fmtKg(net.reduce((a, f) => a + f.kg, 0))}) gardé${net.length > 1 ? 's' : ''} vivant${net.length > 1 ? 's' : ''}<br><small>Relâche-les tous : chacun rapporte son bonus de relâche.</small></p><button class="primary" data-act="release">Tout relâcher</button></div>` : '';
+    this.el.jbody.innerHTML = `${kn}
       <p class="jstats">Niveau <b>${p.level}</b> · ${d.xp}${next ? ' / ' + next : ''} XP · ${d.catches} prise${d.catches > 1 ? 's' : ''} · ${d.released} relâché${d.released > 1 ? 's' : ''} · ${d.kept} gardé${d.kept > 1 ? 's' : ''}</p>
       <div class="jgrid">${cards}</div>
       <h3>Défis</h3><ul class="jch">${ch}</ul>`;
   }
 
-  open(which, on) {
-    const el = which === 'journal' ? this.el.journal : this.el.bag;
-    el.hidden = !on;
+  open(which, on) { this.el[which].hidden = !on; }
+  isOpen(which) { return !this.el[which].hidden; }
+
+  // température de l'air et froid ressenti (0..1)
+  temp(t, cold) {
+    const txt = `${Math.round(t)} °C`;
+    if (txt !== this._tt) { this.el.tempTxt.textContent = txt; this._tt = txt; }
+    const c = cold > 0.75 ? 'freeze' : cold > 0.12 ? 'cold' : '';
+    if (c !== this._tc) {
+      this.el.temp.className = c;
+      this.el.temp.setAttribute('aria-label', `Température ${txt}${c === 'freeze' ? ', tu grelottes' : c ? ', tu as froid' : ''}`);
+      this._tc = c;
+    }
+    this.el.coldFill.style.transform = `scaleX(${Math.min(1, cold).toFixed(2)})`;
   }
-  isOpen(which) { return !(which === 'journal' ? this.el.journal : this.el.bag).hidden; }
+
+  // ce qu'on peut utiliser devant soi (porte, coffre, lit…) : invite au clavier/manette, bouton au doigt
+  use(target) {
+    const key = target ? target.text : '';
+    if (key === this._use) return;
+    this._use = key;
+    document.body.classList.toggle('use-on', !!target);
+    if (!target) return;
+    this.el.useTip.innerHTML = `${input.glyph('use')}<span>${esc(target.text)}</span>`;
+    this.el.useBtn.textContent = target.verb;
+  }
 }
 
 const BAIT_HINT = { ver: 'au ver', cuillere: 'à la cuillère', mouche: 'à la mouche', alevin: 'au vif', asticot: 'aux asticots', mais: 'au maïs', bouillette: 'à la bouillette' };

@@ -11,6 +11,7 @@ import { Fight } from './fight.js';
 import { Tackle } from './rod.js';
 import { makeFish } from './fishmesh.js';
 import { WaterFX } from './effects.js';
+import { NET_KG } from '../gear.js';
 
 const HANG = 0.55;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -49,6 +50,8 @@ export class Fishing {
     this.zoom = 0;
     this.stats = { reelGain: 0, counterT: 0, high: false, relaxed: false, lureT: 0 };
     this.sinkT = 0;           // flotteur trop plombé : il coule
+    this.tremble = 0;         // le pêcheur a froid : la canne tremble, les lancers partent de travers
+    this.noRodHere = null;    // () => texte si on ne peut pas sortir la canne ici (dans le chalet)
     this.setRig(progress.d.rig, false);
     player.lookHook = (dx) => this._lookHook(dx);
     this._v = new THREE.Vector3();
@@ -122,6 +125,8 @@ export class Fishing {
   toggleRod() {
     if (this.state === 'off') {
       if (this.progress.setup.off.includes('rod')) { this.emit('toast', { ...this.notReady(), kind: 'warn', dur: 3.5 }); return; }
+      const no = this.noRodHere && this.noRodHere();
+      if (no) { this.emit('toast', { text: no, kind: 'info', dur: 3 }); return; }
       this.tackle.setVisible(true);
       this.tackle.pose.lift = 1;
       this.term.copy(this.tackle.tip);
@@ -195,7 +200,10 @@ export class Fishing {
     }
     const maxD = g0.castDist;
     let dist = (4 + p * maxD) * THREE.MathUtils.clamp(1 + pitch * 0.7, 0.55, 1.25);
-    const side = (Math.random() - 0.5) * 0.06 * dist;
+    // mains glacées : le lancer part de travers et moins loin
+    const tr = this.tuto ? 0 : this.tremble;
+    dist *= 1 - tr * 0.18 * Math.random();
+    const side = (Math.random() - 0.5) * (0.06 + 0.32 * tr) * dist;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const to = new THREE.Vector3(
       this.player.pos.x + fx * dist + fz * side, 0,
@@ -342,6 +350,13 @@ export class Fishing {
     this.audio.plop(0.5, dist);
     this._set('fight');
     this.emit('hook', fish);
+    this.netUsed = false;
+    if (!this.tuto && fish.kg >= NET_KG && !this.progress.carries('epuisette')) {
+      clearTimeout(this._netWarn);
+      this._netWarn = setTimeout(() => {
+        if (this.state === 'fight' && this.fish === fish) this.emit('toast', { text: 'Gros poisson ! Sans épuisette, il faudra le sortir à la main : ça peut casser au dernier moment.', kind: 'info', dur: 4 });
+      }, 1600);
+    }
   }
 
   _dropFish() {
@@ -355,7 +370,7 @@ export class Fishing {
   decide(keep) {
     if (this.state !== 'caught' || this.decided) return;
     this.decided = true;
-    const res = this.progress.addCatch(this.fish, keep, { bait: this.baitId, mode: this.rig.mode, sunY: this.sky.dir.y });
+    const res = this.progress.addCatch(this.fish, keep, { bait: this.baitId, mode: this.rig.mode, sunY: this.sky.dir.y, keepnet: this.progress.carries('bourriche') });
     this.refreshGear();
     this.result = { keep, ...res };
     this.audio.chime(res.levelUp ? 'level' : 'step');
@@ -365,7 +380,7 @@ export class Fishing {
 
   preview(fish) {
     const j = this.progress.d.journal[fish.sp.id];
-    return { newSpecies: !j || j.n === 0, record: !!j && j.n > 0 && fish.kg > j.kg };
+    return { newSpecies: !j || j.n === 0, record: !!j && j.n > 0 && fish.kg > j.kg, keepnet: this.progress.carries('bourriche') && !this.progress.keepnetFull };
   }
 
   // ---------- gobages ----------
@@ -447,8 +462,8 @@ export class Fishing {
       const f = this.fight;
       tgt.pitch = 0.62; tgt.yaw = -0.02 + this.lean * 0.5; tgt.roll = -0.12 + this.lean * 0.25;
       tk.bendTarget = 0.12 + f.tension * 1.2;
-      tk.shake = Math.max(0, f.tension - 0.82) * 0.8 + (f.slipping ? 0.15 : 0);
-    } else tk.shake = 0;
+      tk.shake = Math.max(0, f.tension - 0.82) * 0.8 + (f.slipping ? 0.15 : 0) + this.tremble * 0.25;
+    } else tk.shake = this.tremble * (s === 'charging' ? 0.6 : 0.35);
     if (s === 'landing') { tgt.pitch = 1.0; tk.bendTarget = 0.5; }
     tk.bailOpen = s === 'charging' || (s === 'flying' && this.stateT < this.flight.T - 0.05);
     if (s === 'off' && tk.pose.lift > 0.97 && tk.visible) tk.setVisible(false);
@@ -647,6 +662,18 @@ export class Fishing {
     P.pitch += (wantPitch - P.pitch) * (1 - Math.exp(-dt * 0.8));
 
     if (f.result) {
+      // sortir un gros poisson sans épuisette : le fil peut casser ou l'hameçon lâcher au dernier moment
+      if (f.result === 'landed' && !this.tuto && this.fish.kg >= NET_KG) {
+        if (this.progress.carries('epuisette')) this.netUsed = true;
+        else {
+          const high = this.player.pos.y > 0.6 && this.field.sample(this.player.pos.x, this.player.pos.z) < 0.6;  // ponton : il faut le soulever
+          const p = Math.min(0.8, 0.35 + (this.fish.kg - NET_KG) * 0.12 + (high ? 0.1 : 0));
+          if (Math.random() < p) {
+            f.result = 'nonet';
+            f.reason = `Trop lourd pour le sortir à la main (${f1(this.fish.kg)} kg) : il s'est décroché au dernier moment. Avec l'épuisette, il était à toi !`;
+          } else this.emit('toast', { text: 'Ouf, sorti à la main ! Pour les gros poissons, emporte l\'épuisette (coffre du chalet).', kind: 'info', dur: 3.5 });
+        }
+      }
       if (f.result === 'landed') {
         this._set('landing');
         this.landT = 0;
@@ -657,13 +684,13 @@ export class Fishing {
         this.audio.plop(0.8, 4);
       } else {
         const lost = this.fish;
-        this.audio.snap();
+        if (f.result === 'nonet') this.audio.plop(0.7, 3); else this.audio.snap();
         this.audio.chime('fail');
         this.emit('toast', { text: f.reason, kind: 'warn', dur: 4.5 });
         this.emit('lost', { result: f.result, fish: lost });
         this._dropFish();
         this.fight = null;
-        if (f.result === 'unhook') {
+        if (f.result === 'unhook' || f.result === 'nonet') {
           this.term.set(nx, 0, nz);
           this._set('retrieve');
         } else {

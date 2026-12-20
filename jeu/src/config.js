@@ -26,6 +26,28 @@ export function onDock(x, z, margin = 0) {
   return a > -margin && a < DOCK.len + margin && Math.abs(c) < DOCK.half + margin;
 }
 
+// Chalet du pêcheur : à droite du point de départ, la façade (porte et véranda) tournée
+// entre le lac et le chemin. Repère local : x en travers, z vers la façade.
+export const CHALET = (() => {
+  const dx = LAKE.x - SPAWN.x, dz = LAKE.z - SPAWN.z, l = Math.hypot(dx, dz);
+  const ux = dx / l, uz = dz / l;
+  const x = SPAWN.x + ux * 5 - uz * 13, z = SPAWN.z + uz * 5 + ux * 13;
+  const tx = SPAWN.x - x, tz = SPAWN.z - z, tl = Math.hypot(tx, tz);
+  const fx = ux + tx / tl, fz = uz + tz / tl;
+  const yaw = Math.atan2(fx, fz);
+  return { x, z, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw) };
+})();
+export function chaletLocal(x, z) {
+  const dx = x - CHALET.x, dz = z - CHALET.z;
+  return { x: dx * CHALET.cos - dz * CHALET.sin, z: dx * CHALET.sin + dz * CHALET.cos };
+}
+// zone occupée (maison, véranda, marches) : ni rochers, ni herbe
+export const CHALET_ZONE = { x0: -3.6, x1: 3.6, z0: -3.9, z1: 7.2 };
+export function inChaletZone(x, z, m = 0) {
+  const l = chaletLocal(x, z), Z = CHALET_ZONE;
+  return l.x > Z.x0 - m && l.x < Z.x1 + m && l.z > Z.z0 - m && l.z < Z.z1 + m;
+}
+
 export const QUALITY = {
   basse: {
     label: 'Basse', pixelRatio: 1, terrainSeg: 256, msaa: 0,

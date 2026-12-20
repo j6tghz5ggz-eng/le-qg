@@ -34,6 +34,7 @@ Le bouton d'action change de nom selon ce que tu fais : **Lancer** (canne prête
 | Ramener la ligne | R | B / ○ | bouton « Ramener » |
 | **Pencher la canne pendant un combat** | Q / D (A / D en QWERTY), ou la souris | **stick gauche** (le stick droit marche aussi) | **pouce gauche dans le cercle** (le joystick de marche) |
 | Garder · relâcher le poisson | G · R | X / □ · B / ○ | boutons de la fiche |
+| Au chalet : porte, coffre, lit, établi, porte-cannes | E (ou clic) en regardant l'objet | A / ✕ en regardant l'objet | le bouton qui apparaît (Ouvrir, Coffre, Dormir…) |
 | Atelier de montage · carnet | B · J | LB / L1 · RB / R1 | icônes hameçon et carnet en haut |
 | Montages tout prêts | 1 à 7 (atelier ouvert) | croix + A dans l'atelier | toucher la carte |
 | Heure | T / Y | croix gauche / droite | toucher l'heure, puis glisser le curseur |
@@ -57,6 +58,22 @@ La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution bai
    - Quand il fonce vers toi, le fil devient mou : mouline vite.
    - Quand il saute, arrête de mouliner.
 4. **Prise** : une fiche indique l'espèce, le poids et la taille. Relâcher le poisson rapporte 25 % d'expérience en plus.
+
+## Le chalet et l'équipement
+
+Le chalet est juste à droite du point de départ, la porte tournée vers le lac. On ouvre la porte en la regardant (**E**, **A / ✕** ou le bouton à l'écran). Dedans : la cheminée, le porte-cannes avec tes trois cannes, l'établi, le coffre et le lit.
+
+- **Le coffre** : ce que tu portes et ce que tu emportes.
+  - **Aux pieds** : chaussures (on reste au sec), bottes (on marche dans 20 cm d'eau) ou waders (on entre jusqu'à la taille, mais le fond descend vite par endroits). Le jeu t'arrête quand l'eau devient trop profonde pour ce que tu as aux pieds.
+  - **Vêtements** : veste de pluie, polaire, mitaines, lampe frontale. Le bandeau du coffre donne la température de l'heure et jusqu'à combien de degrés ta tenue te garde au chaud.
+  - **À emporter** : l'épuisette et la bourriche.
+  - **Le gilet** a 6 places pour les boîtes (flotteurs, hameçons, vers, cuillères, asticots, puis mouches, plombs, maïs, bouillettes avec les niveaux).
+- **Le froid** : trop léger pour l'heure, ou dans l'eau sans waders, tu as froid. La canne tremble, et le lancer devient moins précis ; les mitaines réduisent ce tremblement de moitié. Près du feu ou dans le chalet, on se réchauffe. Le feu s'allume tout seul le matin, le soir et la nuit.
+- **La lampe frontale** s'allume à la nuit tombée et s'éteint au chalet.
+- **Le lit** : dormir jusqu'à l'aube, le matin, l'après-midi ou le soir. On se réveille réchauffé.
+- **L'épuisette** sort les poissons de plus de 1,5 kg. Sans elle, un gros poisson peut se décrocher au moment de le sortir de l'eau (plus souvent depuis le ponton).
+- **La bourriche** garde jusqu'à 10 poissons vivants dans l'eau. On les relâche tous à la fin (bouton « Tout relâcher » dans le carnet ou dans le coffre), et chacun rapporte son bonus de relâche.
+- **Préparer sa sortie** : à l'établi du chalet, on change tout. Au bord de l'eau, on ne change que ce qui est dans le gilet. La canne, le moulinet et le fil se changent à l'établi, et le reste est marqué « Au chalet ». Le bouton « Aller au chalet » de l'atelier y ramène.
 
 ## L'atelier de montage
 
@@ -138,7 +155,10 @@ npm run build      # version finale, compressée
 | `src/fishing/effects.js` | ronds dans l'eau et éclaboussures |
 | `src/fishing/hud.js` | jauges, fiche de prise, carnet, barre des touches qui change selon l'action (Lancer, Ferrer, Mouliner) |
 | `src/tutorial.js` | tutoriel guidé |
-| `src/progress.js` | sauvegarde : expérience, records, défis, porte-cannes (trois montages et leurs emplacements vides), seau à vifs |
+| `src/chalet.js` | chalet du pêcheur : murs, toit, porte, cheminée et feu, lit, coffre, établi, porte-cannes, matériel accroché, collisions, sol, lueur du feu et de la lanterne |
+| `src/gear.js` | équipement : chaussures, bottes, waders, vêtements, épuisette, bourriche, boîtes du gilet, température selon l'heure, froid et tremblement |
+| `src/kitpanel.js` | fenêtres du coffre (tenue, matériel, gilet, bourriche) et du lit |
+| `src/progress.js` | sauvegarde : expérience, records, défis, porte-cannes (trois montages et leurs emplacements vides), seau à vifs, équipement, bourriche |
 | `src/dock.js` | ponton en bois |
 | `src/heightmap.js` | forme du relief (collines, lac, montagnes), ombres portées des montagnes |
 | `src/terrain.js` | maillage et matériau du sol (herbe, roche, galets, neige, berge mouillée) |
@@ -163,8 +183,9 @@ npm run build      # version finale, compressée
 - Cannes modélisées en détail (blank effilé, liège, porte-moulinet, ligatures vernies, anneaux à insert céramique) qui plient selon la tension, avec le fil qui passe dans chaque anneau ; moulinet animé (rotor, bobine qui va et vient, pick-up qui s'ouvre au lancer)
 - Fil qui pend quand il est mou, bouchon qui oscille, scion qui tape aux touches
 - La nuit : clair de lune, chemin de lune sur le lac, lampe frontale sur le poisson sorti de l'eau
+- Lampe frontale, feu de cheminée et lanterne calculés dans les matériaux, sans vraies lumières en plus (rien à recompiler, léger pour les téléphones)
 - Tone mapping ACES, bloom léger calculé sur l'image exposée et plafonné (pas de voile autour du soleil), vignettage et grain
 
 ## Pistes pour aller plus loin
 
-Mode en ligne (voir les autres pêcheurs au bord du lac, classement des records), barque pour pêcher au large, météo (pluie, vent qui fait dériver le bouchon), cycle jour/nuit qui avance tout seul, concours de pêche chronométré, pêche au coup et à l'anglaise, nœuds à faire soi-même.
+Mode en ligne (voir les autres pêcheurs au bord du lac, classement des records), barque pour pêcher au large, rivière avec du courant pour les waders, météo (pluie, vent qui fait dériver le bouchon), cycle jour/nuit qui avance tout seul, concours de pêche chronométré, pêche au coup et à l'anglaise, nœuds à faire soi-même.

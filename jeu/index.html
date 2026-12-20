@@ -456,6 +456,67 @@ li.ok .ci{background:var(--good)}li.warn .ci{background:var(--amber)}li.bad .ci{
   .ringbtn{width:46px;min-height:46px}
 }
 
+
+/* ---------- chalet : coffre, lit, invite « utiliser » ---------- */
+#kit .mcard{width:min(1000px,100%)}
+#kit button{backdrop-filter:none;-webkit-backdrop-filter:none}
+.kit{display:flex;flex-direction:column;gap:12px}
+.kwx{display:flex;align-items:center;gap:14px;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:14px;padding:10px 14px;font-size:14px;color:var(--muted)}
+.kwx b{color:var(--ink)}
+.kwx .kt{font-size:30px;font-weight:700;color:var(--ink);line-height:1;white-space:nowrap}
+.kcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.kcol{display:flex;flex-direction:column;gap:12px}
+.ksec h4{margin:0 2px 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.kcount{letter-spacing:0;text-transform:none;font-size:13px;color:var(--ink);background:rgba(255,255,255,.1);border-radius:8px;padding:1px 8px}
+.kcount.full{background:var(--amber);color:#2a1d05}
+.kopts{display:grid;gap:6px}
+.kboxes{grid-template-columns:1fr 1fr}
+.kopt{display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px;min-height:54px;border-radius:12px;background:rgba(255,255,255,.04)}
+.kopt[aria-pressed=true],.kopt.on{background:rgba(126,214,154,.14);border-color:var(--good);color:var(--ink)}
+.kopt .kic{flex:none;width:36px;height:36px;border-radius:10px;background:rgba(0,0,0,.28);display:grid;place-items:center}
+.kopt .kic svg{width:24px;height:24px}
+.kopt .ktx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.kboxes .kopt .ktx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kopt .ktx b{font-size:15px}
+.kopt .ktx small{font-size:12.5px;color:var(--muted)}
+.kopt .ktag{flex:none;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;border-radius:6px;padding:2px 7px;background:rgba(255,255,255,.1);color:var(--muted);white-space:nowrap}
+.kopt.on .ktag{background:var(--good);color:#0f2416}
+.kboxes .kopt .ktx small{display:none}
+.khelp{margin:0 2px 8px;font-size:13px;color:var(--muted)}
+.knet{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;background:rgba(255,255,255,.05);border-radius:12px;padding:8px 10px;font-size:14px}
+.knet p{margin:0}
+.knet small{color:var(--muted)}
+.ksleep .kopts{grid-template-columns:1fr 1fr}
+.ksleep .kopt{min-height:64px}
+@media (max-width:760px){
+  .kcols{grid-template-columns:minmax(0,1fr)}
+  .kwx .kt{font-size:24px}
+  .ksleep .kopts{grid-template-columns:1fr}
+}
+@media (max-width:420px){ .kboxes{grid-template-columns:1fr} }
+#useTip{position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);z-index:3;background:var(--glass2);border:1px solid var(--line);border-radius:12px;padding:7px 14px;font-size:15px;font-weight:600;display:none;align-items:center;gap:8px;pointer-events:none;white-space:nowrap}
+body.playing.use-on:not(.modal-on):not(.photo) #useTip{display:flex}
+body.touch #useTip{display:none!important}
+#useBtn{display:none;width:76px!important;height:76px!important;background:var(--ink);color:#12241e;border-color:var(--ink);font-weight:700;font-size:14px}
+body.use-on #useBtn{display:block}
+body.use-on #jumpBtn{display:none}
+#tempChip{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;background:var(--glass);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:14px;font-weight:600;pointer-events:none!important}
+#tempChip svg{width:18px;height:18px;flex:none}
+#tempChip .cb{width:34px;height:4px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;display:none}
+#tempChip .cb i{display:block;height:100%;width:100%;background:var(--amber);transform-origin:left;transform:scaleX(0)}
+#tempChip.cold{color:var(--amber);border-color:rgba(255,198,92,.5)}
+#tempChip.cold .cb{display:block}
+#tempChip.freeze{color:var(--bad);border-color:rgba(255,107,91,.55)}
+#tempChip.freeze .cb i{background:var(--bad)}
+body.touch #tempChip{min-height:42px;padding:0 9px;font-size:13px}
+/* atelier au bord de l'eau */
+.ws .wsfield{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;background:rgba(120,180,255,.1);border:1px solid rgba(120,180,255,.3);border-radius:12px;padding:6px 8px 6px 12px;font-size:14px;color:var(--muted)}
+.ws .wsfield b{color:var(--ink)}
+.ws .wsfield button{min-height:40px;font-size:14px}
+.catfield{margin:0 2px 8px;font-size:13px;color:#bcd6ff}
+.itag.home{background:rgba(120,180,255,.18);color:#cfe0ff}
+.item.away{opacity:.72}
+
 /* ---------- tactile ---------- */
 #touch{position:fixed;inset:0;z-index:2;display:none;touch-action:none}
 body.touch.playing #touch{display:block}
@@ -613,6 +674,7 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
       <li><b><span class="gl" data-a="move">ZQSD</span> · Maj · Espace</b></li><li>marcher · courir · sauter</li>
       <li><b>F</b></li><li>sortir ou ranger la canne</li>
       <li><b>Clic ou E</b></li><li>maintenir : lancer, mouliner · cliquer : ferrer</li>
+      <li><b>E</b></li><li>au chalet : ouvrir la porte, le coffre, dormir</li>
       <li><b>R · G</b></li><li>ramener la ligne, relâcher · garder le poisson</li>
       <li><b><span class="gl" data-a="lean"><kbd>Q</kbd><kbd>D</kbd></span> ou souris</b></li><li>pencher la canne pendant un combat</li>
       <li><b>B · J · T/Y</b></li><li>atelier de montage · carnet · heure</li>
@@ -623,6 +685,7 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
       <li><b><span class="gl" data-a="look"></span></b></li><li>regarder</li>
       <li><b><span class="gl" data-a="rod"></span> · <span class="gl" data-a="jump"></span></b></li><li>sortir ou ranger la canne · sauter (canne rangée)</li>
       <li><b><span class="gl" data-a="action"></span></b></li><li>maintenir : lancer, mouliner · appuyer : ferrer</li>
+      <li><b><span class="gl" data-a="use"></span></b></li><li>au chalet : ouvrir la porte, le coffre, dormir</li>
       <li><b><span class="gl" data-a="lean"></span></b></li><li>pencher la canne pendant un combat</li>
       <li><b><span class="gl" data-a="reel"></span> · <span class="gl" data-a="keep"></span></b></li><li>ramener la ligne, relâcher · garder le poisson</li>
       <li><b><span class="gl" data-a="bag"></span> · <span class="gl" data-a="journal"></span> · <span class="gl" data-a="hour"></span></b></li><li>atelier de montage · carnet · heure</li>
@@ -632,6 +695,7 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
       <li><b>Pouce gauche</b></li><li>se déplacer (à fond pour courir) · en combat : pencher la canne</li>
       <li><b>Glisser à droite</b></li><li>regarder</li>
       <li><b>Canne · gros bouton</b></li><li>sortir la canne · le gros bouton change de nom : Lancer, Ferrer, Mouliner</li>
+      <li><b>Au chalet</b></li><li>un bouton apparaît devant la porte, le coffre, le lit : touche-le</li>
     </ul>
     <p class="note">HTML + JavaScript avec Three.js (WebGL). Relief, poissons, textures et sons sont générés par le code. Ta progression reste dans ce navigateur.</p>
   </div>
@@ -641,6 +705,7 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
   <span id="fps"></span>
   <span id="baitChip"></span>
   <div id="lvlChip"><span id="lvlTxt">Niv. 1</span><span class="xpb"><i id="lvlFill"></i></span></div>
+  <div id="tempChip" aria-label="Température"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/></svg><span id="tempTxt"></span><span class="cb"><i id="coldFill"></i></span></div>
   <label class="time" id="timeBox"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="tl">Heure</span><span class="pop"><input id="hour" type="range" min="5.8" max="20.6" step="0.01" value="18.9" aria-label="Heure de la journée"></span><b id="hourVal"></b></label>
   <button id="journalBtn" aria-label="Carnet"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/><path d="M9 8h6"/></svg><span class="lb">Carnet</span></button>
   <button id="bagBtn" aria-label="Atelier de montage"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="15" cy="3.6" r="1.6"/><path d="M15 5.2V14a5 5 0 0 1-10 0v-3.5l3 3"/></svg><span class="lb">Montage</span></button>
@@ -652,6 +717,7 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
 <button id="photoExit" aria-label="Quitter le mode photo">×</button>
 
 <div id="crosshair"></div>
+<div id="useTip" role="status"></div>
 <div id="hint"></div>
 
 <div id="fishui">
@@ -689,6 +755,9 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
 <div id="bag" class="modal" hidden role="dialog" aria-label="Atelier de montage">
   <div class="mcard"><header><h2>Atelier de montage</h2><button data-close="bag">Fermer <span class="gl" data-a="closeBag"><kbd>B</kbd></span></button></header><div id="bbody"></div></div>
 </div>
+<div id="kit" class="modal" hidden role="dialog" aria-label="Chalet">
+  <div class="mcard"><header><h2>Coffre du chalet</h2><button data-close="kit">Fermer <span class="gl" data-a="close"><kbd>Échap</kbd></span></button></header><div id="kbody"></div></div>
+</div>
 
 <div id="touch">
   <div id="joy"><div id="knob"></div></div>
@@ -697,6 +766,7 @@ body.touch #hint{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 168px)}
     <button id="rodBtn">Canne</button>
     <button id="runBtn" class="norod-only" aria-pressed="false">Courir</button>
     <button id="jumpBtn" class="norod-only">Sauter</button>
+    <button id="useBtn" class="norod-only">Ouvrir</button>
     <button id="reelBtn" class="rod-only">Ramener</button>
     <button id="actBtn" class="rod-only">Action</button>
   </div>

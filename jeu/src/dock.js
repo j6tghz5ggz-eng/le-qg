@@ -9,7 +9,7 @@ import { rng } from './noise.js';
 const TILE = 1.1; // mètres couverts par une répétition de la texture de bois
 
 // Pavé dont la longueur est sur l'axe x (sens des fibres), UV mis à l'échelle en mètres.
-function piece(lx, ly, lz, uOff, vOff, tint) {
+export function piece(lx, ly, lz, uOff, vOff, tint) {
   const g = new THREE.BoxGeometry(lx, ly, lz);
   const uv = g.attributes.uv;
   const dims = [[lz, ly], [lz, ly], [lx, lz], [lx, lz], [lx, ly], [lx, ly]];
@@ -26,12 +26,14 @@ function piece(lx, ly, lz, uOff, vOff, tint) {
   return g;
 }
 
-function woodMaterial(tex) {
+// Matériau des pièces faites avec piece() : texture (bois, pierre…) décalée et teintée par pièce.
+// patch : modifications en plus (le chalet y ajoute la lueur du feu).
+export function surfaceMaterial(texA, texN, key = 'wood-v1', patch = null) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     patchCommon(shader);
-    shader.uniforms.tWoodA = { value: tex.woodA };
-    shader.uniforms.tWoodN = { value: tex.woodN };
+    shader.uniforms.tWoodA = { value: texA };
+    shader.uniforms.tWoodN = { value: texN };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aWood;\nvarying vec2 vWUv;\nvarying float vTint;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvWUv = uv + aWood.xy; vTint = aWood.z;');
@@ -59,10 +61,12 @@ function woodMaterial(tex) {
           vec3 mn = texture2D(tWoodN, vWUv).xyz * 2.0 - 1.0;
           normal = normalize(T * (mn.x * sc) + B * (mn.y * sc) + N0 * mn.z);
         }`);
+    if (patch) patch(shader);
   };
-  mat.customProgramCacheKey = () => 'wood-v1';
+  mat.customProgramCacheKey = () => key;
   return mat;
 }
+const woodMaterial = (tex) => surfaceMaterial(tex.woodA, tex.woodN);
 
 export function createDock(field, tex) {
   const r = rng(808);

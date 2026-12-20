@@ -9,6 +9,7 @@ import {
   RODS, REELS, LINES, FLOATS, HOOKS, LEADERS, SPOONS, BOMBETTES, PLOMBS, MODE_BAITS, BAIT_NAME, BAIT_LEVEL, PRESETS, DEFAULT_RIG,
   PARTS, NEEDS, naturalBait, partName, listFr, analyze, presetRig, sanitize, unlocked, lineKg, f1, fmtMm, fmtG, fmtKgS
 } from './fishing/tackle.js';
+import { boxFor, BOXES } from './gear.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NUM = new Set(['line', 'float', 'hook', 'spoon', 'bombette', 'plomb', 'lead', 'depth', 'drag']);
@@ -407,8 +408,10 @@ const sideSheet = () => typeof matchMedia === 'function' && matchMedia('(max-hei
 
 // ---------- l'atelier ----------
 export class Workshop {
-  constructor({ root, title, fishing, progress, isTouch, onEvent }) {
+  // place : { home() : le joueur est au chalet, go() : l'y emmener }
+  constructor({ root, title, fishing, progress, isTouch, onEvent, place }) {
     Object.assign(this, { root, title, fishing, progress, isTouch, onEvent: onEvent || (() => {}) });
+    this.place = place || { home: () => true, go: () => {} };
     this.rig = { ...progress.d.rig };
     this.g = null;          // guide en cours
     this.note = '';
@@ -424,6 +427,37 @@ export class Workshop {
   }
 
   get level() { return this.progress.level; }
+
+  // ---------- au chalet ou au bord de l'eau ----------
+  // Au chalet, tout le matériel est là. Ailleurs : canne, moulinet et fil restent ceux de la canne,
+  // et on ne monte que ce qui est dans le gilet (le guide, lui, apprend avec tout le matériel).
+  get field() { return !this.g && !this.place.home(); }
+  _away(k, v) {
+    if (!this.field) return null;
+    const cur = this.rig;
+    if (k === 'rod' || k === 'reel' || k === 'line') {
+      if (!this.off.includes(k) && String(cur[k]) === String(v)) return null;
+      return 'À l\'établi';
+    }
+    const box = boxFor(k, v);
+    if (!box || this.progress.packed(box)) return null;
+    if (k === 'term' && !this.off.includes('term') && this._isItemOn({ k, v: String(v) })) return null;
+    if (k !== 'term' && !this.off.includes(k) && String(cur[k]) === String(v)) return null;
+    return 'Au chalet';
+  }
+  // un montage tout prêt au bord de l'eau : il garde la canne, le moulinet et le fil
+  _fieldPreset(id) {
+    const r = presetRig(id, this.level, this.progress.d.gift);
+    if (!r) return { rig: null, why: null };
+    if (!this.field) return { rig: r, why: null };
+    if (['rod', 'reel', 'line'].some((p) => this.off.includes(p))) return { rig: null, why: 'Canne à finir à l\'établi' };
+    const m = { ...r, rod: this.rig.rod, reel: this.rig.reel, line: this.rig.line };
+    const need = [boxFor('mode', m.mode), naturalBait(m.mode) ? boxFor('hook', m.hook) : null, naturalBait(m.mode) ? boxFor('bait', m.bait) : null, boxFor('leader', m.leader)];
+    const miss = need.find((b) => b && !this.progress.packed(b));
+    if (miss) return { rig: null, why: `${BOXES[miss].short} au chalet` };
+    m.drag = Math.min(REELS[m.reel].maxDrag, Math.round(analyze(m).strength * 0.32 * 10) / 10);
+    return { rig: m, why: null };
+  }
   has(kind, v) { return unlocked(kind, v, this.level, this.progress.d.gift); }
   lockTxt(kind, v, lvl) {
     if (kind === 'spoon' && v === 1 && !this.progress.d.gift && this.level < 2) return 'Tuto ou niv. 2';
@@ -492,6 +526,7 @@ export class Workshop {
             <button class="primary wsguide" data-g="start" ${busy ? 'disabled' : ''}>${this.progress.d.guideDone ? '' : '<span class="new">Nouveau</span> '}<span class="lg">Guide de montage</span><span class="sh">Guide</span></button>
           </div>`}</div>
         ${busy ? `<p class="warn wsbusy">Ta ligne est à l'eau : ramène-la (${input.device === 'touch' ? '<b>Ramener</b>' : G('reel')}) pour changer ton montage.</p>` : ''}
+        ${this.field && !busy ? `<p class="wsfield"><span><b>Au bord de l'eau</b> : tu montes ce qu'il y a dans ton gilet. Canne, moulinet et fil se changent à l'établi du chalet.</span><button data-go="home">Aller au chalet</button></p>` : ''}
         <div class="wsgrid">
           <div class="wsslots" role="group" aria-label="Emplacements de la canne"></div>
           <div class="wsmid">
@@ -614,9 +649,10 @@ export class Workshop {
     let h = this._catHead(this._icon(p), `Canne ${this.progress.d.active + 1} · ${tune ? 'réglage' : on ? 'emplacement' : 'emplacement vide'}`, title);
     const help = HELP[p];
     h += `<p class="help">${typeof help === 'function' ? help(a) : help}</p>`;
+    if (this.field && ['rod', 'reel', 'line'].includes(p)) h += `<p class="catfield">${on ? 'Pour en changer' : 'Pour la monter'}, passe à l'établi du chalet.</p>`;
     if (b) h += `<div class="catblk"><span>Monte d'abord ${partName(b, r.mode)}.</span><button data-slot="${b}">${TITLE[b]}</button></div>`;
     if (tune) return h + (b ? '' : this._tune(p, a));
-    if (on && !b && p !== 'leader' && !busy) {
+    if (on && !b && p !== 'leader' && !busy && !(this.field && ['rod', 'reel', 'line'].includes(p))) {
       const parts = this._slotList().parts;
       const after = PARTS.filter((q) => this._dependsOn(q, p) && this._isOn(q) && parts.includes(q));
       const n = after.length, s = n > 1 ? 's' : '';
@@ -667,11 +703,12 @@ export class Workshop {
 
   _itemBtn(it, p, a, base, lockAll) {
     const on = this._isOn(p) && this._isItemOn(it);
+    const away = it.has && !on ? this._away(it.k, it.v) : null;
     let fit = null;
-    if (it.has && !lockAll && !this.g) fit = on ? this._fitOn(p, a) : this._fit(it.k, it.v, p, base);
+    if (it.has && !lockAll && !this.g && !away) fit = on ? this._fitOn(p, a) : this._fit(it.k, it.v, p, base);
     const mk = fit ? `<span class="fit ${fit.lvl}">${MARK[fit.lvl]} ${esc(fit.text)}</span>` : '';
-    const tag = on ? '<span class="itag">Monté</span>' : !it.has ? `<span class="itag lock">${esc(it.lock)}</span>` : '';
-    return `<button class="item${on ? ' on' : ''}${fit ? ' f-' + fit.lvl : ''}" data-k="${it.k}" data-v="${esc(it.v)}" ${!it.has || lockAll ? 'disabled' : ''}><span class="iic">${it.icon}</span><span class="itx"><b>${esc(it.name)}</b><em>${esc(it.stats)}</em>${it.desc ? `<small>${esc(it.desc)}</small>` : ''}${mk}</span>${tag}</button>`;
+    const tag = on ? '<span class="itag">Monté</span>' : !it.has ? `<span class="itag lock">${esc(it.lock)}</span>` : away ? `<span class="itag home">${esc(away)}</span>` : '';
+    return `<button class="item${on ? ' on' : ''}${fit ? ' f-' + fit.lvl : ''}${away ? ' away' : ''}" data-k="${it.k}" data-v="${esc(it.v)}" ${!it.has || lockAll || away ? 'disabled' : ''}><span class="iic">${it.icon}</span><span class="itx"><b>${esc(it.name)}</b><em>${esc(it.stats)}</em>${it.desc ? `<small>${esc(it.desc)}</small>` : ''}${mk}</span>${tag}</button>`;
   }
 
   // la pièce montée : ce que le moniteur en dit
@@ -728,9 +765,13 @@ export class Workshop {
   _catPresets() {
     const busy = this.fishing.busy, kb = input.device === 'kbm';
     let h = this._catHead(ico(ICON.presets), `Canne ${this.progress.d.active + 1}`, 'Montages tout prêts') + `<p class="help">${HELP.presets}</p><div class="items">`;
+    if (this.field) h += '<p class="catfield">Au bord de l\'eau, le montage se fait sur ta canne, ton moulinet et ton fil, avec les boîtes de ton gilet.</p>';
     h += PRESETS.map((p, i) => {
-      const ok = !!presetRig(p.id, this.level, this.progress.d.gift);
-      return `<button class="item pre" data-preset="${p.id}" ${ok && !busy ? '' : 'disabled'}><span class="iic">${ico(ICON[PRE_ICON[p.id]])}</span><span class="itx"><b>${kb ? `<kbd>${i + 1}</kbd> ` : ''}${esc(p.name)}</b><small>${esc(p.desc)}</small></span>${ok ? '' : '<span class="itag lock">Verrouillé</span>'}</button>`;
+      const unl = !!presetRig(p.id, this.level, this.progress.d.gift);
+      const fp = unl ? this._fieldPreset(p.id) : { rig: null, why: null };
+      const ok = !!fp.rig;
+      const tag = !unl ? '<span class="itag lock">Verrouillé</span>' : fp.why ? `<span class="itag home">${esc(fp.why)}</span>` : '';
+      return `<button class="item pre${fp.why ? ' away' : ''}" data-preset="${p.id}" ${ok && !busy ? '' : 'disabled'}><span class="iic">${ico(ICON[PRE_ICON[p.id]])}</span><span class="itx"><b>${kb ? `<kbd>${i + 1}</kbd> ` : ''}${esc(p.name)}</b><small>${esc(p.desc)}</small></span>${tag}</button>`;
     }).join('');
     return h + '</div>';
   }
@@ -969,6 +1010,7 @@ export class Workshop {
   set(k, v) {
     if (this.fishing.busy) return;
     if (!this.g && this._blocked(k)) return;
+    if (this._away(k, v)) return;
     const wasOff = !this.g && PARTS.includes(k) && this.off.includes(k);
     this._mutate(this.rig, k, v);
     if (this.g) { this.g.touched[k === 'term' ? TERM_KEY[this.rig.mode] : k] = true; this.g.msg = ''; }
@@ -991,6 +1033,7 @@ export class Workshop {
   // retire une pièce, et celles qui étaient montées dessus
   remove(p) {
     if (this.fishing.busy || this.g || !PARTS.includes(p)) return;
+    if (this.field && ['rod', 'reel', 'line'].includes(p)) return;
     const off = new Set(this.off);
     off.add(p);
     for (const q of PARTS) if (this._dependsOn(q, p)) off.add(q);
@@ -1033,7 +1076,7 @@ export class Workshop {
 
   preset(id) {
     if (this.fishing.busy || this.g) return false;
-    const r = presetRig(id, this.level, this.progress.d.gift);
+    const r = this._fieldPreset(id).rig;
     if (!r) return false;
     this.rig = r;
     this.progress.setOff([], false);
@@ -1120,6 +1163,7 @@ export class Workshop {
     const b = t.closest('button');
     if (!b || b.disabled) return;
     const d = b.dataset;
+    if (d.go === 'home') { this.place.go(); return; }
     if (d.g === 'start') { this.startGuide(); return; }
     if (d.g === 'quit') { this.quitGuide(); return; }
     if (d.g === 'next') { this.nextStep(); return; }

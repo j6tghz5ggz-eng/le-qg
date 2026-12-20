@@ -142,6 +142,34 @@ export class Ambience {
     this._noise(t, 0.12, 'highpass', 2500, 0.7, 0.25, 0.002);
     this._tone(t, 2400, 300, 0.25, 0.05, 'triangle');
   }
+  // porte en bois qui grince (ouverture) ou claque doucement (fermeture)
+  door(open) {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    if (open) {
+      const f = this._noise(t, 0.55, 'bandpass', 520, 9, 0.05, 0.08);
+      f.frequency.setValueAtTime(420, t);
+      f.frequency.linearRampToValueAtTime(760, t + 0.3);
+      f.frequency.linearRampToValueAtTime(560, t + 0.5);
+      this._tone(t + 0.02, 310, 360, 0.4, 0.012, 'sawtooth');
+    } else {
+      this._noise(t + 0.25, 0.18, 'lowpass', 380, 0.8, 0.2, 0.003);
+      this._tone(t + 0.25, 140, 70, 0.16, 0.06, 'sine');
+    }
+  }
+  // couvercle du coffre, froissement de vêtements
+  thud(vol = 1) {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    this._noise(t, 0.14, 'lowpass', 500, 0.7, 0.12 * vol, 0.004);
+    this._tone(t, 180, 90, 0.12, 0.04 * vol);
+  }
+  rustle() {
+    if (!this._ok()) return;
+    const t = this.ctx.currentTime;
+    this._noise(t, 0.22, 'highpass', 1800, 0.6, 0.035, 0.03);
+  }
+
   // petites mélodies d'interface : 'step' (tuto), 'catch', 'level', 'bite', 'fail'
   chime(kind) {
     if (!this._ok()) return;

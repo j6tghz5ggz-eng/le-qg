@@ -19,8 +19,22 @@ export const U = {
   uFogDensity: { value: 1 / 5200 },
   uFogFalloff: { value: 1 / 140 },
   uCamPos: { value: new THREE.Vector3() },
-  uPlayer: { value: new THREE.Vector3() }
+  uPlayer: { value: new THREE.Vector3() },
+  // lampe frontale du pêcheur : un cône de lumière calculé dans chaque matériau (0 = éteinte, rien ne coûte)
+  uLampPos: { value: new THREE.Vector3() },
+  uLampDir: { value: new THREE.Vector3(0, 0, -1) },
+  uLampI: { value: 0 }
 };
+
+const LAMP = /* glsl */`
+  if (uLampI > 0.0) {
+    vec3 lv = uLampPos - vW; float ld = max(length(lv), 1e-3); vec3 lw = lv / ld;
+    float cone = smoothstep(0.8, 0.95, dot(-lw, uLampDir));
+    float att = uLampI * cone / (1.0 + 0.07 * ld * ld) * (1.0 - smoothstep(18.0, 30.0, ld));
+    vec3 lvv = normalize((viewMatrix * vec4(lw, 0.0)).xyz);
+    reflectedLight.directDiffuse += BRDF_Lambert(material.diffuseColor) * saturate(dot(geometryNormal, lvv)) * att * vec3(1.0, 0.93, 0.82);
+  }
+`;
 
 const f = (x) => x.toFixed(4);
 
@@ -95,7 +109,7 @@ function lightsBegin({ translucency, noSunVis }) {
       }`;
     chunk = chunk.slice(0, idx + call.length) + add + chunk.slice(idx + call.length);
   }
-  return (noSunVis ? 'float sunVisF = 1.0;\n' : 'float sunVisF = sunVisAt(vW);\n') + chunk;
+  return (noSunVis ? 'float sunVisF = 1.0;\n' : 'float sunVisF = sunVisAt(vW);\n') + chunk + LAMP;
 }
 
 const NORMAL_BEGIN_NOFLIP = THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '');
@@ -110,13 +124,14 @@ export function patchCommon(shader, opts = {}) {
   u.uSunVis = U.uSunVis;
   u.uFogAway = U.uFogAway; u.uFogSide = U.uFogSide; u.uFogSun = U.uFogSun;
   u.uSunDir = U.uSunDir; u.uFogDensity = U.uFogDensity; u.uFogFalloff = U.uFogFalloff;
+  u.uLampPos = U.uLampPos; u.uLampDir = U.uLampDir; u.uLampI = U.uLampI;
 
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vW;')
     .replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS_VERT);
 
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + GLSL_WORLD + GLSL_SUNVIS + GLSL_FOG_PARS)
+    .replace('#include <common>', '#include <common>\nvarying vec3 vW;\nuniform vec3 uLampPos, uLampDir;\nuniform float uLampI;\n' + GLSL_WORLD + GLSL_SUNVIS + GLSL_FOG_PARS)
     .replace('#include <lights_fragment_begin>', lightsBegin(opts))
     .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vW);');
 

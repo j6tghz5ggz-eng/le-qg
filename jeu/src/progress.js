@@ -2,6 +2,7 @@
 // montage de la canne, seau à vifs et tutoriel.
 import { SPECIES, SPECIES_BY_ID, LEVELS, levelOf, CHALLENGES } from './fishing/species.js';
 import { DEFAULT_RIG, PARTS, presetRig, sanitize, unlocked, unlockNames, requiredParts } from './fishing/tackle.js';
+import { DEFAULT_KIT, sanitizeKit, VEST_SLOTS, BOXES, KEEPNET_MAX } from './gear.js';
 
 const KEY = 'lac-peche-v1';
 const VIF_MAX = 12;
@@ -15,6 +16,8 @@ function fresh() {
     // porte-cannes : chaque canne garde son montage ; off = emplacements vides
     setups: [{ rig: { ...DEFAULT_RIG }, off: [] }, emptySetup(), emptySetup()], active: 0,
     gift: false, challenges: {},
+    // équipement (voir gear.js) et poissons gardés vivants dans la bourriche
+    kit: JSON.parse(JSON.stringify(DEFAULT_KIT)), keepnet: [],
     tuto: 0, tutoDone: false, log: []
   };
 }
@@ -38,6 +41,9 @@ export class Progress {
       }
     } catch (e) { /* stockage indisponible : la partie n'est pas sauvegardée */ }
     this._setups();
+    this.d.kit = sanitizeKit(this.d.kit);
+    if (!Array.isArray(this.d.keepnet)) this.d.keepnet = [];
+    this.d.keepnet = this.d.keepnet.filter((f) => f && SPECIES_BY_ID[f.id]).slice(0, KEEPNET_MAX);
     this._vifGift();
   }
 
@@ -103,6 +109,51 @@ export class Progress {
     return this.d.rig;
   }
 
+  // ---------- équipement ----------
+  get kit() { return this.d.kit; }
+  wears(id) { return this.d.kit.wear.includes(id); }
+  carries(id) { return this.d.kit.carry.includes(id); }
+  packed(box) { return !box || this.d.kit.boxes.includes(box); }
+  setFeet(id) { this.d.kit.feet = id; this.d.kit = sanitizeKit(this.d.kit); this.save(); }
+  toggleKit(list, id) {
+    const a = this.d.kit[list];
+    const i = a.indexOf(id);
+    if (i >= 0) a.splice(i, 1);
+    else {
+      if (list === 'boxes' && (a.length >= VEST_SLOTS || !BOXES[id])) return false;
+      a.push(id);
+    }
+    this.d.kit = sanitizeKit(this.d.kit);
+    this.save();
+    return true;
+  }
+
+  // ---------- bourriche ----------
+  // Les poissons gardés y restent vivants ; les relâcher ensemble rapporte le bonus de relâche.
+  get keepnetFull() { return this.d.keepnet.length >= KEEPNET_MAX; }
+  releaseKeepnet() {
+    const d = this.d, n = d.keepnet.length;
+    if (!n) return null;
+    const before = new Set(unlockNames(this.level, d.gift)), lvlBefore = this.level;
+    let xp = 0, kg = 0;
+    for (const f of d.keepnet) { xp += Math.max(1, Math.round(f.xp * 0.25)); kg += f.kg; }
+    d.xp += xp;
+    d.kept = Math.max(0, d.kept - n);
+    d.released += n;
+    for (const e of d.log) if (e.net) { e.kept = false; delete e.net; }
+    d.keepnet = [];
+    const done = [];
+    if (d.released >= 5 && !d.challenges.release5) {
+      d.challenges.release5 = true;
+      const c = CHALLENGES.find((cc) => cc.id === 'release5');
+      d.xp += c.xp; done.push(c);
+    }
+    const unlocked = unlockNames(this.level, d.gift).filter((x) => !before.has(x));
+    const vifGift = this._vifGift();
+    this.save();
+    return { n, xp, kg, done, levelUp: this.level > lvlBefore ? this.level : 0, unlocked, vifGift };
+  }
+
   // Enregistre une prise. Renvoie le détail affiché sur la fiche.
   addCatch(fish, kept, ctx) {
     const d = this.d, sp = fish.sp;
@@ -146,12 +197,16 @@ export class Progress {
     if (SPECIES.filter((x) => !x.legendary).every((x) => d.journal[x.id])) win('all2');
     if (sp.id === 'reine') win('queen');
 
-    d.log.unshift({ id: sp.id, kg: +fish.kg.toFixed(3), cm: Math.round(fish.cm), kept });
+    // un poisson gardé (pas un vif) part dans la bourriche si on l'a emportée
+    const net = kept && !vif && ctx.keepnet && d.keepnet.length < KEEPNET_MAX;
+    if (net) d.keepnet.push({ id: sp.id, kg: +fish.kg.toFixed(3), cm: Math.round(fish.cm), xp });
+
+    d.log.unshift({ id: sp.id, kg: +fish.kg.toFixed(3), cm: Math.round(fish.cm), kept, ...(net ? { net: true } : {}) });
     d.log.length = Math.min(d.log.length, 12);
     const unlocked = unlockNames(this.level, d.gift).filter((x) => !before.has(x));
     const vifGift = this._vifGift();
     this.save();
-    return { xp, newSpecies, record, done, levelUp: this.level > lvlBefore ? this.level : 0, unlocked, vif, vifGift, vifs: d.vifs };
+    return { xp, newSpecies, record, done, levelUp: this.level > lvlBefore ? this.level : 0, unlocked, vif, vifGift, vifs: d.vifs, net, netN: d.keepnet.length };
   }
 
   // Défi « Monteur » : guide de l'atelier terminé.
