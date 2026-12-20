@@ -176,6 +176,18 @@ export function sanitize(rig, level, gift) {
   return r;
 }
 
+// ---------- emplacements de la canne ----------
+// Chaque pièce se monte sur un emplacement. « term » est le bout de ligne : flotteur, plomb de fond,
+// cuillère ou bombette (c'est lui qui donne la technique). Une pièce se monte après celle dont elle dépend.
+export const PARTS = ['rod', 'reel', 'line', 'term', 'hook', 'bait'];
+export const NEEDS = { rod: null, reel: 'rod', line: 'reel', term: 'line', leader: 'line', hook: 'term', bait: 'hook', lead: 'term', depth: 'term', drag: 'reel' };
+export const naturalBait = (mode) => mode === 'flotteur' || mode === 'fond';
+export const requiredParts = (mode) => (naturalBait(mode) ? PARTS : PARTS.slice(0, 4));
+const TERM_NAME = { flotteur: 'le flotteur', fond: 'le plomb', leurre: 'la cuillère', bombette: 'la bombette' };
+const PART_NAME = { rod: 'la canne', reel: 'le moulinet', line: 'le fil', leader: 'le bas de ligne', hook: 'l\'hameçon', bait: 'l\'appât', lead: 'la plombée', depth: 'la profondeur', drag: 'le frein' };
+export const partName = (p, mode) => (p === 'term' ? TERM_NAME[mode] || 'le bout de ligne' : PART_NAME[p]);
+export const listFr = (a) => (a.length < 2 ? a[0] || '' : a.slice(0, -1).join(', ') + ' et ' + a[a.length - 1]);
+
 export function baitOf(rig) {
   return rig.mode === 'leurre' ? 'cuillere' : rig.mode === 'bombette' ? 'mouche' : rig.bait;
 }

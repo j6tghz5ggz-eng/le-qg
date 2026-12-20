@@ -154,8 +154,8 @@ const STEPS = [
   },
   {
     id: 'bait', title: 'L\'atelier de montage',
-    d: `Ici, tu montes ta canne toi-même : moulinet, fil, flotteur, plombs, hameçon, appât, frein… Appuie sur ${G('bag')} pour ouvrir l'<b>atelier de montage</b> et suis le guide <b>Apprendre à monter sa canne</b>. Si ta ligne est à l'eau, ramène-la d'abord avec ${G('reel')}.`,
-    t: 'Ici, tu montes ta canne toi-même. Touche l\'<b>hameçon</b> en haut pour ouvrir l\'atelier de montage, puis suis le guide <b>Apprendre à monter sa canne</b>. Ramène d\'abord ta ligne si elle est à l\'eau.',
+    d: `Ici, tu montes ta canne toi-même : moulinet, fil, flotteur, plombs, hameçon, appât, frein… Appuie sur ${G('bag')} pour ouvrir l'<b>atelier de montage</b>, puis sur <b>Guide de montage</b> : il t'apprend à monter ta canne pièce par pièce. Si ta ligne est à l'eau, ramène-la d'abord avec ${G('reel')}.`,
+    t: 'Ici, tu montes ta canne toi-même. Touche l\'<b>hameçon</b> en haut pour ouvrir l\'atelier de montage, puis sur <b>Guide</b> : il t\'apprend à monter ta canne pièce par pièce. Ramène d\'abord ta ligne si elle est à l\'eau.',
     highlight: '#bagBtn',
     // la cuillère est offerte dès maintenant : son montage tout prêt sera déjà dans l'atelier
     enter: (T) => { if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); } },
@@ -163,9 +163,9 @@ const STEPS = [
   },
   {
     id: 'lure', title: 'Pêcher au leurre',
-    d: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${G('bag')}) et choisis le montage tout prêt <b>Cuillère</b> (touche ${kbd('3')}). Lance-la, puis <b>maintiens ${G('action')} pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et appuie à nouveau pour ferrer.`,
-    p: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${G('bag')}) et choisis le montage tout prêt <b>Cuillère</b>. Lance-la, puis <b>maintiens ${G('action')} pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et appuie à nouveau pour ferrer.`,
-    t: 'Cadeau : une <b>cuillère tournante</b> ! Dans l\'atelier (l\'hameçon en haut), choisis le montage <b>Cuillère</b>. Lance-la, puis <b>maintiens Mouliner pour la ramener doucement</b>. Si ça tape, relâche et touche <b>Ferrer</b>.',
+    d: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${G('bag')}), puis <b>Montages tout prêts</b> et <b>Cuillère</b> (ou la touche ${kbd('3')}). Lance-la, puis <b>maintiens ${G('action')} pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et appuie à nouveau pour ferrer.`,
+    p: `Cadeau : une <b>cuillère tournante</b> ! Ouvre l'atelier (${G('bag')}), puis <b>Montages tout prêts</b> et <b>Cuillère</b>. Lance-la, puis <b>maintiens ${G('action')} pour mouliner doucement</b> : un leurre doit bouger pour attirer les carnassiers. Si ça tape, relâche et appuie à nouveau pour ferrer.`,
+    t: 'Cadeau : une <b>cuillère tournante</b> ! Dans l\'atelier (l\'hameçon en haut), touche <b>Tout prêts</b> puis <b>Cuillère</b>. Lance-la, puis <b>maintiens Mouliner pour la ramener doucement</b>. Si ça tape, relâche et touche <b>Ferrer</b>.',
     enter: (T) => {
       if (!T.progress.d.gift) { T.progress.d.gift = true; T.progress.save(); }
       T.toast('Cadeau : une cuillère tournante !');

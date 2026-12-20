@@ -1,7 +1,7 @@
 // Interface de pêche : consignes, jauge de lancer, tension, messages, fiche de prise et carnet.
 // L'atelier de montage est dans workshop.js.
 import { SPECIES, CHALLENGES, fmtKg, fmtCm } from './species.js';
-import { summary } from './tackle.js';
+import { summary, partName, listFr } from './tackle.js';
 import { input, G } from '../input.js';
 
 const $ = (id) => document.getElementById(id);
@@ -150,7 +150,9 @@ export class FishHud {
     this.el.lvl.title = next ? `${p.d.xp} / ${next} XP` : `${p.d.xp} XP`;
   }
 
-  bait(rig, vifs) {
+  bait(rig, vifs, miss = []) {
+    this.el.bait.classList.toggle('bad', miss.length > 0);
+    if (miss.length) { this.el.bait.textContent = miss.includes('rod') ? 'Porte-canne vide' : 'Canne pas prête : il manque ' + listFr(miss.map((p) => partName(p, rig.mode))); return; }
     this.el.bait.textContent = summary(rig) + (rig.mode === 'flotteur' && rig.bait === 'alevin' ? ` · ${vifs} vif${vifs > 1 ? 's' : ''}` : '');
   }
 

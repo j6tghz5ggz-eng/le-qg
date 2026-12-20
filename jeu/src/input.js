@@ -275,8 +275,10 @@ export class Input {
   }
 
   _cands(root) {
-    return [...root.querySelectorAll('button, [data-nav]')].filter((el) => !el.disabled && el.getClientRects().length > 0 && !el.closest('[hidden]') && getComputedStyle(el).visibility !== 'hidden');
+    return [...root.querySelectorAll('button, [data-nav]')].filter((el) => !el.disabled && el.getClientRects().length > 0 && !el.closest('[hidden], [inert]') && getComputedStyle(el).visibility !== 'hidden');
   }
+  // mettre la manette sur un bouton précis (après un redessin de l'atelier, par exemple)
+  focusEl(el) { if (el) this._focus(el); }
   _focus(el) {
     if (this.nav.el && this.nav.el !== el) this.nav.el.classList.remove('padfocus');
     el.classList.add('padfocus');

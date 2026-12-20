@@ -62,6 +62,11 @@ La qualité (Basse / Moyenne / Haute) se règle dans le menu. La résolution bai
 
 Touche **B** (ou l'icône hameçon) : c'est là que tu montes ta ligne, pièce par pièce. Un schéma montre chaque réglage en direct : le flotteur qui se couche ou qui coule, les plombs, la profondeur de l'appât, le fil qui passe dans les anneaux.
 
+- **Le porte-cannes** garde trois cannes, chacune avec son montage. Un voyant donne son état : blanc, l'emplacement est vide ; rouge, il manque des pièces ; vert, elle est prête à pêcher. Une canne qui n'est pas prête ne lance pas.
+- **Les emplacements** de la canne : canne, moulinet, fil, bout de ligne (flotteur, plomb de fond, cuillère ou bombette), bas de ligne, hameçon et appât, puis les réglages (plombée, profondeur, frein). Une pièce se monte après celle qui la porte : le moulinet sur la canne, le fil sur le moulinet, etc. On peut retirer une pièce, et ce qui était monté dessus part avec.
+- **Le catalogue** montre les pièces qui vont sur l'emplacement choisi, avec leurs chiffres et un badge : compatible, à revoir, problème, ou le souci qu'elle règle.
+- **Sur ordinateur**, trois colonnes : emplacements, schéma et jauges, catalogue. **Sur téléphone**, le catalogue s'ouvre en panneau par-dessus (en bas debout, à droite couché), et le schéma reste visible au-dessus.
+
 | Pièce | Ce qu'elle change |
 |---|---|
 | Canne (bambou 3 m, lancer 2,4 m, carbone 3,6 m, feeder 3,6 m) | sa **puissance** (par exemple 2 à 12 g) est le poids qu'elle lance bien. Trop léger, elle lance court ; trop lourd, le montage casse au lancer. Le feeder a un scion très sensible qui montre les touches au fond |
@@ -76,7 +81,7 @@ Touche **B** (ou l'icône hameçon) : c'est là que tu montes ta ligne, pièce p
 | Appât | ver, asticots, maïs, bouillette, ou alevin vivant (le vif) pour le brochet. Chaque appât a ses poissons et son hameçon : petit pour l'asticot, gros pour la bouillette. Garder un petit gardon ou une petite perche remplit le seau à vifs |
 | Frein | il doit glisser avant que le fil casse. La règle : **un tiers** de la solidité. En combat, un trait blanc le montre sur la jauge de tension |
 
-Les **conseils du moniteur** expliquent ce qui va et ce qui ne va pas. Sept **montages tout prêts** (gardon, perche, cuillère, brochet au vif, truite à la mouche, carpe au fond, chevesne à l'asticot) s'adaptent au matériel débloqué. Le guide **Apprendre à monter sa canne** fait tout monter dans l'ordre : canne, moulinet, fil, anneaux, flotteur, plombs, bas de ligne, hameçon, appât, profondeur et frein.
+Les **conseils du moniteur** expliquent ce qui va et ce qui ne va pas. Sept **montages tout prêts** (gardon, perche, cuillère, brochet au vif, truite à la mouche, carpe au fond, chevesne à l'asticot) s'adaptent au matériel débloqué. Le **Guide de montage** fait tout monter dans l'ordre : canne, moulinet, fil, anneaux, flotteur, plombs, bas de ligne, hameçon, appât, profondeur et frein.
 
 ## Les poissons
 
@@ -126,14 +131,14 @@ npm run build      # version finale, compressée
 | `src/fishing/fight.js` | physique du combat : tension, frein, rushs, sauts, fatigue |
 | `src/fishing/species.js` | espèces, appâts, niveaux et défis |
 | `src/fishing/tackle.js` | matériel et montage : effets sur le lancer, la solidité, la discrétion, conseils, montages tout prêts |
-| `src/workshop.js` | atelier de montage : schéma, jauges, pièces, guide pas à pas |
+| `src/workshop.js` | atelier de montage : porte-cannes, emplacements, catalogue avec compatibilité, schéma, jauges, guide pas à pas (trois colonnes sur ordinateur, panneau sur téléphone) |
 | `src/fishing/rod.js` | canne en main : flexion, anneaux, moulinet animé, fil, bouchon, cuillère, mouche, bombette, starlite |
 | `src/fishing/rodmodel.js` | modèles détaillés des quatre cannes et des quatre moulinets : poignée liège ou EVA, porte-moulinet, ligatures, anneaux, scion, textures (carbone tissé, bambou, vernis) |
 | `src/fishing/fishmesh.js` | poissons procéduraux et leur robe |
 | `src/fishing/effects.js` | ronds dans l'eau et éclaboussures |
 | `src/fishing/hud.js` | jauges, fiche de prise, carnet, barre des touches qui change selon l'action (Lancer, Ferrer, Mouliner) |
 | `src/tutorial.js` | tutoriel guidé |
-| `src/progress.js` | sauvegarde : expérience, records, défis, montage, seau à vifs |
+| `src/progress.js` | sauvegarde : expérience, records, défis, porte-cannes (trois montages et leurs emplacements vides), seau à vifs |
 | `src/dock.js` | ponton en bois |
 | `src/heightmap.js` | forme du relief (collines, lac, montagnes), ombres portées des montagnes |
 | `src/terrain.js` | maillage et matériau du sol (herbe, roche, galets, neige, berge mouillée) |

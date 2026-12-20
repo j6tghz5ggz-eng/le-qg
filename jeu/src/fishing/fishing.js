@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { G } from '../input.js';
 import { BAITS, speciesWeights, pickSpecies, rollFish, timeFactor, SPECIES_BY_ID } from './species.js';
-import { RODS, DEFAULT_RIG, analyze, baitOf, speciesMod, unhookRisk, f1 } from './tackle.js';
+import { RODS, DEFAULT_RIG, analyze, baitOf, speciesMod, unhookRisk, f1, partName, listFr } from './tackle.js';
 import { Fight } from './fight.js';
 import { Tackle } from './rod.js';
 import { makeFish } from './fishmesh.js';
@@ -80,7 +80,26 @@ export class Fishing {
   // Montage de départ (tutoriel, nouvelle partie) : flotteur 2 g, ver, hameçon n°12.
   useStarterRig() {
     if (this.busy) return false;
+    this.progress.setOff([], false);
     return this.setRig({ ...DEFAULT_RIG, rod: this.progress.has('rod', this.rig.rod) ? this.rig.rod : 'bambou' });
+  }
+
+  // Porte-cannes : prendre en main une autre canne (ligne ramenée seulement).
+  selectSetup(i) {
+    if (this.busy) return false;
+    const r = this.progress.selectSetup(i);
+    if (this.state === 'ready' && this.progress.setup.off.includes('rod')) { this._set('off'); this.emit('rod', false); }
+    this.setRig(r, true);
+    return true;
+  }
+
+  // Ce qui manque pour pêcher avec la canne en main (null si elle est prête).
+  notReady() {
+    const miss = this.progress.missing();
+    if (!miss.length) return null;
+    if (miss.includes('rod')) return { text: 'Ce porte-canne est vide : monte une canne dans l\'atelier', html: `Ce porte-canne est vide : monte une canne dans l'atelier ${G('bag')}` };
+    const what = listFr(miss.map((p) => partName(p, this.rig.mode)));
+    return { text: `Canne pas prête : il manque ${what}`, html: `Canne pas prête : il manque ${what}. Finis le montage dans l'atelier ${G('bag')}` };
   }
 
   refreshGear() { this.gear = analyze(this.rig, { vifs: this.progress.d.vifs }); }
@@ -102,6 +121,7 @@ export class Fishing {
   // ---------- commandes ----------
   toggleRod() {
     if (this.state === 'off') {
+      if (this.progress.setup.off.includes('rod')) { this.emit('toast', { ...this.notReady(), kind: 'warn', dur: 3.5 }); return; }
       this.tackle.setVisible(true);
       this.tackle.pose.lift = 1;
       this.term.copy(this.tackle.tip);
@@ -123,6 +143,8 @@ export class Fishing {
     const s = this.state;
     if (s === 'off') { this.emit('toast', { text: 'Sors d\'abord ta canne', html: `Sors d'abord ta canne ${G('rod')}`, kind: 'info' }); return; }
     if (s === 'ready') {
+      const nr = this.notReady();
+      if (nr) { this.emit('toast', { ...nr, kind: 'warn', dur: 4 }); return; }
       if (this.baitId === 'alevin' && this.progress.d.vifs <= 0) {
         this.emit('toast', { text: 'Ton seau à vifs est vide ! Garde de petits gardons ou de petites perches, ou change de montage dans l\'atelier.', kind: 'warn', dur: 4 });
         return;

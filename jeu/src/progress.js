@@ -1,15 +1,19 @@
 // Progression du pêcheur, gardée dans le navigateur : carnet, records, XP, niveaux, défis,
 // montage de la canne, seau à vifs et tutoriel.
 import { SPECIES, SPECIES_BY_ID, LEVELS, levelOf, CHALLENGES } from './fishing/species.js';
-import { DEFAULT_RIG, presetRig, sanitize, unlocked, unlockNames } from './fishing/tackle.js';
+import { DEFAULT_RIG, PARTS, presetRig, sanitize, unlocked, unlockNames, requiredParts } from './fishing/tackle.js';
 
 const KEY = 'lac-peche-v1';
 const VIF_MAX = 12;
+export const RACK = 3;          // cannes sur le porte-cannes
+const emptySetup = () => ({ rig: { ...DEFAULT_RIG }, off: [...PARTS] });
 
 function fresh() {
   return {
     xp: 0, journal: {}, kept: 0, released: 0, catches: 0,
     rig: { ...DEFAULT_RIG }, vifs: 0, vifGift: false, guideDone: false,
+    // porte-cannes : chaque canne garde son montage ; off = emplacements vides
+    setups: [{ rig: { ...DEFAULT_RIG }, off: [] }, emptySetup(), emptySetup()], active: 0,
     gift: false, challenges: {},
     tuto: 0, tutoDone: false, log: []
   };
@@ -29,10 +33,26 @@ export class Progress {
           this.d.rig = presetRig(preset, this.level, this.d.gift) || { ...DEFAULT_RIG };
           if (old.rod === 'carbone' && this.level >= 4) this.d.rig.rod = 'carbone';
         }
+        // sauvegardes d'avant le porte-cannes : le montage devient la canne 1
+        if (!Array.isArray(old.setups)) this.d.setups = null;
       }
     } catch (e) { /* stockage indisponible : la partie n'est pas sauvegardée */ }
-    this.d.rig = sanitize(this.d.rig, this.level, this.d.gift);
+    this._setups();
     this._vifGift();
+  }
+
+  // Anciennes sauvegardes : le montage devient la canne 1, les deux autres emplacements sont vides.
+  _setups() {
+    const d = this.d;
+    if (!Array.isArray(d.setups) || !d.setups.length) d.setups = [{ rig: d.rig, off: [] }];
+    while (d.setups.length < RACK) d.setups.push(emptySetup());
+    d.setups.length = RACK;
+    d.setups = d.setups.map((s) => ({
+      rig: sanitize(s && s.rig, this.level, d.gift),
+      off: (s && Array.isArray(s.off) ? s.off : []).filter((p, i, a) => PARTS.includes(p) && a.indexOf(p) === i)
+    }));
+    d.active = Math.max(0, Math.min(RACK - 1, d.active | 0));
+    d.rig = d.setups[d.active].rig;
   }
 
   save() {
@@ -60,7 +80,26 @@ export class Progress {
 
   setRig(rig, save = true) {
     this.d.rig = sanitize(rig, this.level, this.d.gift);
+    this.setup.rig = this.d.rig;
     if (save) this.save();
+    return this.d.rig;
+  }
+
+  // ---------- porte-cannes ----------
+  get setup() { return this.d.setups[this.d.active]; }
+  // pièces obligatoires qui manquent sur la canne en main
+  missing(i = this.d.active) {
+    const s = this.d.setups[i];
+    return requiredParts(s.rig.mode).filter((p) => s.off.includes(p));
+  }
+  setOff(off, save = true) {
+    this.setup.off = PARTS.filter((p) => off.includes(p));
+    if (save) this.save();
+  }
+  selectSetup(i) {
+    this.d.active = Math.max(0, Math.min(RACK - 1, i | 0));
+    this.d.rig = this.setup.rig;
+    this.save();
     return this.d.rig;
   }
 

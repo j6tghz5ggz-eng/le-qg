@@ -139,7 +139,7 @@ async function boot() {
   S.fishing.on(onFishEvent);
   S.player.onJump = () => S.tuto.event('jump');
   S.hud.level(S.progress);
-  S.hud.bait(S.fishing.rig, S.progress.d.vifs);
+  S.hud.bait(S.fishing.rig, S.progress.d.vifs, S.progress.missing());
   updateMenuButtons();
 
   setHour(parseFloat(ui.hour.value));
@@ -372,10 +372,10 @@ function onFishEvent(name, data) {
     H.cardResult(data);
     H.level(S.progress);
     if (data.levelUp) H.toast(`Niveau ${data.levelUp} !`, 'gift', 3);
-    H.bait(S.fishing.rig, S.progress.d.vifs);
+    H.bait(S.fishing.rig, S.progress.d.vifs, S.progress.missing());
     if (S.hud.isOpen('bag')) S.workshop.render();
   }
-  if (name === 'gear' || name === 'run') H.bait(S.fishing.rig, S.progress.d.vifs);
+  if (name === 'gear' || name === 'run') H.bait(S.fishing.rig, S.progress.d.vifs, S.progress.missing());
   if (name === 'state' && (data === 'ready' || data === 'waiting') && S.hud.isOpen('bag')) S.workshop.render();
   S.tuto.event(name, data);
 }
@@ -556,7 +556,7 @@ const letter = (e, l) => (e.key && e.key.length === 1 && /[a-z]/i.test(e.key)) ?
 
 addEventListener('keydown', (e) => {
   if (!S.started) return;
-  if (e.code === 'Escape' && !S.paused && !S.player.locked) { if (anyModal()) closeModals(); else pause(); return; }
+  if (e.code === 'Escape' && !S.paused && !S.player.locked) { if (anyModal()) { if (!S.workshop.back()) closeModals(); } else pause(); return; }
   if (S.paused) return;
   if (S.tuto.key(e.code, letter(e, 'p'))) { e.preventDefault(); return; }
   const F = S.fishing;
@@ -610,7 +610,7 @@ function padUpdate(dt) {
     if (I.pressed('MENU')) { if (S.paused) start(); else pause(); return; }
     if (root !== ui.menu && I.pressed('LB')) { toggleModal('bag'); return; }
     if (root !== ui.menu && I.pressed('RB')) { toggleModal('journal'); return; }
-    I.navigate(root, dt, () => { if (root === ui.menu) { if (S.started) start(); } else closeModals(); });
+    I.navigate(root, dt, () => { if (root === ui.menu) { if (S.started) start(); } else if (root !== ui.bag || !S.workshop.back(true)) closeModals(); });
     return;
   }
   I.navigate(null, dt);
@@ -667,7 +667,7 @@ input.on((name) => {
 });
 
 // ---------- boucle ----------
-let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0, upWait = 4, upAt = -1e9;
+let last = performance.now(), fpsAcc = 0, fpsN = 0, slow = 0, fast = 0, upWait = 4, upAt = -1e9, veilT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (!S.composer) return;
@@ -728,6 +728,17 @@ function frame(now) {
   const nearWater = THREE.MathUtils.smoothstep(4 - S.field.sample(S.player.pos.x, S.player.pos.z), 0, 3.5);
   S.audio.update(S.time, g, nearWater);
 
+  // atelier ou carnet ouvert : la scène est voilée derrière, on la redessine moins souvent
+  // (12 images/s) pour ne pas faire chauffer le téléphone pendant qu'on monte sa canne
+  if (anyModal()) {
+    veilT += realDt;
+    if (veilT < 1 / 12) return;
+    veilT = 0;
+    S.composer.render(dt);
+    fpsAcc = 0; fpsN = 0;
+    return;
+  }
+  veilT = 0;
   S.composer.render(dt);
 
   // résolution dynamique : garde une image fluide sur les appareils modestes
