@@ -66,6 +66,49 @@ export async function startAttract(home, away) {
   r.setMatch(m); r.setCamera(r.kind === '3d' ? 'tv' : 'tv');
 }
 export function stopAttract() { attract = null; }
+
+// ---------- intro au lancement : sur le stade du menu, en 3D ----------
+// renvoie une promesse résolue à la fin (ou quand on passe) ; false si l'intro ne peut pas tourner ici
+export async function playIntro() {
+  const r = rend;
+  if (!attract || G || !r || r.kind !== '3d') return false;
+  let IntroScene, STAR;
+  try { ({ IntroScene, STAR } = await import('./intro3d.js')); } catch (e) { console.warn('intro indisponible', e); return false; }
+  return new Promise(res => {
+    const box = $('#intro');
+    box.className = ''; box.hidden = false;
+    box.innerHTML = `<div class="ib t"></div><div class="ib b"></div>
+      <div class="ititle" id="iTitle"><div class="logo">ONZE<i>.</i></div><div class="tag">LE FOOTBALL, À TA FAÇON</div></div>
+      <div class="icap" id="iCap" hidden></div>
+      ${audio.ctx ? '' : '<div class="isnd" id="iSnd">🔊 Touche l\'écran pour le son</div>'}
+      <button class="iskip" id="iSkip">Passer ▶</button>`;
+    const title = $('#iTitle'), cap = $('#iCap');
+    let ended = false, sc = null;
+    const sound = () => { if (audio.ctx) return; audio.init(); audio.setOn(S.sound); audio.ambience(true); $('#iSnd')?.remove(); };
+    const end = () => {
+      if (ended) return; ended = true;
+      removeEventListener('keydown', onKey);
+      if (r.cine === sc) r.cine = null;
+      sc?.dispose();
+      box.classList.add('out');
+      setTimeout(() => { box.hidden = true; box.innerHTML = ''; box.className = ''; }, 650);
+      audio.ambience(false);
+      res(true);
+    };
+    const onKey = e => { if (['Escape', 'Enter', 'Space', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); end(); } else sound(); };
+    addEventListener('keydown', onKey);
+    box.onclick = e => { if (e.target.closest('#iSkip')) end(); else sound(); };
+    sc = new IntroScene(r, attract.m.teams, {
+      onShot: k => { title.classList.toggle('on', k === 0); if (k === 1) box.classList.add('wide'); },
+      onCaption: txt => { if (!txt) { cap.hidden = true; return; } cap.textContent = txt; cap.hidden = false; cap.classList.remove('in'); void cap.offsetWidth; cap.classList.add('in'); clearTimeout(cap._t); cap._t = setTimeout(() => { cap.hidden = true; }, 2600); },
+      onTitle: () => { title.classList.add('end', 'on'); },
+      onSound: (k, v) => { if (k === 'kick') audio.kick(16 + v * 10); else if (k === 'goal') { audio.roar(1, 4.5); audio.ambience(true); } else if (k === 'siu') audio.roar(1.1, 4); },
+      onEnd: end
+    });
+    r.cine = sc;
+    void STAR;
+  });
+}
 export function stageIdle() { return !G && !attract; }
 
 // ---------- boucle ----------
@@ -73,6 +116,7 @@ function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(.1, Math.max(0, (t - last) / 1000)); last = t;
   if (G) { try { tick(dt); } catch (e) { console.error(e); } }
+  else if (attract && rend && rend.cine) rend.render(dt); // l'intro passe sur le stade du menu
   else if (attract && rend) {
     const m = attract.m;
     m.step(dt);
@@ -551,4 +595,5 @@ function fullTime() {
 
 export function matchRunning() { return !!G; }
 window.__onzeDebug = () => G;
+window.__onzeRend = () => rend;
 export { DIFFS, bestEleven, POS_NAME, setActs, $$ };

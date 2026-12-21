@@ -628,7 +628,7 @@ export class Renderer3D {
     let knL = run ? .15 + Math.max(0, -cL) * (.4 + sf * 1.3) : .08, knR = run ? .15 + Math.max(0, cL) * (.4 + sf * 1.3) : .08;
     let shL = sL * amp * .9, shR = -sL * amp * .9, elb = -(.35 + sf * .9);
     let lean = run ? .06 + sf * .2 : .02, bob = run ? Math.abs(Math.sin(ph)) * .05 * sf : Math.sin(this.t * 2 + i) * .004;
-    let armOut = .1, roll = 0, hipsDrop = 0, headNod = 0;
+    let armOut = .1, roll = 0, hipsDrop = 0, headNod = 0, spread = 0;
     const act = pl.act, k = pl.actDur ? Math.min(1, pl.actT / pl.actDur) : 0;
     const leftFoot = pl.p?.foot === 'G';
     if (act === 'kick') {
@@ -667,6 +667,30 @@ export class Renderer3D {
       // le coach parle : une main qui explique, le poids qui passe d'une jambe à l'autre
       const g = Math.sin(this.t * 2.4);
       shR = -.7 + g * .35; elb = -1.0; shL = -.25; armOut = .18; lean = .04; thL = .05 * g; thR = -.05 * g; headNod = -.05;
+    } else if (act === 'volley') {
+      // reprise de volée : la jambe monte haut, le buste part en arrière, le pied d'appui décolle
+      const back = k < .35 ? k / .35 : k < .6 ? 1 - (k - .35) / .25 * 2.4 : -1.4 + (k - .6) / .4 * 1.1;
+      const swing = back * (back > 0 ? 1 : 1.25);
+      if (leftFoot) { thL = swing; knL = back > 0 ? 1.4 * back : .05; thR = -.2; knR = .35; } else { thR = swing; knR = back > 0 ? 1.4 * back : .05; thL = -.2; knL = .35; }
+      armOut = 1.05; shL = -.55; shR = -.55; elb = -.25; lean = -.32;
+      r.root.position.y += Math.sin(Math.min(1, k * 1.3) * Math.PI) * .16 * scale; roll = (leftFoot ? 1 : -1) * .22 * Math.sin(k * Math.PI);
+    } else if (act === 'jump') {
+      // saut en vrille : élan accroupi, envol bras levés, réception déjà jambes écartées
+      const air = k < .22 || k > .86 ? 0 : Math.sin((k - .22) / .64 * Math.PI);
+      const crouch = k < .22 ? k / .22 : k > .86 ? 1 - (k - .86) / .14 : 0;
+      r.root.position.y += air * .85 * scale;
+      hipsDrop = .22 * crouch; knL = knR = .7 * crouch + .6 * air; thL = thR = -.35 * crouch - .5 * air;
+      shL = shR = -1.1 - 1.3 * air; armOut = .3 + .25 * air; elb = -.3; lean = .15 * crouch - .1 * air;
+      if (k > .86) spread = (k - .86) / .14 * .36;
+    } else if (act === 'siu') {
+      // la réception : jambes écartées, bras tendus le long du corps et ouverts, torse bombé, tête haute
+      const e = Math.min(1, (pl.actT || 0) / .22);
+      spread = .36; thL = thR = 0; knL = knR = .1; hipsDrop = .05 * e; lean = -.16 * e; headNod = -.24 * e;
+      shL = shR = .1; armOut = .52; elb = -.02;
+    } else if (act === 'stance') {
+      // avant un coup franc : debout, jambes écartées, bras le long du corps, il fixe le but
+      spread = .26; thL = thR = 0; knL = knR = .08; lean = -.05; shL = shR = .05; armOut = .28; elb = -.1; headNod = -.05;
+      bob = Math.sin(this.t * 1.4) * .006;
     } else if (act === 'skill') {
       const w = Math.sin(k * Math.PI * 2);
       thL = -.35 * w; thR = .35 * w; r.hipL.rotation.z = .4 * Math.max(0, w); r.hipR.rotation.z = -.4 * Math.max(0, -w); armOut = .6; hipsDrop = .05;
@@ -682,6 +706,7 @@ export class Renderer3D {
     r.anL.rotation.x = -knL * .4; r.anR.rotation.x = -knR * .4;
     r.shL.rotation.x = shL; r.shR.rotation.x = shR; r.shL.rotation.z = armOut; r.shR.rotation.z = -armOut;
     r.elL.rotation.x = elb; r.elR.rotation.x = elb;
+    if (spread) { r.hipL.rotation.z = spread; r.hipR.rotation.z = -spread; }
     r.root.updateMatrixWorld(true);
   }
 

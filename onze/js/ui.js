@@ -3,7 +3,7 @@ import { LEAGUES, NAT, POS, POS_NAME, bestEleven, buildWorld, ovr, R } from './d
 import { DIFFS } from './engine.js';
 import * as K from './career.js';
 import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality, UI_SIZES, applyUiScale, canFullscreen, isFullscreen, toggleFullscreen, isIOS, isStandalone } from './ui-kit.js';
-import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input } from './match-ui.js';
+import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input, playIntro } from './match-ui.js';
 import { USER_COLORS } from './input.js';
 import { canListen as canListenNow } from './voice.js';
 import { openCareer, proForm } from './career-ui.js';
@@ -104,6 +104,7 @@ function settingsScreen() {
        <div><div class="mut sm">Taille de l'interface</div>${seg('ui', UI_SIZES, S.ui)}
          <p class="xs mut">Auto : plus grande sur un grand écran ou une télé, normale sur PC portable et téléphone. Le terrain remplit toujours tout l'écran, quel que soit son format.</p></div>
        ${canFullscreen() ? `<div><button class="btn" data-act="fs">${isFullscreen() ? 'Quitter le plein écran' : 'Passer en plein écran'}</button></div>` : ''}
+       <div><div class="mut sm">Intro au lancement</div><div class="row w" style="gap:8px;align-items:center">${seg('intro', [['1', 'Oui'], ['0', 'Non']], S.intro ? '1' : '0')}${S.gfx === '3d' ? '<button class="btn sm" data-act="replayIntro">Revoir l\'intro</button>' : ''}</div></div>
        ${isIOS() && !isStandalone() ? '<p class="xs mut">Sur iPhone : touche Partager puis « Sur l\'écran d\'accueil ». Le jeu s\'ouvre alors en plein écran, sans les barres de Safari.</p>' : ''}
        <p class="xs mut">Sur une télé : ouvre le jeu sur l'appareil branché à la télé (PC, console, télé connectée) et joue avec des manettes. En recopie d'écran depuis un téléphone, la télé affiche exactement l'écran du téléphone, avec ses proportions.</p>
       </div></div>
@@ -123,6 +124,8 @@ function settingsScreen() {
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
     shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'),
     locker: v => setS('locker', v), htTalk: v => setS('htTalk', +v),
+    intro: v => setS('intro', v === '1'),
+    replayIntro: () => introThen(settingsScreen),
     ui: v => { S.ui = v; saveSettings(); applyUiScale(); settingsScreen(); },
     fs: async () => { await toggleFullscreen(); setTimeout(settingsScreen, 300); }
   });
@@ -282,9 +285,21 @@ function newPlayer(slot) {
 
 // ---------- démarrage ----------
 window.addEventListener('error', e => { console.error(e.error || e.message); });
+// l'intro (3D seulement), puis le menu
+async function introThen(next) {
+  if (S.gfx === '3d') {
+    try {
+      await runAttract();
+      $('#boot').hidden = true;
+      scr.hidden = true;
+      await playIntro();
+    } catch (e) { console.warn(e); }
+  }
+  next();
+}
 (async () => {
   try {
-    home();
+    if (S.intro) await introThen(home); else home();
     $('#boot').hidden = true;
   } catch (e) {
     console.error(e);
