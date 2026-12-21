@@ -137,6 +137,12 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
 
 /* match */
 #hud{position:absolute;inset:0;pointer-events:none;z-index:10}
+/* l'affichage du match grandit avec l'écran (télé, grand moniteur) : couche mise à l'échelle, sauf les étiquettes collées aux joueurs */
+#hudz{position:absolute;left:0;top:0;width:calc(100% / var(--z,1));height:calc(100% / var(--z,1));transform:scale(var(--z,1));transform-origin:0 0}
+#screen>*,#modal>.mbox{zoom:var(--z,1)}
+.tagp{font-size:calc(14px * var(--z,1)) !important;padding:calc(4px * var(--z,1)) calc(7px * var(--z,1)) !important}
+.toast{font-size:calc(16px * var(--z,1));padding:calc(10px * var(--z,1)) calc(16px * var(--z,1)) !important}
+.fsbtn{position:absolute;top:calc(var(--sat) + 12px);right:calc(var(--sar) + 12px);z-index:5;min-height:40px;padding:0 12px;border-radius:10px;border:1.5px solid var(--line);background:rgba(8,37,26,.7);color:var(--ink);font-weight:700;font-size:14px}
 .bug{position:absolute;top:calc(var(--sat) + 8px);left:calc(var(--sal) + 10px);display:flex;align-items:stretch;border-radius:8px;overflow:hidden;font:800 18px/1 var(--fc);box-shadow:0 4px 18px rgba(0,0,0,.45)}
 .bug .tm{display:flex;align-items:center;gap:6px;padding:7px 9px;background:#0d1b14;letter-spacing:.04em}
 .bug .tm i{width:6px;height:18px;border-radius:2px;display:block}
@@ -172,8 +178,19 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
 .pad .b-lob{right:96px;bottom:84px;width:62px;height:62px;background:rgba(90,160,255,.45)}
 .pad .b-sprint{right:172px;bottom:10px;width:58px;height:58px}
 .pad .b-skill{right:166px;bottom:86px;width:54px;height:54px;font-size:12px}
-.portrait-hint{position:absolute;inset:auto 0 calc(var(--sab) + 120px);text-align:center;font-weight:700;color:var(--acc2);text-shadow:0 2px 8px #000}
-@media (orientation:landscape){.portrait-hint{display:none}}
+/* téléphone tenu à la verticale pendant un match : on invite à tourner l'écran (le match attend) */
+.rotate{position:absolute;inset:0;z-index:30;display:none;place-items:center;background:rgba(4,16,11,.9);text-align:center;padding:24px}
+.rotate .ph{width:64px;height:110px;border:4px solid #fff;border-radius:14px;margin:0 auto 22px;position:relative;animation:rot 2.4s ease-in-out infinite}
+.rotate .ph:after{content:'';position:absolute;left:50%;bottom:6px;width:16px;height:4px;margin-left:-8px;border-radius:2px;background:#fff}
+.rotate b{display:block;font:800 30px/1.05 var(--fc);font-style:italic;margin-bottom:8px}
+.rotate p{color:var(--mut);margin:0 0 18px}
+@keyframes rot{0%,25%{transform:rotate(0)}55%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){.rotate .ph{animation:none;transform:rotate(-90deg)}}
+@media (orientation:portrait) and (pointer:coarse){
+ body.inmatch:not(.vok) .rotate{display:grid}
+ #radar{top:calc(var(--sat) + 58px);bottom:auto;left:auto;right:calc(var(--sar) + 10px);transform:none;width:110px;height:72px}
+ .hint{bottom:calc(var(--sab) + 230px);white-space:normal;max-width:86vw;text-align:center}
+}
 @media (max-height:420px){.pad{transform:scale(.86);transform-origin:bottom right}#radar{width:120px;height:78px}}
 .toast{position:absolute;left:50%;bottom:calc(var(--sab) + 20px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:700;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
@@ -183,17 +200,17 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
 <body>
 <div id="app">
   <div id="stage"></div>
-  <div id="hud" hidden>
+  <div id="hud" hidden><div id="hudz">
     <div class="bug"><div class="tm"><i id="hC"></i><span id="hN">DOM</span></div><div class="sc num" id="hS">0 - 0</div><div class="tm"><span id="aN">EXT</span><i id="aC"></i></div><div class="clk num" id="hT">00:00</div></div>
     <div class="say" id="say"></div>
     <div class="goalfx" id="goalfx"><b>BUT !</b></div>
     <div class="rep" id="rep" hidden>RALENTI</div>
-    <div id="tags"></div>
-    <div class="tagp" id="tag" hidden><span id="tagN"></span><div class="st"><i id="tagS"></i></div><div class="ch" id="tagCW" hidden><i id="tagC"></i></div></div>
     <canvas id="radar" width="300" height="196"></canvas>
     <div class="hint" id="hint" hidden></div>
     <button class="pausebtn" id="pauseBtn" aria-label="Pause">II</button>
-    <div class="portrait-hint">Tourne ton téléphone pour jouer en grand</div>
+  </div>
+    <div id="tags"></div>
+    <div class="tagp" id="tag" hidden><span id="tagN"></span><div class="st"><i id="tagS"></i></div><div class="ch" id="tagCW" hidden><i id="tagC"></i></div></div>
   </div>
   <div id="touch" hidden>
     <div id="stickZone"><div id="stickBase"></div><div id="stickKnob"></div></div>
@@ -206,6 +223,7 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
       <button class="b-skill" data-btn="skill" id="bSkill">GESTE</button>
     </div>
   </div>
+  <div class="rotate" id="rotate"><div><div class="ph" aria-hidden="true"></div><b>Tourne ton téléphone</b><p>Le match t'attend : il reprend dès que l'écran est à l'horizontale.</p><button class="btn" id="vok">Jouer à la verticale</button></div></div>
   <div id="screen"></div>
   <div id="modal" hidden></div>
   <div class="toast" id="toast"></div>

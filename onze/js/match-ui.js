@@ -5,7 +5,7 @@ import { Renderer2D } from './render2d.js';
 import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
 import { FORMATION_LIST, POS_NAME, bestEleven, hexLum, ovr as ovrOf } from './data.js';
-import { S, $, $$, esc, fr1, modal, closeModal, modalOpen, toast, isTouch, autoQuality, seg, saveSettings, confirmBox, setActs } from './ui-kit.js';
+import { S, $, $$, esc, fr1, modal, closeModal, modalOpen, toast, isTouch, autoQuality, seg, saveSettings, confirmBox, setActs, canFullscreen, isFullscreen, toggleFullscreen, isStandalone } from './ui-kit.js';
 
 export const audio = new Audio();
 export const input = new Input();
@@ -108,6 +108,8 @@ export async function startMatch(cfg, ctx) {
   input.onPause = () => { if (!G) return; if (G.paused) resumeGame(); else if (!G.overlay) pauseMenu(); };
   if (!input.bound) { input.bindTouch($('#touch')); input.bound = true; }
   $('#hud').hidden = false;
+  document.body.classList.add('inmatch');
+  $('#vok').onclick = () => document.body.classList.add('vok');
   $('#touch').hidden = !(isTouch() && input.usesTouch() && m.users.length);
   buildTags(m);
   const t0 = m.teams[0], t1 = m.teams[1];
@@ -133,6 +135,7 @@ function showHint(txt, ms) { const h = $('#hint'); h.textContent = txt; h.hidden
 
 export function endMatchView() {
   G = null; window.__onzeMatch = false;
+  document.body.classList.remove('inmatch', 'vok');
   $('#hud').hidden = true; $('#touch').hidden = true;
   audio.ambience(false);
   input.onPause = null;
@@ -141,9 +144,12 @@ export function endMatchView() {
 
 // ---------- une image ----------
 const PLAY_PH = new Set(['play', 'setpiece', 'shootout', 'pre']);
+// téléphone à la verticale : le match attend que l'écran soit tourné (sauf choix « jouer à la verticale »)
+const portraitMQ = matchMedia('(orientation: portrait) and (pointer: coarse)');
+const waitRotate = () => portraitMQ.matches && !document.body.classList.contains('vok');
 function tick(dt) {
   const m = G.m;
-  const running = !G.paused && !G.overlay;
+  const running = !G.paused && !G.overlay && !waitRotate();
   if (running) {
     const sts = input.pollAll();
     if (m.phase === 'replay') { if (input.anyTap()) m.skipReplay(); input.clearTaps(); }
@@ -296,7 +302,7 @@ function pauseMenu() {
       ${sides.map(i => `<div class="row"><button class="btn sp" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn sp" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button></div>`).join('')}
       <div class="card"><h3>Caméra</h3>${seg('cam', [['auto', 'Auto'], ['tv', 'Télé'], ['proche', 'Proche'], ['large', 'Large'], ['derriere', 'Derrière'], ['pro', 'Joueur']], S.cam)}
         <div class="row w" style="margin-top:10px"><span class="mut sm">Son</span>${seg('snd', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div></div>
-      <button class="btn" data-act="help">Commandes</button>
+      <div class="row"><button class="btn sp" data-act="help">Commandes</button>${canFullscreen() && !isStandalone() ? `<button class="btn sp" data-act="fs">${isFullscreen() ? 'Quitter le plein écran' : 'Plein écran'}</button>` : ''}</div>
       <button class="btn ghost" data-act="quit">${G.ctx.kind === 'career' ? 'Abandonner (le reste du match est simulé)' : 'Quitter le match'}</button>
     </div>`, {
     dismiss: false,
@@ -307,6 +313,7 @@ function pauseMenu() {
       cam: v => { S.cam = v; saveSettings(); G.r.setCamera(camFor(m)); pauseMenu(); },
       snd: v => { S.sound = v === '1'; saveSettings(); audio.setOn(S.sound); pauseMenu(); },
       help: () => helpModal(pauseMenu),
+      fs: async () => { await toggleFullscreen(); setTimeout(pauseMenu, 300); },
       quit: async () => {
         const ok = await confirmBox('Quitter le match ?', G.ctx.kind === 'career' ? 'La fin du match sera simulée à partir du score actuel.' : 'Le match sera perdu.', 'Quitter');
         if (!ok) { pauseMenu(); return; }

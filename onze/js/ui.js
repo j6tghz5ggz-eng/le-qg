@@ -2,7 +2,7 @@
 import { LEAGUES, NAT, POS, POS_NAME, bestEleven, buildWorld, ovr, R } from './data.js';
 import { DIFFS } from './engine.js';
 import * as K from './career.js';
-import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality } from './ui-kit.js';
+import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality, UI_SIZES, applyUiScale, canFullscreen, isFullscreen, toggleFullscreen, isIOS, isStandalone } from './ui-kit.js';
 import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input } from './match-ui.js';
 import { USER_COLORS } from './input.js';
 import { openCareer, proForm } from './career-ui.js';
@@ -46,7 +46,8 @@ export function home() {
   closeModal();
   const saves = K.listSaves().filter(s => !s.empty).sort((a, b) => b.at - a.at);
   const last = saves[0];
-  show(`<div class="title">
+  const fs = canFullscreen() && !isStandalone() ? `<button class="fsbtn" data-act="fs" aria-label="Plein écran">${isFullscreen() ? '⤡ Quitter le plein écran' : '⤢ Plein écran'}</button>` : '';
+  show(`<div class="title">${fs}
     <div><div class="logo">ONZE<i>.</i></div><div class="tag">LE FOOTBALL, À TA FAÇON</div></div>
     <nav class="menu" aria-label="Menu principal">
       ${last ? `<button class="mi big" data-act="cont"><b>Continuer</b><span>${esc(last.name)} · ${esc(last.club || '')} · saison ${last.season}-${String(last.season + 1).slice(2)}</span></button>` : ''}
@@ -63,7 +64,8 @@ export function home() {
     newManager: () => pickSlot('manager'),
     saves: savesScreen,
     settings: settingsScreen,
-    help: () => helpModal()
+    help: () => helpModal(),
+    fs: async () => { await toggleFullscreen(); setTimeout(home, 300); }
   }, 'over');
   runAttract();
 }
@@ -89,6 +91,14 @@ function settingsScreen() {
        <div><div class="mut sm">Changement de joueur auto</div>${seg('autoSwitch', [['1', 'Oui'], ['0', 'Non']], S.autoSwitch ? '1' : '0')}</div>
        <div><div class="mut sm">Ralentis après les buts</div>${seg('replays', [['1', 'Oui'], ['0', 'Non']], S.replays ? '1' : '0')}</div>
       </div></div>
+    <div class="card"><h3>Affichage</h3>
+      <div class="col">
+       <div><div class="mut sm">Taille de l'interface</div>${seg('ui', UI_SIZES, S.ui)}
+         <p class="xs mut">Auto : plus grande sur un grand écran ou une télé, normale sur PC portable et téléphone. Le terrain remplit toujours tout l'écran, quel que soit son format.</p></div>
+       ${canFullscreen() ? `<div><button class="btn" data-act="fs">${isFullscreen() ? 'Quitter le plein écran' : 'Passer en plein écran'}</button></div>` : ''}
+       ${isIOS() && !isStandalone() ? '<p class="xs mut">Sur iPhone : touche Partager puis « Sur l\'écran d\'accueil ». Le jeu s\'ouvre alors en plein écran, sans les barres de Safari.</p>' : ''}
+       <p class="xs mut">Sur une télé : ouvre le jeu sur l'appareil branché à la télé (PC, console, télé connectée) et joue avec des manettes. En recopie d'écran depuis un téléphone, la télé affiche exactement l'écran du téléphone, avec ses proportions.</p>
+      </div></div>
     <div class="card"><h3>Commandes et son</h3>
       <div class="col">
        <div><div class="mut sm">Commandes tactiles</div>${seg('touch', [['auto', 'Auto'], ['on', 'Toujours'], ['off', 'Jamais']], S.touch)}</div>
@@ -99,7 +109,9 @@ function settingsScreen() {
     gfx: v => setS('gfx', v), quality: v => setS('quality', v), amb: v => setS('amb', v), cam: v => setS('cam', v),
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
     autoSwitch: v => setS('autoSwitch', v === '1'), replays: v => setS('replays', v === '1'),
-    touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); }
+    touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
+    ui: v => { S.ui = v; saveSettings(); applyUiScale(); settingsScreen(); },
+    fs: async () => { await toggleFullscreen(); setTimeout(settingsScreen, 300); }
   });
 }
 function setS(k, v) {

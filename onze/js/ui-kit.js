@@ -8,7 +8,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 export const fr1 = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 // ---------- réglages ----------
-const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, replays: true, sound: true, touch: 'auto', seen: false };
+const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, replays: true, sound: true, touch: 'auto', ui: 'auto', seen: false };
 export const S = (() => {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('onze.settings') || '{}') || {}; } catch (_) { }
@@ -17,6 +17,41 @@ export const S = (() => {
   return r;
 })();
 export function saveSettings() { try { localStorage.setItem('onze.settings', JSON.stringify(S)); } catch (_) { } }
+
+// ---------- taille de l'interface : s'adapte à l'écran (téléphone, PC, télé) ----------
+// L'image du match remplit toujours tout l'écran ; seuls les menus et l'affichage du match changent d'échelle.
+export const UI_SIZES = [['auto', 'Auto'], ['s', 'Petite'], ['m', 'Normale'], ['l', 'Grande'], ['tv', 'Télé']];
+export function uiScale() {
+  const w = innerWidth, h = innerHeight;
+  const k = Math.min(w / 1280, h / 720);
+  const auto = k > 1.1 ? Math.min(2.6, 1 + (k - 1) * .75) : 1;
+  const z = { s: .85, m: 1, l: 1.25, tv: Math.max(1.4, auto * 1.25) }[S.ui] ?? auto;
+  // jamais au point de ne plus rien voir sur un petit écran
+  return Math.max(.75, Math.min(z, Math.max(1, Math.min(w / 700, h / 400))));
+}
+export function applyUiScale() {
+  const z = Math.round(uiScale() * 100) / 100;
+  document.documentElement.style.setProperty('--z', z);
+}
+applyUiScale();
+addEventListener('resize', applyUiScale);
+window.visualViewport?.addEventListener('resize', applyUiScale);
+// plein écran (PC, Android, tablettes ; sur iPhone, passer par « Sur l'écran d'accueil »)
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+export const canFullscreen = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+export const isFullscreen = () => !!fsEl();
+export async function toggleFullscreen() {
+  try {
+    if (fsEl()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else {
+      const el = document.documentElement;
+      await (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' });
+      try { await screen.orientation?.lock?.('landscape'); } catch (_) { }
+    }
+  } catch (_) { }
+}
+export const isIOS = () => /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !canFullscreen());
+export const isStandalone = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
 
 export function isTouch() {
   if (S.touch === 'on') return true;
