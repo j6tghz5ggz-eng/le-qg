@@ -19,6 +19,18 @@ export const DIFFS = [
 const MATE_AI = DIFFS[4];
 const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey'];
 
+// consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
+export const SHOUTS = {
+  vite: { t: 'Plus vite !', dur: 6 },
+  presse: { t: 'Pressez !', dur: 7 },
+  centre: { t: 'Centrez !', dur: 6 },
+  frappe: { t: 'Frappez !', dur: 5 },
+  calme: { t: 'Calmez le jeu !', dur: 7 },
+  monte: { t: 'Remontez !', dur: 7 },
+  recule: { t: 'Repliez-vous !', dur: 7 },
+  allez: { t: 'Allez, on y croit !', dur: 8 }
+};
+export const SHOUT_KEYS = Object.keys(SHOUTS);
 export class Match {
   constructor(cfg) {
     this.cfg = cfg;
@@ -157,7 +169,62 @@ export class Match {
     const mm = Math.floor(m), ss = Math.floor((m - mm) * 60);
     return String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
   }
-  emit(type, d = {}) { d.type = type; d.min = Math.floor(this.minute()) + 1; this.events.push(d); }
+  emit(type, d = {}) {
+    d.type = type; d.min = Math.floor(this.minute()) + 1; this.events.push(d);
+    // bruit du stade : couvre la voix du coach juste après un but ou une grosse occasion
+    const k = { goal: 1, bigshot: .55, save: .45, card: .35, foul: .2 }[type];
+    if (k) this.crowd = Math.max(this.crowd || 0, k);
+  }
+  // ---------- consignes du coach ----------
+  // Les joueurs proches du banc entendent bien, les plus éloignés moins (ou pas du tout quand le stade gronde).
+  // Crier sans arrêt use l'effet : les joueurs finissent par ne plus écouter.
+  benchPos(ti) { return { x: (this.teams[ti].dir > 0 ? -1 : 1) * 7, y: -P.HW - 3 }; }
+  shout(ti, key, by = 'coach', target = null) {
+    const S = SHOUTS[key], t = this.teams[ti];
+    if (!S || !t || this.phase === 'end' || this.phase === 'shootout') return null;
+    t.shoutLog = (t.shoutLog || []).filter(x => x > this.time - 25);
+    const wear = Math.max(.3, 1 - t.shoutLog.length * .16);
+    t.shoutLog.push(this.time);
+    const bp = this.benchPos(ti), crowd = this.crowd || 0;
+    const losing = t.score < this.opp(t).score;
+    const hl = this.halfLen / 2700; // effets proportionnels à la durée réelle choisie
+    const heard = [];
+    for (const pl of t.pl) {
+      if (pl.sent || (target && pl.id !== target)) continue;
+      const d = hyp(pl.x - bp.x, pl.y - bp.y);
+      let h = clamp(1.2 - d / 48, 0, 1) * (1 - crowd * .65) * wear * (target ? 1.25 : 1);
+      if (pl.role === 'G' && key !== 'allez' && key !== 'calme') h *= .4;
+      if (h < .12) { heard.push({ id: pl.id, h: 0 }); continue; }
+      const boost = key === 'allez' && losing ? 1.35 : 1;
+      pl.ord = { k: key, h: Math.min(1, h * boost), from: this.time + .25 + (1 - h) * 1.3, until: this.time + S.dur * 60 * hl * (.55 + .45 * h) };
+      heard.push({ id: pl.id, h });
+    }
+    const n = heard.filter(x => x.h > 0).length;
+    this.emit('shout', { ti, key, txt: S.t, by, heard, n, of: heard.length, target });
+    return { n, of: heard.length };
+  }
+  // force d'une consigne pour un joueur (0 si non entendue ou finie) ; un joueur contrôlé par un humain décide seul
+  _oh(pl, key) {
+    const o = pl.ord;
+    if (!o || o.k !== key || pl.ctrl) return 0;
+    if (this.time > o.until) { pl.ord = null; return 0; }
+    return this.time < o.from ? 0 : o.h;
+  }
+  // l'IA du banc adverse (ou de l'équipe d'un joueur créé) donne aussi de la voix
+  _aiCoach() {
+    for (const t of this.teams) {
+      if (t.human || t.coach) continue;
+      if (this.time < (t.nextShout || 0)) continue;
+      t.nextShout = this.time + (40 + this.r() * 60) * this.halfLen / 2700 * 9;
+      const m = this.minute(), diff = t.score - this.opp(t).score;
+      let k = null;
+      if (diff < 0 && m > 60) k = this.r() < .5 ? 'vite' : this.r() < .5 ? 'allez' : 'centre';
+      else if (diff > 0 && m > 75) k = this.r() < .6 ? 'calme' : 'recule';
+      else if (diff === 0 && m > 70) k = this.r() < .5 ? 'monte' : 'presse';
+      else if (this.r() < .35) k = SHOUT_KEYS[Math.floor(this.r() * SHOUT_KEYS.length)];
+      if (k) this.shout(t.i, k, 'ia');
+    }
+  }
   say(txt, kind = '') { this.log.push({ min: Math.min(Math.floor(this.minute()) + 1, this.extra ? 120 : 90 + 9), txt, kind }); this.emit('say', { txt, kind }); }
   active(t) { return t.pl.filter(p => !p.sent); }
   nearestOpp(pl, x = pl.x, y = pl.y) {
@@ -192,6 +259,8 @@ export class Match {
     if (this.phase === 'setpiece' || this.phase === 'pre') this._spTick();
     for (const pl of this.players) if (!pl.sent) this._think(pl);
     if (this.users.length && (this.phase === 'play' || this.phase === 'setpiece')) this._humans();
+    if (this.crowd) this.crowd = Math.max(0, this.crowd - DT * .12);
+    if (this.phase === 'play' && !this.cfg.noAiCoach && (this.tick % 30) === 0) this._aiCoach();
     this._move();
     this._ballPhysics();
     if (this.phase === 'play') { this._contacts(); this._rules(); }
@@ -222,6 +291,7 @@ export class Match {
     else if (sp > .55) d = -.0012;
     else d = .0045;
     // effort global sur le match
+    if (pl.ord && sp > .4) d -= .0012 * (this._oh(pl, 'vite') + this._oh(pl, 'presse') * .7);
     const decay = .00005 * (1.3 - pl.A.end / 100) * (180 / this.halfLen);
     pl.st = clamp(pl.st + d * DT * (180 / this.halfLen) * 2 - decay, .05, 1);
   }
@@ -322,8 +392,9 @@ export class Match {
       if (s.pos === 'G') continue;
       let n = LINE[s.pos] === 1 ? defN + (s.fx - .2) * span * .5 : center + (s.fx - .47) * span;
       if (att && (s.pos === 'DD' || s.pos === 'DG') && ment >= 0 && bn > .45) n += .08 + .04 * ment;
-      if (att && LINE[s.pos] >= 2) n = Math.min(n, offLine - .012);
+      if (att && LINE[s.pos] >= 2) n = Math.min(n, offLine - .012 + .01 * this._oh(pl, 'monte'));
       if (!att && LINE[s.pos] === 1) n = Math.min(n, Math.max(.04, bn - .02));
+      if (pl.ord) n += .095 * this._oh(pl, 'monte') - .08 * this._oh(pl, 'recule') + (att ? 0 : .03 * this._oh(pl, 'presse'));
       n = clamp(n, .03, .97);
       let y = s.fy * t.dir * widthF * P.HW + lat * b.y;
       y = clamp(y, -P.HW + 1.2, P.HW - 1.2);
@@ -346,7 +417,8 @@ export class Match {
       t.chaser = best;
       const ownThird = bn < .36;
       const pressing = (tac.pressing / 100) * t.ai.press;
-      if (own && own.ti !== t.i && second && (t.nu ? t.callPress : (pressing > .62 || ownThird || t.callPress))) t.press2 = second;
+      const ordP = second ? this._oh(second, 'presse') : 0;
+      if (own && own.ti !== t.i && second && (t.nu ? t.callPress || ordP > .5 : (pressing + ordP * .45 > .62 || ownThird || t.callPress))) t.press2 = second;
     }
     // marquage
     if (!att) {
@@ -476,7 +548,7 @@ export class Match {
     if (this.time < pl.ai.next) return;
     pl.ai.next = this.time + ai.react * (1 + this.r() * .8);
     if (d < 1.6) {
-      const chance = .35 * ai.tackle * (pl.A.tac / 80) * ((t.tac.pressing + 50) / 100);
+      const chance = .35 * ai.tackle * (pl.A.tac / 80) * ((t.tac.pressing + 50 + 35 * this._oh(pl, 'presse')) / 100);
       if (this.r() < chance) this._tackle(pl);
     } else if (d < 3.2 && own.spd > 4 && this.r() < .07 * ai.tackle * (pl.A.tac / 80)) {
       const ang = Math.atan2(own.y + own.vy * .3 - pl.y, own.x + own.vx * .3 - pl.x);
@@ -492,7 +564,7 @@ export class Match {
     const gx = t.dir * P.HL;
     // tir/passe immédiats demandés (une touche) par le joueur IA ? non, uniquement humain
     if (this.time >= pl.ai.next) {
-      pl.ai.next = this.time + ai.react * (.7 + this.r() * .7) * (1.45 - t.tac.tempo / 100);
+      pl.ai.next = this.time + ai.react * (.7 + this.r() * .7) * (1.45 - t.tac.tempo / 100) * (pl.ord ? 1 - .2 * this._oh(pl, 'vite') + .3 * this._oh(pl, 'calme') : 1);
       this._decide(pl, t);
       if (b.owner !== pl) return;
     }
@@ -508,7 +580,8 @@ export class Match {
     const n = this.N(t, pl.x);
     const [no, nd] = this.nearestOpp(pl);
     const pressure = clamp((4.5 - nd) / 4, 0, 1);
-    const noise = () => this.r.gauss() * ai.noise * .35;
+    const oA = this._oh(pl, 'allez'), oF = this._oh(pl, 'frappe'), oC = this._oh(pl, 'centre'), oK = this._oh(pl, 'calme'), oV = this._oh(pl, 'vite');
+    const noise = () => this.r.gauss() * ai.noise * .35 * (1 - .3 * oA);
     const ment = t.tac.mentality || 0;
     const loss = (1.15 - n) * .45;
     const V0 = this._posVal(t, pl.x, pl.y);
@@ -518,9 +591,10 @@ export class Match {
     const xg = this._xg(t, pl.x, pl.y, true);
     let thr = .062 - ment * .012 - pressure * .025 - (n > .88 ? .02 : 0) + (pl.A.fin < 55 ? .02 : 0) - (pl.A.fin + pl.A.pui > 150 ? .015 : 0);
     if (pl.role === 'G' || LINE[pl.role] === 1) thr += .04;
+    thr -= .024 * oF - .01 * oK;
     let best = { kind: 'hold', u: V0 * .9 - .05 };
     let shootU = -9;
-    if (xg >= clamp(thr, .035, .14)) shootU = .6 + xg * 4 + noise();
+    if (xg >= clamp(thr, .025, .14)) shootU = .6 + xg * 4 + .2 * oF + noise();
     // dribble
     let ddx = gx - pl.x, ddy = (Math.abs(pl.y) > 18 && n > .72 ? -pl.y * .7 : -pl.y * .12);
     const dl = hyp(ddx, ddy) || 1; ddx /= dl; ddy /= dl;
@@ -535,10 +609,10 @@ export class Match {
     const dri = (pl.A.dri + pl.A.ctl) / 2 + (pl.tr.has('technique') ? 6 : 0);
     const keep = clamp(1 - pressure * (1.08 - dri / 110) * .6 - (1 - ahead) * .4 * (1.12 - dri / 110), .15, .97);
     const ax2 = clamp(pl.x + mx * 6, -P.HL + 1, P.HL - 1), ay2 = clamp(pl.y + my * 6, -P.HW + 1.5, P.HW - 1.5);
-    const dribU = keep * this._posVal(t, ax2, ay2) - (1 - keep) * loss - .03 - Math.max(0, held - 2.2) * .08 + noise();
+    const dribU = keep * this._posVal(t, ax2, ay2) - (1 - keep) * loss * (1 + .6 * oK) - .03 - .06 * oK - Math.max(0, held - 2.2) * .08 + noise();
     if (dribU > best.u) best = { kind: 'dribble', u: dribU, x: ax2, y: ay2, sprint: ahead > .7 && pressure < .6 };
     // passes
-    const tempo = (t.tac.tempo - 50) / 500;
+    const tempo = (t.tac.tempo - 50) / 500 + .035 * oV - .045 * oK;
     for (const tm of t.pl) {
       if (tm === pl || tm.sent) continue;
       const d = hyp(tm.x - pl.x, tm.y - pl.y);
@@ -554,7 +628,7 @@ export class Match {
       if (tm.role === 'G') val -= .15;
       if (tm === pl.lastPasser && this.N(t, tx) <= n) val -= .05;
       val += Math.max(0, held - 1.5) * .05;
-      let u = succ * val - (1 - succ) * loss + noise();
+      let u = succ * val - (1 - succ) * loss * (1 + .8 * oK) + noise();
       if (req && req.pl === tm && !req.through) u += .25;
       if (u > best.u) best = { kind: lob ? 'lob' : 'pass', u, tm, tx, ty, d };
       // passe en profondeur pour un joueur lancé
@@ -571,9 +645,9 @@ export class Match {
       }
     }
     // centre
-    if (n > .74 && Math.abs(pl.y) > 14) {
+    if (n > .74 - .08 * oC && Math.abs(pl.y) > 14 - 4 * oC) {
       const inBox = t.pl.filter(p => !p.sent && p !== pl && this.N(t, p.x) > .8 && Math.abs(p.y) < 13).length;
-      const u = inBox ? .35 + inBox * .12 + (n > .86 ? .15 : 0) + noise() : -1;
+      const u = inBox ? .35 + inBox * .12 + (n > .86 ? .15 : 0) + .28 * oC + noise() : -1;
       if (u > best.u) best = { kind: 'cross', u };
     }
     if (shootU > best.u * .9 || (shootU > 0 && n > .9)) best = { kind: 'shoot', u: shootU };
@@ -1188,6 +1262,7 @@ export class Match {
     for (const pl of this.players) {
       if (pl.sent) continue;
       let max = pl.maxSpd * (.82 + .18 * Math.min(1, pl.st / .6)) * (pl.inj ? .55 : 1);
+      if (pl.ord) max *= 1 + .07 * this._oh(pl, 'vite') + .03 * this._oh(pl, 'allez');
       if (!pl.sprint) max *= .78;
       if (b.owner === pl) max *= .86 + pl.A.dri * .001;
       if (pl.stun > 0) max *= .45;

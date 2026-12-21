@@ -1,6 +1,7 @@
 // Onze : déroulé d'un match à l'écran. Moteur graphique, boucle, tableau de score, pause, tactique,
 // remplacements, mi-temps et résumé final. Sert aussi le match de démonstration derrière le menu.
-import { Match, P as PITCH, DIFFS } from './engine.js';
+import { Match, P as PITCH, DIFFS, SHOUTS, SHOUT_KEYS } from './engine.js';
+import { speak, canListen, createListener, parseShout } from './voice.js';
 import { Renderer2D } from './render2d.js';
 import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
@@ -112,6 +113,8 @@ export async function startMatch(cfg, ctx) {
   $('#vok').onclick = () => document.body.classList.add('vok');
   $('#touch').hidden = !(isTouch() && input.usesTouch() && m.users.length);
   buildTags(m);
+  buildShout(m);
+  input.onKey = shoutKey;
   const t0 = m.teams[0], t1 = m.teams[1];
   $('#hN').textContent = t0.short; $('#aN').textContent = t1.short;
   $('#hC').style.background = t0.kit.s; $('#aC').style.background = t1.kit.s;
@@ -119,6 +122,77 @@ export async function startMatch(cfg, ctx) {
   audio.ambience(true);
   if (!isTouch() && !S.seen) { showHint('Flèches : bouger · S passe · D tir · W profondeur · A centre · E sprint · F geste · Q changer · Échap pause', 7000); S.seen = true; saveSettings(); }
   else if (isTouch() && !S.seen) { showHint('Joystick à gauche, actions à droite. Maintiens pour doser la puissance.', 6000); S.seen = true; saveSettings(); }
+}
+// ---------- consignes du coach : boutons, touches 1 à 8, micro (touche H) ----------
+let listener = null;
+// côté qui crie : le manager humain sur le banc, sinon un joueur qui dirige toute l'équipe
+function shoutSide(m) {
+  if (m.coachSide != null) return m.coachSide;
+  const u = m.users.find(x => x.mode === 'team');
+  return u ? u.side : -1;
+}
+function buildShout(m) {
+  const box = $('#shout'), side = shoutSide(m);
+  G.shSide = S.shouts === 'off' ? -1 : side;
+  if (G.shSide < 0) { box.hidden = true; return; }
+  const coach = m.coachSide === side;
+  const voice = S.shouts === 'voice' && canListen();
+  box.hidden = false;
+  box.classList.toggle('open', coach);
+  box.innerHTML = `<button class="shb" data-sh="toggle" aria-label="Consignes du coach">📣</button>${voice ? `<button class="shb mic${listener?.on ? ' on' : ''}" data-sh="mic" aria-label="Micro du coach">🎤</button>` : ''}<div class="shl">${SHOUT_KEYS.map((k, i) => `<button data-sh="${k}">${isTouch() ? '' : `<span class="k">${i + 1}</span>`}${esc(SHOUTS[k].t)}</button>`).join('')}</div>`;
+  box.onclick = e => {
+    const b = e.target.closest('[data-sh]'); if (!b) return;
+    const k = b.dataset.sh;
+    if (k === 'toggle') box.classList.toggle('open');
+    else if (k === 'mic') toggleMic();
+    else { doShout(k); if (isTouch() && !coach) box.classList.remove('open'); }
+  };
+}
+function doShout(key, target = null, voiced = false) {
+  if (!G || G.shSide < 0 || G.paused || G.overlay) return;
+  const r = G.m.shout(G.shSide, key, 'coach', target);
+  if (r && !voiced && S.coachVoice) speak(SHOUTS[key].t, { rate: 1.12, pitch: .85 });
+}
+function shoutKey(e) {
+  if (!G || G.shSide < 0) return false;
+  if (/^Digit[1-8]$/.test(e.code)) { doShout(SHOUT_KEYS[+e.code.slice(5) - 1]); return true; }
+  if (e.code === 'KeyH' && S.shouts === 'voice' && canListen()) { toggleMic(); return true; }
+  return false;
+}
+function toggleMic() {
+  if (!listener) listener = createListener({
+    onText: onVoice,
+    onState: (st, msg) => { $('#shout [data-sh=mic]')?.classList.toggle('on', st === 'on'); if (st === 'error' && msg) toast(msg, 3500); }
+  });
+  if (listener.on) listener.stop(); else listener.start();
+}
+function onVoice(text) {
+  if (!G || G.shSide < 0 || !text) return;
+  const t = G.m.teams[G.shSide];
+  const { keys, target } = parseShout(text, t.pl.filter(p => !p.sent).map(p => ({ id: p.id, name: p.name, fn: p.p?.fn })));
+  if (!keys.length) { say(`🎤 « ${text.trim()} » : consigne pas comprise`, ''); return; }
+  keys.forEach(k => doShout(k, target, true));
+}
+// petits « ! » au-dessus des joueurs qui ont entendu, plus pâles pour ceux qui ont mal entendu
+function markHeard(e) {
+  $$('.hm').forEach(el => el.remove());
+  const m = G.m, box = $('#tags');
+  const list = e.heard.filter(h => h.h > 0).map(h => ({ pl: m.players.find(p => p.id === h.id && p.ti === e.ti), h: h.h })).filter(x => x.pl);
+  G.heard = { until: G.t + 2, list: list.map(x => { const el = document.createElement('div'); el.className = 'hm'; el.textContent = '!'; el.hidden = true; box.appendChild(el); return { ...x, el }; }) };
+}
+function drawHeard() {
+  const H = G.heard; if (!H) return;
+  const on = G.t < H.until && G.m.phase !== 'replay';
+  if (!on) { H.list.forEach(x => x.el.remove()); G.heard = null; return; }
+  const fade = Math.min(1, (H.until - G.t) / .5);
+  for (const x of H.list) {
+    const p = x.pl;
+    const pr = p.sent ? { on: false } : G.r.project(p.x, p.y, G.r.kind === '3d' ? 2.9 : 0);
+    if (!pr.on) { x.el.hidden = true; continue; }
+    x.el.hidden = false;
+    x.el.style.transform = `translate(${Math.round(pr.x)}px, ${Math.round(pr.y - (G.r.kind === '3d' ? 0 : 30))}px) translate(-50%, -100%)`;
+    x.el.style.opacity = ((.3 + .7 * x.h) * fade).toFixed(2);
+  }
 }
 function buildTags(m) {
   const box = $('#tags'); box.innerHTML = '';
@@ -136,6 +210,10 @@ function showHint(txt, ms) { const h = $('#hint'); h.textContent = txt; h.hidden
 export function endMatchView() {
   G = null; window.__onzeMatch = false;
   document.body.classList.remove('inmatch', 'vok');
+  if (listener?.on) listener.stop();
+  input.onKey = null;
+  $('#shout').hidden = true;
+  $$('.hm').forEach(el => el.remove());
   $('#hud').hidden = true; $('#touch').hidden = true;
   audio.ambience(false);
   input.onPause = null;
@@ -188,6 +266,18 @@ function onEvent(e) {
     case 'injury': if (m.teams[e.ti].human || m.teams[e.ti].coach) toast(`${e.name} est blessé. Fais un changement depuis la pause.`, 3500); break;
     case 'call': say('Tu demandes le ballon !', ''); break;
     case 'userIn': toast(`${e.name} entre en jeu !`, 3000); break;
+    case 'shout': {
+      const t = m.teams[e.ti];
+      if (e.by === 'coach') {
+        const tg = e.target ? m.players.find(p => p.id === e.target && p.ti === e.ti) : null;
+        say(`📣 ${tg ? tg.name + ', ' : ''}${e.txt}${tg ? '' : ` · ${e.n}/${e.of} joueurs ont entendu`}`, 'shout');
+        markHeard(e);
+      } else if (t.hasUser && !t.human && !t.coach) {
+        say(`Ton coach : « ${e.txt} »`, '');
+        if (S.coachVoice) speak(e.txt, { volume: .6, pitch: .75, interrupt: false });
+      }
+      break;
+    }
     case 'whistle': if (e.n === 3) audio.roar(.5, 2); break;
   }
 }
@@ -209,6 +299,7 @@ const BTN_IDS = { shoot: 'bShoot', pass: 'bPass', through: 'bThrough', lob: 'bLo
 function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $('#' + id).textContent = v; } }
 function hud(dt) {
   const m = G.m, t0 = m.teams[0], t1 = m.teams[1];
+  drawHeard();
   setText('hS', t0.score + ' - ' + t1.score);
   setText('hT', m.shoot ? 'TAB ' + m.shoot.sc[0] + '-' + m.shoot.sc[1] : m.clockText());
   const rep = m.phase === 'replay';
@@ -349,6 +440,7 @@ export function helpModal(back) {
    <div class="card"><h3>Clavier à deux</h3><table class="sm"><tbody>
     <tr><td>Joueur de gauche</td><td><span class="kbd">Z Q S D</span> bouger · <span class="kbd">C</span> passe · <span class="kbd">V</span> tir · <span class="kbd">F</span> profondeur · <span class="kbd">R</span> centre · <span class="kbd">Maj</span> sprint · <span class="kbd">E</span> geste · <span class="kbd">A</span> changer</td></tr>
     <tr><td>Joueur de droite</td><td><span class="kbd">Flèches</span> bouger · <span class="kbd">K</span> passe · <span class="kbd">L</span> tir · <span class="kbd">O</span> profondeur · <span class="kbd">I</span> centre · <span class="kbd">Maj droite</span> sprint · <span class="kbd">J</span> geste · <span class="kbd">U</span> changer (ou pavé numérique)</td></tr></tbody></table></div>
+   <div class="card"><h3>Consignes du coach</h3><p class="sm">Quand tu diriges l'équipe ou que tu es coach sur le banc : bouton 📣 ou touches 1 à 8 (Plus vite, Pressez, Centrez, Frappez, Calmez le jeu, Remontez, Repliez-vous, Allez). Avec le micro activé dans les réglages : touche H ou bouton 🎤, puis crie ta consigne (« Allez, plus vite ! », « Ryan, remonte ! »). Les joueurs loin du banc entendent moins bien, surtout quand le stade gronde, et si tu cries sans arrêt ils écoutent de moins en moins.</p></div>
    <div class="card"><h3>Astuces</h3><p class="sm">Tir + geste pendant la charge : frappe enroulée. Centre + geste : lob piqué. Geste vers l'avant : crochet long. Geste vers l'arrière : retrait. Geste sur le côté : crochet. Geste sans direction : roulette.</p></div>
   </div>
   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn pri" data-act="ok">OK</button></div>`, { wide: true, acts: { ok: () => back ? back() : closeModal() }, onClose: () => { } });

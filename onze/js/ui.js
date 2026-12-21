@@ -5,6 +5,7 @@ import * as K from './career.js';
 import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality, UI_SIZES, applyUiScale, canFullscreen, isFullscreen, toggleFullscreen, isIOS, isStandalone } from './ui-kit.js';
 import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input } from './match-ui.js';
 import { USER_COLORS } from './input.js';
+import { canListen as canListenNow } from './voice.js';
 import { openCareer, proForm } from './career-ui.js';
 
 const scr = $('#screen');
@@ -103,6 +104,9 @@ function settingsScreen() {
       <div class="col">
        <div><div class="mut sm">Commandes tactiles</div>${seg('touch', [['auto', 'Auto'], ['on', 'Toujours'], ['off', 'Jamais']], S.touch)}</div>
        <div><div class="mut sm">Son</div>${seg('sound', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div>
+       <div><div class="mut sm">Consignes du coach pendant le match</div>${seg('shouts', [['on', 'Boutons et touches 1-8'], ['voice', 'Aussi au micro'], ['off', 'Désactivées']], S.shouts)}
+         <p class="xs mut">Au micro, crie « Allez, plus vite ! », « Centrez ! » ou « Ryan, remonte ! ». Les joueurs loin du banc entendent moins bien.${canListenNow() ? '' : ' La reconnaissance vocale n\'est pas disponible sur ce navigateur : essaie Chrome, Edge ou Safari.'}</p></div>
+       <div><div class="mut sm">Voix du coach</div>${seg('coachVoice', [['1', 'Oui'], ['0', 'Non']], S.coachVoice ? '1' : '0')}</div>
       </div></div>
    </div></div>`, {
     home,
@@ -110,6 +114,7 @@ function settingsScreen() {
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
     autoSwitch: v => setS('autoSwitch', v === '1'), replays: v => setS('replays', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
+    shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'),
     ui: v => { S.ui = v; saveSettings(); applyUiScale(); settingsScreen(); },
     fs: async () => { await toggleFullscreen(); setTimeout(settingsScreen, 300); }
   });
