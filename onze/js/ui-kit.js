@@ -1,5 +1,6 @@
 // Onze : petits outils d'interface partagés (réglages, fenêtres, écussons, actions).
-import { hexLum, posGroup, buildWorld } from './data.js';
+import { posGroup, buildWorld } from './data.js';
+import { crestSvg, crestOf, applyWorld } from './edits.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -115,12 +116,10 @@ export function toast(msg, ms = 2400) {
 }
 
 // ---------- visuels ----------
-export function badge(cl, size = 34) {
+let badgeN = 0;
+export function badge(cl, size = 34, crest) {
   if (!cl) return '';
-  const c1 = cl.c1 || '#888', c2 = cl.c2 || '#222';
-  const txt = hexLum(c1) > .55 ? '#111' : '#fff';
-  const id = 'b' + cl.id.replace(/[^a-zA-Z0-9]/g, '');
-  return `<svg class="badge" width="${size}" height="${Math.round(size * 1.12)}" viewBox="0 0 40 45" aria-hidden="true"><defs><clipPath id="${id}"><path d="M4 3h32v18c0 11-7 18-16 22C11 39 4 32 4 21z"/></clipPath></defs><g clip-path="url(#${id})"><rect width="40" height="45" fill="${c1}"/><path d="M0 30L40 14V45H0z" fill="${c2}" opacity=".9"/></g><path d="M4 3h32v18c0 11-7 18-16 22C11 39 4 32 4 21z" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="2"/><text x="20" y="22" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="800" font-size="12" fill="${txt}">${esc(cl.short)}</text></svg>`;
+  return crestSvg(cl, crest === undefined ? crestOf(cl) : crest, size, String(cl.id).replace(/[^a-zA-Z0-9]/g, '') + '_' + (++badgeN % 100000));
 }
 export const posTag = pos => `<span class="pos ${posGroup(pos)}">${esc(pos)}</span>`;
 export function ovrCol(o) { return o >= 85 ? '#ffd23f' : o >= 78 ? '#ff9a3c' : o >= 70 ? '#4ddf8c' : o >= 62 ? '#a9c2b3' : '#7d9488'; }
@@ -133,4 +132,4 @@ export function seg(name, options, cur) {
 
 // ---------- monde de démonstration (match rapide, menu) ----------
 let QW = null;
-export function quickWorld() { if (!QW) QW = buildWorld(20270811); return QW; }
+export function quickWorld() { if (!QW) QW = applyWorld(buildWorld(20270811)); return QW; }

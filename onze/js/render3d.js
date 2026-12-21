@@ -4,6 +4,23 @@ import * as THREE from 'three';
 import { USER_COLORS } from './input.js';
 import { P } from './engine.js';
 import { SKINS, HAIRS, SPONSORS, hexLum } from './data.js';
+import { crestSvg, crestOf } from './edits.js';
+
+// blason sur la poitrine (côté gauche du joueur) : dessiné à part pour ne jamais salir la texture
+function chestCrest(cl, g, tx) {
+  if (!cl || typeof Image === 'undefined') return;
+  const cr = crestOf(cl), W = 40, H = 45, X = 294 - W / 2, Y = 38;
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const [sc, sg] = canvas(W * 2, H * 2);
+      sg.drawImage(img, 0, 0, W * 2, H * 2);
+      sg.getImageData(0, 0, 1, 1); // lève une erreur si l'image a « sali » le canevas
+      g.drawImage(sc, X, Y, W, H); tx.needsUpdate = true;
+    } catch (_) { }
+  };
+  img.src = cr && cr.img ? cr.img : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(crestSvg(cl, cr, W * 2, 'shirt' + cl.id));
+}
 
 const QUALITY = {
   bas: { dpr: 1, shadows: 0, crowd: 0, aa: false, grass: 1024, std: false },
@@ -511,7 +528,9 @@ export class Renderer3D {
       g.fillStyle = lum > .55 ? '#111' : '#fff';
       g.font = '900 34px Arial Black, Arial, sans-serif'; g.textAlign = 'center';
       g.fillText(SPONSORS[hash(t.name) % SPONSORS.length], 256, 120);
-      const tx = tex(c); tx.anisotropy = 4; return tx;
+      const tx = tex(c); tx.anisotropy = 4;
+      chestCrest(t.kit.crest, g, tx);
+      return tx;
     };
     const numTex = (t) => {
       const [c, g] = canvas(1024, 1024);

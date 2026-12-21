@@ -4,6 +4,7 @@ import {
   R, rng, clamp, buildWorld, makePlayer, bestEleven, ovr, ovrAt, valueOf, wageOf, FORMATIONS, LINE, posGroup,
   LEAGUES, CUPS, TRAITS, TRAITS_BY_POS, ATTRS, numberSquad, pickNat, setNextId, nextId, defaultTactics, blankStats, fmtM, colorDist, hexLum
 } from './data.js';
+import { applyWorld, applyCareer } from './edits.js';
 
 const SAVE_KEY = 'onze.save.';
 export const SEASON_START = 2027;
@@ -53,7 +54,7 @@ export async function loadCareer(slot) {
     setNextId(c.world.nextId || 100000);
     if (!c.profiles && !c.user) return null;
     if (c.pending?.choose && c.user && !c.user.choose) { c.user.choose = c.pending.choose; delete c.pending.choose; }
-    return initProfiles(c);
+    return initProfiles(applyCareer(c));
   } catch (_) { return null; }
 }
 export function deleteSave(slot) { try { localStorage.removeItem(SAVE_KEY + slot); localStorage.removeItem(SAVE_KEY + slot + '.meta'); } catch (_) { } }
@@ -131,7 +132,7 @@ export const squad = (c, cid) => C(c, cid).players.map(id => P(c, id)).filter(Bo
 // ---------- création ----------
 function fixContracts(world) { for (const id in world.players) { const p = world.players[id]; if (p.until < 100) p.until = p.until ? SEASON_START + p.until - 1 : 0; } }
 export function newManagerCareer({ slot, name, club, seed }) {
-  const world = buildWorld(seed || (Math.random() * 1e9) | 0);
+  const world = applyWorld(buildWorld(seed || (Math.random() * 1e9) | 0));
   fixContracts(world);
   const c = { v: 1, slot, kind: 'manager', world, season: SEASON_START, day: 0, inbox: [], news: [], history: [], seed: world.seed };
   const cl = world.clubs[club];
@@ -154,7 +155,7 @@ export const ARCHETYPES = {
   equilibre: { n: 'Complet', d: 'Équilibré partout.', b: {} }
 };
 export function newPlayerCareer({ slot, fn, ln, nat, pos, foot, arch, seed }) {
-  const world = buildWorld(seed || (Math.random() * 1e9) | 0);
+  const world = applyWorld(buildWorld(seed || (Math.random() * 1e9) | 0));
   fixContracts(world);
   const c = { v: 1, slot, kind: 'player', world, season: SEASON_START, day: 0, inbox: [], news: [], history: [], seed: world.seed };
   const p = makePro(world, { fn, ln, nat, pos, foot, arch });
@@ -343,8 +344,9 @@ export function kitsFor(hc, ac) {
 }
 export function kitFor(cl, away) {
   const s = away ? cl.a1 : cl.c1, sh = away ? cl.a2 : cl.c2;
-  const pat = (cl.name.length * 7 + cl.short.charCodeAt(0)) % 9;
-  return { s, sh: away ? s : sh, so: s, s2: sh, pat: away ? 0 : (pat === 1 ? 1 : pat === 2 ? 2 : pat === 3 ? 4 : 0), gk: away ? '#2bd47c' : '#f6c200', gk2: '#1a1a1a' };
+  const h = ((cl.orig?.name || cl.name).length * 7 + (cl.orig?.short || cl.short).charCodeAt(0)) % 9;
+  const pat = cl.kp !== undefined ? +cl.kp : h === 1 ? 1 : h === 2 ? 2 : h === 3 ? 4 : 0;
+  return { crest: { id: cl.id, c1: cl.c1, c2: cl.c2, short: cl.short }, s, sh: away ? s : sh, so: s, s2: sh, pat: away ? 0 : pat, gk: away ? '#2bd47c' : '#f6c200', gk2: '#1a1a1a' };
 }
 
 // ---------- simulation rapide ----------

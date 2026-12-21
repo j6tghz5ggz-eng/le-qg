@@ -7,6 +7,8 @@ import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, he
 import { USER_COLORS } from './input.js';
 import { canListen as canListenNow } from './voice.js';
 import { openCareer, proForm } from './career-ui.js';
+import { openEditor } from './editor-ui.js';
+import { applyWorld } from './edits.js';
 
 const scr = $('#screen');
 function show(html, acts, cls = 'solid') {
@@ -55,15 +57,19 @@ export function home() {
       <button class="mi ${last ? '' : 'big'}" data-act="quick"><b>Match rapide</b><span>Choisis deux clubs et joue.</span></button>
       <button class="mi" data-act="newPlayer"><b>Carrière joueur</b><span>Crée ton joueur, de 17 ans à la légende.</span></button>
       <button class="mi" data-act="newManager"><b>Carrière manager</b><span>Effectif, tactique, mercato, formation.</span></button>
-      <button class="mi" data-act="saves"><b>Sauvegardes</b><span>${saves.length} carrière${saves.length > 1 ? 's' : ''} en cours</span></button>
-      <button class="mi" data-act="settings"><b>Réglages</b><span>Graphismes, caméra, difficulté, son.</span></button>
-      <button class="mi" data-act="help"><b>Commandes</b><span>Tactile, clavier, manette.</span></button>
+      <div class="menu2">
+        <button class="mi s" data-act="saves"><b>Sauvegardes</b><span>${saves.length} carrière${saves.length > 1 ? 's' : ''} en cours</span></button>
+        <button class="mi s" data-act="editor"><b>Éditeur</b><span>Noms, couleurs, blasons.</span></button>
+        <button class="mi s" data-act="settings"><b>Réglages</b><span>Graphismes, son, difficulté.</span></button>
+        <button class="mi s" data-act="help"><b>Commandes</b><span>Tactile, clavier, manette.</span></button>
+      </div>
     </nav></div>`, {
     cont: () => loadSlot(last.slot),
     quick: quickSetup,
     newPlayer: () => pickSlot('player'),
     newManager: () => pickSlot('manager'),
     saves: savesScreen,
+    editor: () => openEditor(home),
     settings: settingsScreen,
     help: () => helpModal(),
     fs: async () => { await toggleFullscreen(); setTimeout(home, 300); }
@@ -233,7 +239,7 @@ async function loadSlot(slot) {
 function newManager(slot) {
   const seed = (Math.random() * 1e9) | 0;
   const st = { slot, seed, name: '', lg: 'FR', div: 1, club: null };
-  const w = buildWorld(seed);
+  const w = applyWorld(buildWorld(seed));
   const draw = () => {
     const L = w.leagues.find(l => l.id === st.lg);
     const clubs = L['div' + st.div].map(id => w.clubs[id]).sort((a, b) => b.rep - a.rep || b.strength - a.strength);

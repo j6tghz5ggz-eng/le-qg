@@ -1,5 +1,6 @@
 // Onze : déroulé d'un match à l'écran. Moteur graphique, boucle, tableau de score, pause, tactique,
 // remplacements, mi-temps et résumé final. Sert aussi le match de démonstration derrière le menu.
+import { crestSvg, crestOf } from './edits.js';
 import { Match, P as PITCH, DIFFS, SHOUTS, SHOUT_KEYS } from './engine.js';
 import { speak, canListen, createListener, parseShout } from './voice.js';
 import { lockerPlan, openLocker, closeLocker } from './lockerroom.js';
@@ -163,6 +164,8 @@ export async function startMatch(cfg, ctx) {
   const t0 = m.teams[0], t1 = m.teams[1];
   $('#hN').textContent = t0.short; $('#aN').textContent = t1.short;
   $('#hC').style.background = t0.kit.s; $('#aC').style.background = t1.kit.s;
+  const hb = (t, k) => t.kit.crest ? crestSvg(t.kit.crest, crestOf(t.kit.crest), 18, 'hud' + k) : '';
+  $('#hB').innerHTML = hb(t0, 0); $('#aB').innerHTML = hb(t1, 1);
   hudCache = {};
   audio.ambience(true);
   if (!isTouch() && !S.seen) { showHint('Flèches : bouger · S passe · D tir · W profondeur · A centre · E sprint · F geste · Q changer · Échap pause', 7000); S.seen = true; saveSettings(); }
