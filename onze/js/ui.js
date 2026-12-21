@@ -5,7 +5,7 @@ import * as K from './career.js';
 import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality } from './ui-kit.js';
 import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input } from './match-ui.js';
 import { USER_COLORS } from './input.js';
-import { openCareer } from './career-ui.js';
+import { openCareer, proForm } from './career-ui.js';
 
 const scr = $('#screen');
 function show(html, acts, cls = 'solid') {
@@ -239,50 +239,19 @@ function newManager(slot) {
 
 // ---------- nouvelle carrière joueur ----------
 function newPlayer(slot) {
-  const st = { slot, fn: '', ln: '', nat: 'FR', pos: 'BU', foot: 'D', arch: 'equilibre' };
-  const draw = () => {
-    show(`<div class="page">${topBar('Carrière joueur')}
-     <div class="grid">
-      <div class="card"><h3>Identité</h3><div class="col">
-        <label class="f">Prénom<input type="text" maxlength="18" value="${esc(st.fn)}" data-in="fn" placeholder="Prénom"></label>
-        <label class="f">Nom<input type="text" maxlength="20" value="${esc(st.ln)}" data-in="ln" placeholder="Nom"></label>
-        <label class="f">Nationalité<select data-in="nat">${Object.entries(NAT).sort((a, b) => a[1].localeCompare(b[1], 'fr')).map(([k, v]) => `<option value="${k}"${k === st.nat ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      </div></div>
-      <div class="card"><h3>Poste</h3><div class="col">
-        <label class="f">Poste<select data-in="pos">${POS.map(p => `<option value="${p}"${p === st.pos ? ' selected' : ''}>${esc(POS_NAME[p])} (${p})</option>`).join('')}</select></label>
-        <div><div class="mut sm">Pied fort</div>${seg('foot', [['D', 'Droit'], ['G', 'Gauche']], st.foot)}</div>
-      </div></div>
-     </div>
-     <h3 style="margin:16px 0 8px;font-size:24px">Profil de jeu</h3>
-     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))">${Object.entries(K.ARCHETYPES).map(([k, a]) => `<button class="li${st.arch === k ? ' sel' : ''}" data-act="arch" data-arg="${k}" style="flex-direction:column;align-items:flex-start;padding:14px"><b style="font:800 22px var(--fc)">${esc(a.n)}</b><span class="sm mut">${esc(a.d)}</span></button>`).join('')}</div>
-     <p class="sm mut" style="margin-top:12px">Tu commences à 17 ans. Trois clubs te proposeront un premier contrat pro.</p>
-     <div style="position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,var(--bg) 30%)"><button class="btn pri" style="width:100%" data-act="go">Recevoir les offres</button></div></div>`, {
-      home,
-      fn: (_, el) => { st.fn = el.value; }, ln: (_, el) => { st.ln = el.value; },
-      nat: (_, el) => { st.nat = el.value; }, pos: (_, el) => { st.pos = el.value; },
-      foot: v => { st.foot = v; draw(); }, arch: v => { st.arch = v; draw(); },
-      go: async () => {
-        const fn = st.fn.trim() || 'Noah', ln = st.ln.trim() || 'Rivière';
-        $('#boot').hidden = false; $('#boot').querySelector('p').textContent = 'Création du monde du football…';
-        await new Promise(r => setTimeout(r, 30));
-        const c = K.newPlayerCareer({ slot, fn, ln, nat: st.nat, pos: st.pos, foot: st.foot, arch: st.arch });
-        $('#boot').hidden = true;
-        chooseClubScreen(c);
-      }
-    });
-  };
-  draw();
-}
-function chooseClubScreen(c) {
-  const ch = c.pending.choose;
-  const p = K.me(c);
-  show(`<div class="page">${topBar('Tes premières offres')}
-   <p class="mut">${esc(K.fullName(p))}, ${esc(POS_NAME[p.pos])}, ${p.age} ans, note ${ovr(p)}. Ton agent a reçu trois propositions.</p>
-   <div class="grid" style="margin-top:12px">${ch.map((o, i) => { const cl = c.world.clubs[o.club]; return `<div class="card"><div class="row">${badge(cl, 48)}<div><b style="font:800 24px var(--fc)">${esc(cl.name)}</b><div class="sm mut">${esc(K.compName(c, cl.lg + cl.div))}</div></div></div>
-     <p style="margin:10px 0 4px"><span class="chip acc">${esc(o.role)}</span> <span class="chip">${o.wage} k€ / semaine</span> <span class="chip">3 ans</span></p><p class="sm mut">${esc(o.note)}</p>
-     <p class="sm">Niveau de l'équipe : ${stars(cl.strength)}</p><button class="btn pri" style="width:100%" data-act="sign" data-arg="${i}">Signer</button></div>`; }).join('')}</div></div>`, {
-    home,
-    sign: async v => { K.chooseClub(c, +v); await K.saveCareer(c); attractOn = false; stopAttract(); openCareer(c, home); }
+  proForm({
+    title: 'Carrière joueur',
+    intro: 'Tu commences à 17 ans. Trois clubs te proposeront un premier contrat pro. Plus tard, depuis le menu de la carrière, tu pourras créer jusqu\'à deux autres joueurs (pour tes frères ou tes potes) : chacun a sa carrière, et vous jouez vos matchs sur le même écran.',
+    cta: 'Recevoir les offres',
+    onBack: home,
+    onCreate: async o => {
+      $('#boot').hidden = false; $('#boot').querySelector('p').textContent = 'Création du monde du football…';
+      await new Promise(r => setTimeout(r, 30));
+      const c = K.newPlayerCareer({ slot, ...o });
+      $('#boot').hidden = true;
+      attractOn = false; stopAttract();
+      openCareer(c, home);
+    }
   });
 }
 

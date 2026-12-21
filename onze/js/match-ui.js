@@ -151,7 +151,7 @@ function tick(dt) {
     sts.forEach((st, k) => m.setInput(st, k));
     m.step(dt);
     G.t += dt;
-    G.subT += dt; if (G.subT > 4) { G.subT = 0; m.aiSubs(); }
+    G.subT += dt; if (G.subT > 4) { G.subT = 0; m.aiSubs(); benchEntries(m); }
     for (const e of m.events) onEvent(e);
     m.events.length = 0;
     if (m.phase === 'half' && !G.overlay) halfTime();
@@ -162,6 +162,17 @@ function tick(dt) {
   hud(dt);
 }
 
+// joueurs créés remplaçants (carrière) : le coach IA les fait entrer à la minute prévue, sur un arrêt de jeu si possible
+function benchEntries(m) {
+  const list = G.ctx.bench; if (!list?.length || m.phase === 'end' || m.phase === 'shootout') return;
+  const min = m.minute();
+  for (const b of list) {
+    if (b.done || min < b.min) continue;
+    if (m.phase === 'play' && min < b.min + 2) continue;
+    if (m.enterFromBench(b.side, b.pid)) b.done = true;
+    else if ((b.min += 3) > 88) b.done = true;
+  }
+}
 function onEvent(e) {
   audio.event(e); G.r.onEvent(e);
   const m = G.m;
@@ -170,6 +181,7 @@ function onEvent(e) {
     case 'goal': if (!e.so) { const fx = $('#goalfx'); fx.classList.remove('on'); void fx.offsetWidth; fx.classList.add('on'); } break;
     case 'injury': if (m.teams[e.ti].human || m.teams[e.ti].coach) toast(`${e.name} est blessé. Fais un changement depuis la pause.`, 3500); break;
     case 'call': say('Tu demandes le ballon !', ''); break;
+    case 'userIn': toast(`${e.name} entre en jeu !`, 3000); break;
     case 'whistle': if (e.n === 3) audio.roar(.5, 2); break;
   }
 }
@@ -403,7 +415,8 @@ function fullTime() {
   const r = m.result();
   const motm = r.players.find(p => p.id === r.motm);
   const best = ti => r.players.filter(p => p.ti === ti && p.min > 0).sort((a, b) => b.r - a.r);
-  const list = ti => best(ti).map(p => `<tr${p.id === G.ctx.meId ? ' class="me"' : ''}><td><span class="pos">${esc(p.pos)}</span></td><td>${esc(p.name)}${p.g ? ' ' + '⚽'.repeat(Math.min(p.g, 4)) : ''}${p.a ? ` <span class="xs mut">${p.a} p.d.</span>` : ''}</td><td class="num" style="text-align:right"><b style="color:${p.r >= 8 ? 'var(--acc2)' : p.r >= 7 ? 'var(--ok)' : p.r < 6 ? 'var(--bad)' : 'inherit'}">${fr1(p.r)}</b></td></tr>`).join('');
+  const meIds = G.ctx.meIds || [G.ctx.meId];
+  const list = ti => best(ti).map(p => `<tr${meIds.includes(p.id) ? ' class="me"' : ''}><td><span class="pos">${esc(p.pos)}</span></td><td>${esc(p.name)}${p.g ? ' ' + '⚽'.repeat(Math.min(p.g, 4)) : ''}${p.a ? ` <span class="xs mut">${p.a} p.d.</span>` : ''}</td><td class="num" style="text-align:right"><b style="color:${p.r >= 8 ? 'var(--acc2)' : p.r >= 7 ? 'var(--ok)' : p.r < 6 ? 'var(--bad)' : 'inherit'}">${fr1(p.r)}</b></td></tr>`).join('');
   modal(`<h2>Fin du match</h2>${scoreHead(m, r)}
    ${motm ? `<p class="c"><span class="chip acc">Homme du match</span> <b>${esc(motm.name)}</b> <span class="mut">(${fr1(motm.r)})</span></p>` : ''}
    <div class="grid" style="margin-top:10px"><div class="card">${statsHTML(m, r)}</div>

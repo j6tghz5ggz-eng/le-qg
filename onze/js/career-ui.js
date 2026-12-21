@@ -3,10 +3,11 @@
 import * as K from './career.js';
 import {
   ovr, ovrAt, faceStats, ATTRS, ATTR_NAME, POS_NAME, FORMATIONS, TRAITS, TRAITS_BY_POS, posGroup,
-  valueOf, fmtM, fmtK, NAT, R, clamp, LEAGUES
+  valueOf, fmtM, fmtK, NAT, R, clamp, LEAGUES, POS
 } from './data.js';
 import { S, $, esc, fr1, modal, closeModal, toast, badge, posTag, ovrTag, bar, stars, seg, setActs, confirmBox } from './ui-kit.js';
-import { startMatch, tacticsHTML, tacticsActs } from './match-ui.js';
+import { startMatch, tacticsHTML, tacticsActs, input } from './match-ui.js';
+import { USER_COLORS } from './input.js';
 
 let C = null, HOME = null, TAB = 'home';
 const SUB = { sq: 'pos', mk: 'search', f: { pos: 'tous', maxAge: 40, minOvr: 0, budget: true, lg: 'tous', q: '' }, comp: null, sel: null };
@@ -18,6 +19,7 @@ const myId = () => K.clubOf(C);
 const my = () => cl(myId());
 const seasonTxt = () => C.season + '-' + String(C.season + 1).slice(2);
 const pn = p => p ? esc(K.fullName(p)) : '<span class="mut">(retraité)</span>';
+const profLabel = u => u.kind === 'manager' ? 'Coach ' + u.name : (pl(u.pid)?.fn || '?');
 
 export function openCareer(c, home) { C = c; HOME = home; TAB = 'home'; SUB.comp = null; hub(); }
 async function save() { const ok = await K.saveCareer(C); if (!ok) toast('Sauvegarde impossible (stockage du navigateur plein ou bloqué).', 3500); return ok; }
@@ -30,7 +32,10 @@ const PL_TABS = [['home', 'Accueil'], ['me', 'Joueur'], ['train', 'Entraînement
 function hub(keepScroll = false) {
   const y = scr.scrollTop;
   if (C.pending?.summary) return seasonSummary();
-  if (C.pending?.forceRetire && !C.user.retired) return forceRetire();
+  // profil actif terminé (retraite, renvoi) : on passe à un autre humain encore en course
+  if (C.profiles.length > 1 && (C.user.retired || C.user.sacked)) { const j = C.profiles.findIndex(u => !u.retired && !u.sacked); if (j >= 0) K.useProfile(C, j); }
+  if (C.user.choose) return chooseClubView(C, async () => { await save(); hub(); }, C.profiles.length > 1 ? () => { K.useProfile(C, 0); hub(); } : HOME);
+  if ((C.pending?.forceRetire || C.user.mustRetire) && !C.user.retired) return forceRetire();
   if (!isMgr() && C.user.retired) return retiredScreen();
   if (isMgr() && C.user.sacked) return sackedScreen();
   const tabs = isMgr() ? MGR_TABS : PL_TABS;
@@ -47,19 +52,80 @@ function hub(keepScroll = false) {
      <span class="chip num" title="${isMgr() ? 'Budget transferts' : 'Économies'}">${money}</span>
      <button class="btn pri" data-act="next">${d ? 'Continuer ▶' : 'Fin de saison'}</button>
    </div>
+   ${profilesRow()}
    <nav class="tabs" aria-label="Sections">${tabs.map(([k, n]) => `<button data-act="tab" data-arg="${k}" aria-current="${k === TAB}">${n}${k === 'inbox' && unread ? `<span class="dot" aria-label="${unread} non lus"></span>` : ''}</button>`).join('')}</nav>
    ${body.html}</div>`;
-  show(html, { ...body.acts, tab: k => { TAB = k; hub(); }, next: advance, menu: careerMenu });
+  show(html, { ...body.acts, tab: k => { TAB = k; hub(); }, next: advance, menu: careerMenu, prof: v => { K.useProfile(C, +v); TAB = 'home'; hub(); }, addPro: addProFlow });
   if (keepScroll) scr.scrollTop = y;
 }
 const rerender = () => hub(true);
+// les humains de la carrière : un bouton par profil, et de quoi en créer un nouveau
+function profilesRow() {
+  const canAdd = K.proCount(C) < 3 && !(C.type === 'manager' && C.profiles[K.managerIdx(C)]?.sacked);
+  if (C.profiles.length < 2 && !canAdd) return '';
+  return `<div class="row w" style="gap:6px;margin:-4px 0 10px" role="group" aria-label="Humains de la carrière">${C.profiles.map((u, i) => `<button class="chip${i === C.ap ? ' acc' : ''}" data-act="prof" data-arg="${i}" aria-pressed="${i === C.ap}" style="cursor:pointer;border:0;min-height:32px;padding:0 12px">${esc(profLabel(u))}${u.retired ? ' · retraité' : u.sacked ? ' · sans club' : ''}</button>`).join('')}${canAdd ? `<button class="chip" data-act="addPro" style="cursor:pointer;border:1px dashed rgba(255,255,255,.4);background:none;min-height:32px;padding:0 12px">+ Créer un joueur</button>` : ''}</div>`;
+}
+function addProFlow() {
+  const mgr = C.type === 'manager', mu = mgr ? C.profiles[K.managerIdx(C)] : null;
+  proForm({
+    title: 'Nouveau joueur',
+    intro: mgr ? `Il signe son premier contrat pro à ${cl(mu.club).name} et y reste : le coach ${mu.name} décide de son temps de jeu. En match, il se contrôle avec sa propre manette ou son côté du clavier.` : 'Il recevra trois offres de clubs. Vous pourrez être coéquipiers ou adversaires ; chaque match qui vous concerne se joue à la suite.',
+    cta: mgr ? 'Créer et signer' : 'Recevoir les offres',
+    onBack: () => hub(),
+    onCreate: async o => { const i = K.addPro(C, o); K.useProfile(C, i); TAB = 'home'; await save(); hub(); }
+  });
+}
+// formulaire de création d'un joueur (carrière joueur, ou joueur ajouté à une carrière)
+export function proForm({ title, intro, cta, onCreate, onBack }) {
+  const st = { fn: '', ln: '', nat: 'FR', pos: 'BU', foot: 'D', arch: 'equilibre' };
+  const draw = () => {
+    show(`<div class="page"><div class="top"><button class="back" data-act="back" aria-label="Retour">←</button><h1>${esc(title)}</h1></div>
+     <div class="grid">
+      <div class="card"><h3>Identité</h3><div class="col">
+        <label class="f">Prénom<input type="text" maxlength="18" value="${esc(st.fn)}" data-in="fn" placeholder="Prénom"></label>
+        <label class="f">Nom<input type="text" maxlength="20" value="${esc(st.ln)}" data-in="ln" placeholder="Nom"></label>
+        <label class="f">Nationalité<select data-in="nat">${Object.entries(NAT).sort((a, b) => a[1].localeCompare(b[1], 'fr')).map(([k, v]) => `<option value="${k}"${k === st.nat ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      </div></div>
+      <div class="card"><h3>Poste</h3><div class="col">
+        <label class="f">Poste<select data-in="pos">${POS.map(p => `<option value="${p}"${p === st.pos ? ' selected' : ''}>${esc(POS_NAME[p])} (${p})</option>`).join('')}</select></label>
+        <div><div class="mut sm">Pied fort</div>${seg('foot', [['D', 'Droit'], ['G', 'Gauche']], st.foot)}</div>
+      </div></div>
+     </div>
+     <h3 style="margin:16px 0 8px;font-size:24px">Profil de jeu</h3>
+     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))">${Object.entries(K.ARCHETYPES).map(([k, a]) => `<button class="li${st.arch === k ? ' sel' : ''}" data-act="arch" data-arg="${k}" style="flex-direction:column;align-items:flex-start;padding:14px"><b style="font:800 22px var(--fc)">${esc(a.n)}</b><span class="sm mut">${esc(a.d)}</span></button>`).join('')}</div>
+     <p class="sm mut" style="margin-top:12px">${esc(intro)}</p>
+     <div style="position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,var(--bg) 30%)"><button class="btn pri" style="width:100%" data-act="go">${esc(cta)}</button></div></div>`, {
+      back: onBack,
+      fn: (_, el) => { st.fn = el.value; }, ln: (_, el) => { st.ln = el.value; },
+      nat: (_, el) => { st.nat = el.value; }, pos: (_, el) => { st.pos = el.value; },
+      foot: v => { st.foot = v; draw(); }, arch: v => { st.arch = v; draw(); },
+      go: () => onCreate({ fn: st.fn.trim() || 'Noah', ln: st.ln.trim() || 'Rivière', nat: st.nat, pos: st.pos, foot: st.foot, arch: st.arch })
+    });
+  };
+  draw();
+}
+// les trois premières offres d'un jeune joueur
+export function chooseClubView(c, onSigned, onBack) {
+  const ch = c.user.choose;
+  const p = K.me(c);
+  show(`<div class="page"><div class="top"><button class="back" data-act="back" aria-label="Retour">←</button><h1>Premières offres</h1></div>
+   <p class="mut">${esc(K.fullName(p))}, ${esc(POS_NAME[p.pos])}, ${p.age} ans, note ${ovr(p)}. Son agent a reçu trois propositions.</p>
+   <div class="grid" style="margin-top:12px">${ch.map((o, i) => { const cb = c.world.clubs[o.club]; return `<div class="card"><div class="row">${badge(cb, 48)}<div><b style="font:800 24px var(--fc)">${esc(cb.name)}</b><div class="sm mut">${esc(K.compName(c, cb.lg + cb.div))}</div></div></div>
+     <p style="margin:10px 0 4px"><span class="chip acc">${esc(o.role)}</span> <span class="chip">${o.wage} k€ / semaine</span> <span class="chip">3 ans</span></p><p class="sm mut">${esc(o.note)}</p>
+     <p class="sm">Niveau de l'équipe : ${stars(cb.strength)}</p>${(c.profiles || []).some(u => u !== c.user && u.kind === 'player' && !u.choose && c.world.players[u.pid]?.club === o.club) ? `<p class="sm"><span class="chip ok">Coéquipier de ${esc((c.profiles || []).filter(u => u !== c.user && u.kind === 'player' && c.world.players[u.pid]?.club === o.club).map(u => c.world.players[u.pid].fn).join(', '))}</span></p>` : ''}<button class="btn pri" style="width:100%" data-act="sign" data-arg="${i}">Signer</button></div>`; }).join('')}</div></div>`, {
+    back: onBack,
+    sign: v => { K.chooseClub(c, +v); onSigned(); }
+  });
+}
 
 function careerMenu() {
   modal(`<h2>Carrière</h2><div class="col">
+   ${K.proCount(C) < 3 && !(C.type === 'manager' && C.profiles[K.managerIdx(C)]?.sacked) ? `<button class="btn" data-act="addPro">Créer un joueur (${K.proCount(C)}/3)</button>` : ''}
    <button class="btn" data-act="save">Sauvegarder</button>
    <button class="btn" data-act="quit">Menu principal</button>
    <button class="btn ghost" data-act="close">Fermer</button></div>`, {
     acts: {
+      addPro: () => { closeModal(); addProFlow(); },
       save: async () => { if (await save()) toast('Carrière sauvegardée.'); closeModal(); },
       quit: async () => { await save(); closeModal(); HOME(); },
       close: closeModal
@@ -73,13 +139,17 @@ function tablePos(comp, cid) { const t = C.tables[comp]; if (!t || !t[cid]) retu
 function nextCard() {
   const d = K.prepareDay(C);
   if (!d) return `<div class="card"><h3>Saison terminée</h3></div>`;
-  const um = K.userMatch(C);
-  if (!um) return `<div class="card"><h3>${esc(K.dayLabel(C, d))}</h3><p class="mut">${d.type === 'L' ? '' : 'Ton équipe ne dispute pas ce tour.'} Les autres matchs seront simulés.</p><button class="btn pri" data-act="next">Passer la journée</button></div>`;
+  const gs = K.userMatches(C);
+  const own = gs.find(x => x.idx.includes(C.ap));
+  const um = own?.m || gs[0]?.m;
+  if (!um) return `<div class="card"><h3>${esc(K.dayLabel(C, d))}</h3><p class="mut">${d.type === 'L' ? '' : C.profiles.length > 1 ? 'Aucun de vos clubs ne dispute ce tour.' : 'Ton équipe ne dispute pas ce tour.'} Les autres matchs seront simulés.</p><button class="btn pri" data-act="next">Passer la journée</button></div>`;
+  const who = C.profiles.length > 1 ? gs.map(x => x.idx.map(i => profLabel(C.profiles[i])).join(' + ')) : [];
   const H = cl(um.h), A = cl(um.a);
   const f = id => C.tables[um.comp]?.[id]?.f || C.tables[cl(id).lg + cl(id).div]?.[id]?.f || [];
   const posTxt = id => { const p = tablePos(cl(id).lg + cl(id).div, id); return p ? p + 'e' : ''; };
   return `<div class="hero" style="--c1:${my().c1};--c2:${my().c2}"><div class="shade"></div>
     <div class="row"><span class="chip acc">${esc(K.compName(C, um.comp))}</span><span class="chip">${esc(K.dayLabel(C, d))}</span>${um.ko ? '<span class="chip y">Élimination directe</span>' : ''}</div>
+    ${who.length ? `<p class="sm" style="margin:8px 0 0">${gs.length > 1 ? `Aujourd'hui, ${gs.length} matchs à jouer : ` : 'Sur le terrain : '}${who.map(w => `<b>${esc(w)}</b>`).join(gs.length > 1 ? ', puis ' : '')}</p>` : ''}
     <div class="vs" style="margin:12px 0">
       <div>${badge(H, 54)}<br><b>${esc(H.name)}</b><div class="xs">${stars(H.strength)} <span class="mut">${posTxt(um.h)}</span></div><div style="margin-top:4px">${formDots(f(um.h))}</div></div>
       <div class="x">VS</div>
@@ -559,54 +629,107 @@ async function finishTraining(key, grade) {
 }
 
 // ---------- avancer dans le calendrier ----------
+// ---------- jour de match ----------
+// Chaque match qui concerne un humain (le manager ou un joueur créé) se joue à la suite, le même jour.
+// Le résultat de chaque match est enregistré tout de suite ; les autres matchs du jour sont simulés à la fin.
+let DAY = null;
+const DEV_DEF = ['auto', 'kbR', 'pad1', 'pad2'];
+const dayKey = () => C.season + ':' + C.day;
+const mgrProf = () => { const i = K.managerIdx(C); return i >= 0 ? C.profiles[i] : null; };
 async function advance() {
   const d = K.prepareDay(C);
   if (!d) { hub(); return; }
-  const um = K.userMatch(C);
-  if (!um) {
-    K.playDay(C, null);
-    await save();
-    toast(K.dayLabel(C, d) + ' : journée simulée.');
-    hub();
-    return;
-  }
-  preMatch(um, d);
+  if (!DAY || DAY.key !== dayKey()) DAY = { key: dayKey(), d, done: [], conf0: mgrProf()?.conf ?? 0 };
+  const gs = K.userMatches(C);
+  if (!gs.length) return endDay();
+  preMatch(gs[0], d, gs.length);
+}
+// tous les matchs des humains sont joués : on simule le reste de la journée
+async function endDay() {
+  const d = DAY.d, done = DAY.done;
+  const dayMatches = d.matches;
+  K.playDay(C, null);
+  await save();
+  const conf0 = DAY.conf0;
+  DAY = null;
+  if (!done.length) { toast(K.dayLabel(C, d) + ' : journée simulée.'); hub(); return; }
+  dayRecap(done, dayMatches, conf0);
 }
 
-function preMatch(um, d) {
-  const ti = um.h === myId() ? 0 : 1;
-  const H = K.lineupFor(C, um.h), A = K.lineupFor(C, um.a);
-  const mine = ti === 0 ? H : A, opp = ti === 0 ? A : H;
-  const u = C.user;
-  let info = '', btns = '';
-  if (isMgr()) {
-    const changed = u.lineup && !u.lineup.every((id, i) => mine.xi[i]?.id === id);
-    info = `<div class="card"><h3>Ton onze (${esc(mine.tac.formation)})</h3>${changed ? '<p class="sm" style="color:var(--acc2)">Composition ajustée : un titulaire est blessé ou suspendu.</p>' : ''}<div class="list">${mine.xi.map(p => `<div class="li" style="padding:5px 8px">${posTag(p.pos)}<span class="sp sm">${esc(K.fullName(p))}</span><span style="width:50px">${bar(p.fit)}</span>${ovrTag(ovr(p))}</div>`).join('')}</div></div>`;
-    const pressOk = !u.pressDone[C.day] && (d.type !== 'L' || C.day % 3 === 1);
-    btns = `${pressOk ? '<button class="btn" data-act="press">Conférence de presse</button>' : ''}<button class="btn" data-act="edit">Modifier la compo</button><button class="btn" data-act="sim">Simuler</button><button class="btn pri" data-act="play">Jouer le match ▶</button>`;
-  } else {
-    const me = K.me(C);
-    const starts = mine.xi.some(p => p.id === me.id);
-    const out = me.inj ? 'Tu es blessé : ton équipe joue sans toi.' : me.sus ? 'Tu es suspendu pour ce match.' : starts ? 'Tu es dans le onze de départ !' : 'Tu commences sur le banc. Le coach peut te faire entrer en seconde période.';
-    info = `<div class="card"><h3>Avant le match</h3><p>${esc(out)}</p>${u.obj.length && !me.inj && !me.sus ? `<p class="sm mut">Objectifs du coach :</p><ul class="sm" style="margin:0;padding-left:18px">${u.obj.map(o => `<li>${esc(o.t)}</li>`).join('')}</ul>` : ''}</div>`;
-    btns = me.inj || me.sus ? '<button class="btn pri" data-act="sim">Simuler le match</button>' : `<button class="btn" data-act="sim">Simuler</button><button class="btn pri" data-act="playPro">${starts ? 'Jouer ▶' : 'Attendre mon entrée ▶'}</button>`;
-  }
-  const oppBest = opp.xi.slice().sort((a, b) => ovr(b) - ovr(a)).slice(0, 3);
-  show(`<div class="page"><div class="top"><button class="back" data-act="back" aria-label="Retour">←</button><h1>${esc(K.compName(C, um.comp))}</h1></div>
-    <div class="hero" style="--c1:${cl(um.h).c1};--c2:${cl(um.a).c1}"><div class="shade"></div>
-     <p class="c"><span class="chip">${esc(K.dayLabel(C, d))}</span> ${um.ko ? '<span class="chip y">Élimination directe</span>' : ''} <span class="chip">${esc(cl(um.h).stadium)}</span></p>
-     <div class="vs"><div>${badge(cl(um.h), 60)}<br><b>${esc(cl(um.h).name)}</b><div class="xs">${stars(cl(um.h).strength)}</div></div><div class="x">VS</div><div>${badge(cl(um.a), 60)}<br><b>${esc(cl(um.a).name)}</b><div class="xs">${stars(cl(um.a).strength)}</div></div></div></div>
-    <div class="grid" style="margin-top:12px">${info}
-     <div class="card"><h3>Adversaire à surveiller</h3><div class="list">${oppBest.map(p => `<div class="li" style="padding:5px 8px">${posTag(p.pos)}<span class="sp sm">${esc(K.fullName(p))}</span>${ovrTag(ovr(p))}</div>`).join('')}</div><p class="xs mut" style="margin-top:6px">Système : ${esc(opp.tac.formation)} · ${['', 'défensif', 'équilibré', 'offensif', ''][(opp.tac.mentality || 0) + 2] || 'équilibré'}</p></div></div>
-    <div class="row w" style="margin-top:14px;justify-content:flex-end">${btns}</div></div>`, {
-    back: () => hub(),
-    edit: () => { TAB = 'tactics'; hub(); },
-    press: () => pressModal(() => preMatch(um, d)),
-    sim: () => simulate(um, d),
-    play: () => playManager(um, d),
-    playPro: () => playPro(um, d)
+function preMatch(g, d, left) {
+  const m = g.m, mu = g.idx.map(i => C.profiles[i]).find(u => u.kind === 'manager') || null;
+  const H = K.lineupFor(C, m.h), A = K.lineupFor(C, m.a);
+  const sideOf2 = cid => cid === m.h ? 0 : 1;
+  const mgrTi = mu ? sideOf2(mu.club) : -1;
+  const pros = g.idx.filter(i => C.profiles[i].kind === 'player').map(i => {
+    const u = C.profiles[i], p = pl(u.pid), ti = sideOf2(p.club), L = ti ? A : H;
+    return { i, u, p, ti, starts: L.xi.some(x => x.id === p.id), avail: !p.inj && !p.sus };
   });
+  const playable = pros.filter(x => x.avail);
+  const st = g.st || (g.st = { coach: false });
+  // les humains qui tiennent une manette pendant ce match
+  const humans = () => [...(mu && !st.coach ? [{ i: C.profiles.indexOf(mu), name: mu.name, mode: 'team', ti: mgrTi }] : []), ...playable.map(x => ({ i: x.i, name: x.p.fn, mode: 'pro', ti: x.ti, x }))];
+  const draw = () => {
+    const hs = humans();
+    let cards = '';
+    if (mu) {
+      const mine = mgrTi ? A : H;
+      const changed = mu.lineup && !mu.lineup.every((id, k) => mine.xi[k]?.id === id);
+      cards += `<div class="card"><h3>${C.profiles.length > 1 ? 'Coach ' + esc(mu.name) + ' : le onze' : 'Ton onze'} (${esc(mine.tac.formation)})</h3>${changed ? '<p class="sm" style="color:var(--acc2)">Composition ajustée : un titulaire est blessé ou suspendu.</p>' : ''}<div class="list">${mine.xi.map(p => `<div class="li" style="padding:5px 8px">${posTag(p.pos)}<span class="sp sm">${esc(K.fullName(p))}${pros.some(x => x.p.id === p.id) ? ' <span class="chip acc">créé</span>' : ''}</span><span style="width:50px">${bar(p.fit)}</span>${ovrTag(ovr(p))}</div>`).join('')}</div></div>`;
+    }
+    for (const x of pros) {
+      const multi = C.profiles.length > 1, nm = multi ? esc(x.p.fn) : 'Tu';
+      const out = x.p.inj ? `${nm} ${multi ? 'est' : 'es'} blessé : l'équipe joue sans ${multi ? 'lui' : 'toi'}.` : x.p.sus ? `${nm} ${multi ? 'est' : 'es'} suspendu pour ce match.` : x.starts ? `${multi ? nm + ' est' : 'Tu es'} dans le onze de départ !` : mu && mu.club === x.p.club ? `${multi ? nm + ' commence' : 'Tu commences'} sur le banc : le coach ${esc(mu.name)} décide ${multi ? 's\'il entre' : 'si tu entres'}.` : `${multi ? nm + ' commence' : 'Tu commences'} sur le banc. Le coach peut ${multi ? 'le' : 'te'} faire entrer en seconde période.`;
+      cards += `<div class="card"><h3>${multi ? esc(K.fullName(x.p)) + ' <span class="xs mut">' + esc(cl(x.p.club).short) + '</span>' : 'Avant le match'}</h3><p>${out}</p>${x.u.obj.length && x.avail ? `<p class="sm mut">Objectifs du coach :</p><ul class="sm" style="margin:0;padding-left:18px">${x.u.obj.map(o => `<li>${esc(o.t)}</li>`).join('')}</ul>` : ''}${mu && mu.club === x.p.club && x.avail && !x.starts ? `<button class="btn sm" data-act="startPro" data-arg="${x.i}" style="margin-top:10px">Le faire commencer</button>` : ''}</div>`;
+    }
+    if (mu && playable.length) cards += `<div class="card"><h3>Le coach ${esc(mu.name)}</h3>${seg('coach', [['0', 'Joue avec l\'équipe'], ['1', 'Reste sur le banc']], st.coach ? '1' : '0')}<p class="sm mut" style="margin-top:6px">${st.coach ? 'Le coach regarde, change la tactique et fait les remplacements depuis la pause. Les joueurs créés jouent avec leur manette.' : 'Le coach contrôle les autres joueurs de l\'équipe, les joueurs créés gardent le leur.'}</p></div>`;
+    if (hs.length > 1) {
+      const devs = [['auto', 'Auto'], ...input.devices(false)];
+      cards += `<div class="card"><h3>Manettes</h3><div class="col">${hs.map((h, k) => `<div class="row"><span style="width:12px;height:12px;border-radius:50%;background:${USER_COLORS[k]}"></span><span class="sp"><b>${esc(h.name)}</b> <span class="xs mut">${h.mode === 'team' ? 'équipe' : 'joueur'} · ${esc(cl(h.ti ? m.a : m.h).short)}</span></span><select data-in="dev" data-arg="${h.i}" aria-label="Commande de ${esc(h.name)}" style="max-width:170px">${devs.map(([v, n]) => `<option value="${v}"${(C.profiles[h.i].dev || DEV_DEF[k]) === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`).join('')}</div><p class="xs mut" style="margin-top:6px">Un clavier se partage à deux : ZQSD à gauche, flèches à droite. Une manette par joueur en plus.</p></div>`;
+    }
+    const opp = mu ? (mgrTi ? H : A) : pros[0] ? (pros[0].ti ? H : A) : A;
+    const oppBest = opp.xi.slice().sort((a, b) => ovr(b) - ovr(a)).slice(0, 3);
+    cards += `<div class="card"><h3>Adversaire à surveiller</h3><div class="list">${oppBest.map(p => `<div class="li" style="padding:5px 8px">${posTag(p.pos)}<span class="sp sm">${esc(K.fullName(p))}</span>${ovrTag(ovr(p))}</div>`).join('')}</div><p class="xs mut" style="margin-top:6px">Système : ${esc(opp.tac.formation)} · ${['', 'défensif', 'équilibré', 'offensif', ''][(opp.tac.mentality || 0) + 2] || 'équilibré'}</p></div>`;
+    let btns = '';
+    if (mu) {
+      const pressOk = !mu.pressDone[C.day] && (d.type !== 'L' || C.day % 3 === 1);
+      btns += `${pressOk ? '<button class="btn" data-act="press">Conférence de presse</button>' : ''}<button class="btn" data-act="edit">Modifier la compo</button>`;
+    }
+    const lone = !mu && playable.length === 1 && pros.length === 1 ? playable[0] : null;
+    btns += `<button class="btn${hs.length ? '' : ' pri'}" data-act="sim">Simuler${hs.length ? '' : ' le match'}</button>`;
+    if (hs.length) btns += `<button class="btn pri" data-act="play">${lone && !lone.starts ? 'Attendre mon entrée ▶' : hs.length > 1 ? `Jouer à ${hs.length} ▶` : 'Jouer le match ▶'}</button>`;
+    const who = g.idx.map(i => C.profiles[i]);
+    show(`<div class="page"><div class="top"><button class="back" data-act="back" aria-label="Retour">←</button><h1>${esc(K.compName(C, m.comp))}</h1></div>
+    ${left > 1 ? `<p class="sm mut" style="margin:-6px 0 8px">Aujourd'hui, ${left} matchs avec vos joueurs : ils se jouent l'un après l'autre.</p>` : ''}
+    <div class="hero" style="--c1:${cl(m.h).c1};--c2:${cl(m.a).c1}"><div class="shade"></div>
+     <p class="c"><span class="chip">${esc(K.dayLabel(C, d))}</span> ${m.ko ? '<span class="chip y">Élimination directe</span>' : ''} <span class="chip">${esc(cl(m.h).stadium)}</span>${C.profiles.length > 1 ? ' ' + who.map(u => `<span class="chip acc">${esc(profLabel(u))}</span>`).join(' ') : ''}</p>
+     <div class="vs"><div>${badge(cl(m.h), 60)}<br><b>${esc(cl(m.h).name)}</b><div class="xs">${stars(cl(m.h).strength)}</div></div><div class="x">VS</div><div>${badge(cl(m.a), 60)}<br><b>${esc(cl(m.a).name)}</b><div class="xs">${stars(cl(m.a).strength)}</div></div></div></div>
+    <div class="grid" style="margin-top:12px">${cards}</div>
+    <div class="row w" style="margin-top:14px;justify-content:flex-end">${btns}</div></div>`, {
+      back: () => hub(),
+      edit: () => { K.useProfile(C, C.profiles.indexOf(mu)); TAB = 'tactics'; hub(); },
+      press: () => withMgr(mu, () => pressModal(() => preMatch(g, d, left))),
+      coach: v => { st.coach = v === '1'; draw(); },
+      // le coach titularise un joueur créé : il prend la place du moins bon de son secteur
+      startPro: v => {
+        const x = pros.find(y => y.i === +v), mine = mgrTi ? A : H;
+        const ids = mine.xi.map(p => p.id), slots = FORMATIONS[mine.tac.formation];
+        let best = -1, bv = -1e9;
+        slots.forEach(([pos], k) => { if ((pos === 'G') !== (x.p.pos === 'G') || pros.some(q => q.p.id === ids[k])) return; const v2 = ovrAt(x.p.a, pos) - ovr(pl(ids[k])) + (pos === x.p.pos ? 8 : posGroup(pos) === posGroup(x.p.pos) ? 3 : -10); if (v2 > bv) { bv = v2; best = k; } });
+        if (best < 0) return toast('Pas de place à son poste.');
+        ids[best] = x.p.id; mu.lineup = ids; if (mu.bench) mu.bench = mu.bench.filter(id => id !== x.p.id);
+        toast(`${x.p.fn} sera titulaire.`);
+        preMatch(g, d, left);
+      },
+      dev: (i, el) => { C.profiles[+i].dev = el.value; },
+      sim: () => simulateG(g, d, pros),
+      play: () => playG(g, d, pros, humans(), st, lone)
+    });
+  };
+  draw();
 }
+// la conférence de presse parle au nom du manager, même si un autre profil est actif
+function withMgr(mu, f) { if (mu && C.user !== mu) K.useProfile(C, C.profiles.indexOf(mu)); f(); }
 
 function pressModal(back) {
   const qi = (C.day + C.season) % K.PRESS.length, q = K.PRESS[qi];
@@ -624,57 +747,70 @@ function pressModal(back) {
 }
 
 const sideOf = (L, kit) => ({ name: L.club.name, short: L.club.short, kit, tactics: L.tac, players: L.xi, bench: L.bench });
+const isFinal = d => d.type === 'E' && d.round === 3;
 
-function simulate(um, d) {
-  const res = K.quickSim(C, um, { final: d.type === 'E' && d.round === 3 });
-  finishMatch(res, um, d, null);
+function simulateG(g, d, pros) {
+  const res = K.quickSim(C, g.m, { final: isFinal(d) });
+  finishGroup(g, d, res, null);
 }
 
-function playManager(um, d) {
-  const H = K.lineupFor(C, um.h), A = K.lineupFor(C, um.a);
+function playG(g, d, pros, hs, st, lone) {
+  const m = g.m;
+  const H = K.lineupFor(C, m.h), A = K.lineupFor(C, m.a);
   const [kh, ka] = K.kitsFor(H.club, A.club);
-  const ti = um.h === myId() ? 0 : 1;
-  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'team', side: ti }, knockout: !!um.ko }, {
-    kind: 'career',
-    onEnd: res => finishMatch(res, um, d, null),
-    onQuit: m => finishMatch(completeRest(m, um), um, d, null)
+  // un joueur seul qui commence sur le banc : la première partie est simulée, il entre en jeu ensuite
+  if (lone && !lone.starts) return playLoneSub(g, d, lone, H, A, kh, ka);
+  const mu = g.idx.map(i => C.profiles[i]).find(u => u.kind === 'manager');
+  const users = hs.map(h => h.mode === 'team' ? { side: h.ti, mode: 'team', name: h.name } : { side: h.ti, mode: 'pro', proId: h.x.p.id, name: h.name });
+  const devs = hs.length > 1 ? hs.map((h, k) => C.profiles[h.i].dev || DEV_DEF[k]) : null;
+  // entrées en jeu des joueurs créés remplaçants, quand aucun coach humain ne décide pour leur équipe
+  const bench = [], notes = [];
+  for (const h of hs) {
+    if (h.mode !== 'pro' || h.x.starts) continue;
+    const coachHere = mu && mu.club === h.x.p.club;
+    if (coachHere) continue;
+    const chance = { Rotation: .9, Remplaçant: .68, Espoir: .55 }[h.x.u.status] ?? .6;
+    if (R() < chance) bench.push({ side: h.ti, pid: h.x.p.id, min: 56 + Math.floor(R() * 20), name: h.name });
+    else notes.push(`Le coach n'a pas fait entrer ${h.name}.`);
+  }
+  const cfg = { home: sideOf(H, kh), away: sideOf(A, ka), users, knockout: !!m.ko };
+  if (mu && st.coach) cfg.coach = { side: mu.club === m.h ? 0 : 1 };
+  if (devs) cfg.devs = devs;
+  if (!users.length) cfg.control = { mode: 'none' };
+  const proIds = hs.filter(h => h.mode === 'pro').map(h => h.x.p.id);
+  startMatch(cfg, {
+    kind: 'career', meId: proIds[0], meIds: proIds, bench,
+    onEnd: res => finishGroup(g, d, res, notes.join(' ') || null),
+    onQuit: mm => finishGroup(g, d, completeRest(mm, m), null)
   });
 }
 
-function playPro(um, d) {
-  const me = K.me(C);
-  const H = K.lineupFor(C, um.h), A = K.lineupFor(C, um.a);
-  const [kh, ka] = K.kitsFor(H.club, A.club);
-  const ti = um.h === myId() ? 0 : 1;
-  const mine = ti === 0 ? H : A;
-  let part = null, sm = 0, outP = null;
-  if (!mine.xi.some(p => p.id === me.id)) {
-    const chance = { Rotation: .9, Remplaçant: .68, Espoir: .55 }[C.user.status] ?? .6;
-    if (R() > chance) {
-      const res = K.quickSim(C, um, { final: d.type === 'E' && d.round === 3 });
-      res.players = res.players.filter(p => p.id !== me.id);
-      finishMatch(res, um, d, 'Le coach ne t\'a pas fait entrer cette fois.');
-      return;
-    }
-    sm = 56 + Math.floor(R() * 20);
-    part = K.quickSim(C, um, { fromMin: 0, toMin: sm, partial: true });
-    const g = posGroup(me.pos);
-    let idx = -1, worst = 1e9;
-    mine.xi.forEach((p, i) => { if (p.pos === 'G' && g !== 'G') return; if (g === 'G' && p.pos !== 'G') return; const v = ovr(p) - (posGroup(p.pos) === g ? 20 : 0) + (p.pos === me.pos ? -5 : 0); if (v < worst) { worst = v; idx = i; } });
-    if (idx < 0) idx = mine.xi.length - 1;
-    outP = mine.xi[idx];
-    mine.xi[idx] = me;
-    mine.bench = mine.bench.filter(p => p.id !== me.id);
+function playLoneSub(g, d, x, H, A, kh, ka) {
+  const m = g.m, me = x.p, ti = x.ti, mine = ti ? A : H;
+  const chance = { Rotation: .9, Remplaçant: .68, Espoir: .55 }[x.u.status] ?? .6;
+  if (R() > chance) {
+    const res = K.quickSim(C, m, { final: isFinal(d) });
+    res.players = res.players.filter(p => p.id !== me.id);
+    return finishGroup(g, d, res, C.profiles.length > 1 ? `Le coach n'a pas fait entrer ${me.fn} cette fois.` : 'Le coach ne t\'a pas fait entrer cette fois.');
   }
-  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'pro', side: ti, proId: me.id }, knockout: !!um.ko, startMinute: sm || 0, startScore: part ? part.score : null }, {
+  const sm = 56 + Math.floor(R() * 20);
+  const part = K.quickSim(C, m, { fromMin: 0, toMin: sm, partial: true });
+  const grp = posGroup(me.pos);
+  let idx = -1, worst = 1e9;
+  mine.xi.forEach((p, i) => { if (p.pos === 'G' && grp !== 'G') return; if (grp === 'G' && p.pos !== 'G') return; const v = ovr(p) - (posGroup(p.pos) === grp ? 20 : 0) + (p.pos === me.pos ? -5 : 0); if (v < worst) { worst = v; idx = i; } });
+  if (idx < 0) idx = mine.xi.length - 1;
+  const outP = mine.xi[idx];
+  mine.xi[idx] = me;
+  mine.bench = mine.bench.filter(p => p.id !== me.id);
+  const who = C.profiles.length > 1 ? me.fn + ' est entré' : 'Tu es entré';
+  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'pro', side: ti, proId: me.id }, users: [{ side: ti, mode: 'pro', proId: me.id, name: me.fn }], knockout: !!m.ko, startMinute: sm, startScore: part.score }, {
     kind: 'career', meId: me.id,
-    onEnd: res => finishMatch(part ? mergePart(res, part, sm, outP, ti) : res, um, d, part ? `Tu es entré en jeu à la ${sm}e minute.` : null),
-    onQuit: m => { let r = completeRest(m, um); if (part) r = mergePart(r, part, sm, outP, ti); finishMatch(r, um, d, null); }
+    onEnd: res => finishGroup(g, d, mergePart(res, part, sm, outP, ti, me.id), `${who} en jeu à la ${sm}e minute.`),
+    onQuit: mm => finishGroup(g, d, mergePart(completeRest(mm, m), part, sm, outP, ti, me.id), null)
   });
 }
 // fusionne la première partie simulée avec la fin jouée
-function mergePart(r, part, sm, outP, ti) {
-  const meId = C.user.pid;
+function mergePart(r, part, sm, outP, ti, meId) {
   for (const p of r.players) if (p.id !== meId && p.min > 0) p.min = Math.min(90, p.min + sm);
   for (const g of part.goals) {
     const s = r.players.find(p => p.id === g.id); if (s) s.g++;
@@ -704,48 +840,74 @@ function completeRest(m, um) {
   return r;
 }
 
-async function finishMatch(res, um, d, note) {
-  const ti = um.h === myId() ? 0 : 1;
-  const confBefore = isMgr() ? C.user.conf : 0;
-  let out = null, pr = null;
-  const lvlBefore = C.user.lvl;
-  if (!isMgr()) {
-    pr = res.players.find(p => p.id === C.user.pid && p.min > 0) || null;
+// un match des humains est terminé : bilan de chaque joueur créé, résultat enregistré
+async function finishGroup(g, d, res, note) {
+  const m = g.m, k0 = C.ap;
+  const outs = [];
+  for (const i of g.idx) {
+    const u = C.profiles[i];
+    if (u.kind !== 'player') { outs.push({ i, mgr: true, ti: u.club === m.h ? 0 : 1 }); continue; }
+    K.useProfile(C, i);
+    const p = pl(u.pid), ti = p.club === m.h ? 0 : 1, lvl0 = u.lvl;
+    const pr = res.players.find(x => x.id === u.pid && x.min > 0) || null;
     if (pr && res.sim) pr.sim = true;
-    out = K.playerMatchDone(C, pr, res.winner === ti);
+    const out = K.playerMatchDone(C, pr, res.winner === ti);
+    outs.push({ i, ti, pr, out, lvl0 });
   }
-  const dayMatches = d.matches;
-  const winnerName = res.winner === 0 ? cl(um.h).name : res.winner === 1 ? cl(um.a).name : null;
-  K.playDay(C, res);
+  K.useProfile(C, k0);
+  const winnerName = res.winner === 0 ? cl(m.h).name : res.winner === 1 ? cl(m.a).name : null;
+  K.applyResult(C, m, res);
+  DAY.done.push({ m, res, outs, note, winnerName });
   await save();
-  postMatch(res, um, ti, out, pr, dayMatches, note, confBefore, lvlBefore, winnerName);
+  const more = K.userMatches(C).length;
+  postMatch(DAY.done[DAY.done.length - 1], more ? () => advance() : () => endDay(), more);
 }
 
-function postMatch(res, um, ti, out, pr, dayMatches, note, confBefore, lvlBefore, winnerName) {
-  const H = cl(um.h), A = cl(um.a);
+function perfCard(o) {
+  const u = C.profiles[o.i], p = pl(u.pid), multi = C.profiles.length > 1, pr = o.pr, out = o.out;
+  const lvUp = u.lvl > o.lvl0;
+  return `<div class="card"><h3>${multi ? esc(K.fullName(p)) : 'Ta performance'}</h3>${pr ? `<div class="face" style="grid-template-columns:repeat(4,1fr)"><div><b style="color:${pr.r >= 8 ? 'var(--acc2)' : pr.r >= 7 ? 'var(--ok)' : pr.r < 6 ? 'var(--bad)' : 'inherit'}">${fr1(pr.r)}</b><span>Note</span></div><div><b>${pr.min}'</b><span>Minutes</span></div><div><b>${pr.g}</b><span>Buts</span></div><div><b>${pr.a}</b><span>Passes D</span></div></div>` : `<p class="mut">${multi ? esc(p.fn) + ' n\'a pas joué.' : 'Tu n\'as pas joué.'}</p>`}
+      ${out?.obj?.length ? `<ul class="sm" style="margin:10px 0 0;padding-left:0;list-style:none">${out.obj.map(x => `<li>${x.ok ? '✅' : '❌'} ${esc(x.t)}</li>`).join('')}</ul>` : ''}
+      <p class="sm" style="margin-top:8px"><span class="chip y">+${out?.xp || 0} XP</span> ${lvUp ? `<span class="chip acc">Niveau ${u.lvl} !</span> +${(u.lvl - o.lvl0) * 2} points de compétence` : ''}</p></div>`;
+}
+
+function postMatch(dn, next, more) {
+  const { m, res, outs, note, winnerName } = dn;
+  const H = cl(m.h), A = cl(m.a);
+  const ti = outs[0]?.ti ?? 0;
   const won = res.winner === ti, draw = res.winner < 0;
   const name = id => { const p = pl(id); return p ? p.ln : '?'; };
-  const goals = t => res.goals.filter(g => g.ti === t).map(g => `${esc(g.name || name(g.id))} ${g.min}'`).join(', ');
-  const others = dayMatches.filter(m => m.comp === um.comp && m !== um && m.res);
-  let mine = '';
-  if (isMgr()) {
-    const dc = C.user.conf - confBefore;
-    mine = `<div class="card"><h3>Le président</h3><div class="row sm"><span>Confiance</span><span class="sp">${bar(C.user.conf)}</span><b class="num">${C.user.conf}</b> <span class="${dc >= 0 ? '' : ''}" style="color:${dc > 0 ? 'var(--ok)' : dc < 0 ? 'var(--bad)' : 'var(--mut)'}">${dc > 0 ? '+' : ''}${dc}</span></div></div>`;
-  } else {
-    const lvUp = C.user.lvl > lvlBefore;
-    mine = `<div class="card"><h3>Ta performance</h3>${pr ? `<div class="face" style="grid-template-columns:repeat(4,1fr)"><div><b style="color:${pr.r >= 8 ? 'var(--acc2)' : pr.r >= 7 ? 'var(--ok)' : pr.r < 6 ? 'var(--bad)' : 'inherit'}">${fr1(pr.r)}</b><span>Note</span></div><div><b>${pr.min}'</b><span>Minutes</span></div><div><b>${pr.g}</b><span>Buts</span></div><div><b>${pr.a}</b><span>Passes D</span></div></div>` : '<p class="mut">Tu n\'as pas joué.</p>'}
-      ${out?.obj?.length ? `<ul class="sm" style="margin:10px 0 0;padding-left:0;list-style:none">${out.obj.map(o => `<li>${o.ok ? '✅' : '❌'} ${esc(o.t)}</li>`).join('')}</ul>` : ''}
-      <p class="sm" style="margin-top:8px"><span class="chip y">+${out?.xp || 0} XP</span> ${lvUp ? `<span class="chip acc">Niveau ${C.user.lvl} !</span> +${(C.user.lvl - lvlBefore) * 2} points de compétence` : ''}</p></div>`;
-  }
-  show(`<div class="page"><div class="top"><h1>${won ? 'Victoire !' : draw ? 'Match nul' : 'Défaite'}</h1></div>
+  const goals = t => res.goals.filter(x => x.ti === t).map(x => `${esc(x.name || name(x.id))} ${x.min}'`).join(', ');
+  const rival = new Set(outs.map(o => o.ti)).size > 1;
+  const title = rival ? (draw ? 'Match nul' : `Victoire de ${esc(res.winner === 0 ? H.name : A.name)}`) : won ? 'Victoire !' : draw ? 'Match nul' : 'Défaite';
+  show(`<div class="page"><div class="top"><h1>${title}</h1></div>
     <div class="hero" style="--c1:${H.c1};--c2:${A.c1}"><div class="shade"></div>
-     <p class="c"><span class="chip">${esc(K.compName(C, um.comp))}</span></p>
+     <p class="c"><span class="chip">${esc(K.compName(C, m.comp))}</span></p>
      <div class="vs"><div>${badge(H, 52)}<br><b>${esc(H.name)}</b><div class="xs">${goals(0)}</div></div><div class="x num">${res.score[0]} - ${res.score[1]}${res.shoot || res.pens ? `<div class="xs">tab ${(res.shoot || res.pens).join('-')}</div>` : ''}</div><div>${badge(A, 52)}<br><b>${esc(A.name)}</b><div class="xs">${goals(1)}</div></div></div>
-     ${um.ko && winnerName ? `<p class="c sm">${esc(winnerName)} se qualifie.</p>` : ''}</div>
+     ${m.ko && winnerName ? `<p class="c sm">${esc(winnerName)} se qualifie.</p>` : ''}</div>
     ${note ? `<p class="mut" style="margin-top:10px">${esc(note)}</p>` : ''}
-    <div class="grid" style="margin-top:12px">${mine}
-     ${others.length ? `<div class="card"><h3>Autres résultats</h3><div class="list">${others.map(m => `<div class="row sm" style="padding:3px 0"><span class="sp" style="text-align:right">${esc(cl(m.h).name)}</span><b class="num" style="min-width:44px;text-align:center">${m.res[0]}-${m.res[1]}</b><span class="sp">${esc(cl(m.a).name)}</span></div>`).join('')}</div></div>` : ''}
-     ${um.comp.length === 3 && C.tables[um.comp] ? `<div class="card"><h3>Classement</h3>${miniTable(um.comp, 3)}</div>` : ''}
+    <div class="grid" style="margin-top:12px">${outs.filter(o => !o.mgr).map(perfCard).join('')}</div>
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-act="ok" style="min-width:200px">${more ? 'Match suivant ▶' : 'Résultats de la journée ▶'}</button></div></div>`, { ok: next });
+}
+
+// fin de journée : tous les résultats, le président, les classements
+function dayRecap(done, dayMatches, conf0) {
+  const mu = mgrProf();
+  const comps = [...new Set(done.map(x => x.m.comp))];
+  const others = dayMatches.filter(x => comps.includes(x.comp) && x.res && !done.some(dn => dn.m === x));
+  const mine = done.map(dn => `<div class="row sm" style="padding:4px 0"><span class="sp" style="text-align:right">${esc(cl(dn.m.h).name)}</span><b class="num" style="min-width:44px;text-align:center">${dn.res.score[0]}-${dn.res.score[1]}</b><span class="sp">${esc(cl(dn.m.a).name)}</span></div>`).join('');
+  let pres = '';
+  if (mu && !mu.sacked) {
+    const dc = mu.conf - conf0;
+    pres = `<div class="card"><h3>Le président</h3><div class="row sm"><span>Confiance</span><span class="sp">${bar(mu.conf)}</span><b class="num">${mu.conf}</b> <span style="color:${dc > 0 ? 'var(--ok)' : dc < 0 ? 'var(--bad)' : 'var(--mut)'}">${dc > 0 ? '+' : ''}${dc}</span></div></div>`;
+  }
+  const lg = comps.find(x => x.length === 3 && C.tables[x]);
+  show(`<div class="page"><div class="top"><h1>Résultats de la journée</h1></div>
+    <div class="grid">
+     <div class="card"><h3>${done.length > 1 ? 'Vos matchs' : 'Votre match'}</h3><div class="list">${mine}</div></div>
+     ${pres}
+     ${others.length ? `<div class="card"><h3>Autres résultats</h3><div class="list">${others.map(x => `<div class="row sm" style="padding:3px 0"><span class="sp" style="text-align:right">${esc(cl(x.h).name)}</span><b class="num" style="min-width:44px;text-align:center">${x.res[0]}-${x.res[1]}</b><span class="sp">${esc(cl(x.a).name)}</span></div>`).join('')}</div></div>` : ''}
+     ${lg ? `<div class="card"><h3>Classement</h3>${miniTable(lg, 3)}</div>` : ''}
     </div>
     <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-act="ok" style="min-width:180px">Continuer</button></div></div>`, { ok: () => { TAB = 'home'; hub(); } });
 }
@@ -755,12 +917,13 @@ function seasonSummary() {
   const s = C.pending.summary;
   const cn = id => id && cl(id) ? esc(cl(id).name) : '-';
   const pnm = id => { const p = pl(id); return p ? `${esc(K.fullName(p))} <span class="xs mut">${p.club ? esc(cl(p.club).short) : ''}</span>` : '-'; };
-  const u = s.user || {};
-  const mine = isMgr()
-    ? `<p>Ton équipe termine <b>${u.pos}e</b>. Objectif ${u.okObj ? '<span class="chip ok">atteint</span>' : '<span class="chip bad">manqué</span>'}</p>${u.tro?.length ? `<p>Trophées : ${u.tro.map(t => `<span class="chip acc">${esc(t)}</span>`).join(' ')}</p>` : ''}`
+  const line = u => u.kind === 'manager'
+    ? `<p>${u.pos ? `L'équipe termine <b>${u.pos}e</b>. ` : ''}Objectif ${u.okObj ? '<span class="chip ok">atteint</span>' : '<span class="chip bad">manqué</span>'}</p>${u.tro?.length ? `<p>Trophées : ${u.tro.map(t => `<span class="chip acc">${esc(t)}</span>`).join(' ')}</p>` : ''}`
     : `<p>${u.mj || 0} matchs, ${u.b || 0} buts, ${u.pd || 0} passes décisives, note moyenne ${u.note ? fr1(u.note) : '-'}.</p>${u.tro?.length ? `<p>${u.tro.map(t => `<span class="chip acc">${esc(t)}</span>`).join(' ')}</p>` : ''}`;
+  const us = s.users?.length ? s.users : s.user ? [{ kind: C.type, ...s.user }] : [];
+  const multi = us.length > 1;
   show(`<div class="page"><div class="top"><h1>Bilan de la saison ${s.season}-${String(s.season + 1).slice(2)}</h1></div>
-   <div class="card" style="margin-bottom:12px"><h3>Ta saison</h3>${mine}</div>
+   <div class="grid" style="margin-bottom:12px">${us.map(u => `<div class="card"><h3>${multi ? (u.kind === 'manager' ? 'Coach ' : '') + esc(u.name || '') : 'Ta saison'}</h3>${line(u)}</div>`).join('')}</div>
    <div class="grid">
     <div class="card"><h3>Champions</h3><table class="sm"><tbody>${C.world.leagues.map(L => `<tr><td>${esc(L.name)}</td><td><b>${cn(s.champs[L.id])}</b></td></tr>`).join('')}</tbody></table></div>
     <div class="card"><h3>Coupes</h3><table class="sm"><tbody>${Object.entries(s.cups).map(([k, id]) => `<tr><td>${esc(k === 'EU' ? K.compName(C, 'EU') : K.compName(C, k))}</td><td><b>${cn(id)}</b></td></tr>`).join('')}</tbody></table></div>
@@ -777,7 +940,7 @@ function seasonSummary() {
 }
 function forceRetire() {
   show(`<div class="page"><div class="top"><h1>L'heure de raccrocher</h1></div><div class="card"><p>À ${K.me(C).age} ans, ton corps dit stop. Il est temps de dire au revoir aux terrains.</p><button class="btn pri" data-act="ok">Prendre ma retraite</button></div></div>`, {
-    ok: async () => { K.retire(C); delete C.pending.forceRetire; await save(); hub(); }
+    ok: async () => { K.retire(C); if (C.pending) delete C.pending.forceRetire; delete C.user.mustRetire; await save(); hub(); }
   });
 }
 function retiredScreen() {

@@ -34,9 +34,12 @@ async function gunz(s) {
 }
 export async function saveCareer(c) {
   c.world.nextId = nextId();
-  const meta = { kind: c.kind, name: c.kind === 'manager' ? c.user.name : fullName(c.world.players[c.user.pid]), club: c.world.clubs[clubOf(c)]?.name, season: c.season, day: c.day, at: Date.now() };
+  const u0 = c.profiles ? c.profiles[0] : c.user;
+  const names = c.profiles ? c.profiles.map(u => u.kind === 'manager' ? u.name : c.world.players[u.pid]?.fn).filter(Boolean) : [];
+  const meta = { kind: c.type || c.kind, name: u0.kind === 'manager' || c.kind === 'manager' && !c.profiles ? u0.name : fullName(c.world.players[u0.pid]), club: c.world.clubs[c.profiles ? profileClub(c, u0) : clubOf(c)]?.name, season: c.season, day: c.day, at: Date.now(), names: names.length > 1 ? names : undefined };
   try {
-    const data = await gz(JSON.stringify(c));
+    const { user, ...rest } = c; void user;
+    const data = await gz(JSON.stringify(rest));
     localStorage.setItem(SAVE_KEY + c.slot, data);
     localStorage.setItem(SAVE_KEY + c.slot + '.meta', JSON.stringify(meta));
     return true;
@@ -48,7 +51,9 @@ export async function loadCareer(slot) {
     if (!s) return null;
     const c = JSON.parse(await gunz(s));
     setNextId(c.world.nextId || 100000);
-    return c;
+    if (!c.profiles && !c.user) return null;
+    if (c.pending?.choose && c.user && !c.user.choose) { c.user.choose = c.pending.choose; delete c.pending.choose; }
+    return initProfiles(c);
   } catch (_) { return null; }
 }
 export function deleteSave(slot) { try { localStorage.removeItem(SAVE_KEY + slot); localStorage.removeItem(SAVE_KEY + slot + '.meta'); } catch (_) { } }
@@ -57,6 +62,70 @@ export const fullName = p => p ? p.fn + ' ' + p.ln : '';
 export function clubOf(c) { return c.kind === 'manager' ? c.user.club : c.world.players[c.user.pid]?.club; }
 const P = (c, id) => c.world.players[id];
 const C = (c, id) => c.world.clubs[id];
+
+// ---------- profils : jusqu'à 4 humains dans une carrière (un manager + 3 joueurs, ou 3 joueurs) ----------
+// c.user est toujours le profil actif ; c.kind suit le type du profil actif, c.type le type de la carrière.
+export function initProfiles(c) {
+  if (!c.profiles) { c.user.kind = c.user.kind || c.kind; c.profiles = [c.user]; c.ap = 0; }
+  c.type = c.type || c.profiles[0].kind;
+  useProfile(c, Math.min(c.ap || 0, c.profiles.length - 1));
+  return c;
+}
+export function useProfile(c, i) { c.ap = i; c.user = c.profiles[i]; c.kind = c.user.kind; }
+export function withProfile(c, i, f) { const k = c.ap; useProfile(c, i); try { return f(); } finally { useProfile(c, k); } }
+export const profileName = (c, u) => u.kind === 'manager' ? u.name : fullName(c.world.players[u.pid]);
+export const profileClub = (c, u) => u.kind === 'manager' ? u.club : c.world.players[u.pid]?.club;
+export const managerIdx = c => c.profiles.findIndex(u => u.kind === 'manager');
+export const proCount = c => c.profiles.filter(u => u.kind === 'player').length;
+export const isLive = u => !u.retired && !u.sacked && !u.choose;
+// matchs du jour qui concernent au moins un humain, avec les profils concernés
+export function userMatches(c) {
+  const d = prepareDay(c); if (!d) return [];
+  const out = [];
+  c.profiles.forEach((u, i) => {
+    if (!isLive(u)) return;
+    const cid = profileClub(c, u); if (!cid) return;
+    const m = d.matches.find(x => x.h === cid || x.a === cid); if (!m || m.res) return;
+    let g = out.find(x => x.m === m); if (!g) out.push(g = { m, idx: [] });
+    g.idx.push(i);
+  });
+  return out;
+}
+function proProfile(p, arch) {
+  return { kind: 'player', pid: p.id, xp: 0, lvl: 1, sp: 2, money: 20, trust: 40, fans: 5, status: 'Espoir', obj: [], offers: [], life: {}, trophies: [], awards: [], seasons: [], caps: 0, intlGoals: 0, setPieces: false, train: null, transferReq: false, retired: false, arch };
+}
+function makePro(world, { fn, ln, nat, pos, foot, arch, ovr: o = 58 }) {
+  const p = makePlayer({ pos, ovr: o, age: 17, nat, pot: 70 }, R);
+  p.fn = fn; p.ln = ln; p.foot = foot; p.isPro = true; p.traits = []; p.sm = 3; p.wf = 3;
+  const b = ARCHETYPES[arch]?.b || {};
+  for (const k in b) p.a[k] = clamp(p.a[k] + b[k], 20, 85);
+  p.pot = 94; // le potentiel réel dépend des performances
+  world.players[p.id] = p;
+  return p;
+}
+// ajoute un joueur créé : en carrière manager il rejoint le club du manager et y reste
+export function addPro(c, o) {
+  const mgr = c.type === 'manager';
+  const p = makePro(c.world, { ...o, ovr: mgr ? 61 : 58 });
+  const u = proProfile(p, o.arch);
+  c.profiles.push(u);
+  const i = c.profiles.length - 1;
+  if (mgr) {
+    u.locked = true;
+    withProfile(c, i, () => { joinClub(c, p, c.profiles[managerIdx(c)].club, 4, 4); u.trust = 50; updateStatus(c); setObjectives(c); });
+    news(c, `${fullName(p)}, 17 ans, signe son premier contrat pro.`);
+  } else {
+    u.choose = clubChoices(c);
+    // une offre du club d'un autre joueur créé, pour jouer ensemble
+    for (const o of c.profiles) {
+      const cid = o !== u && o.kind === 'player' && isLive(o) ? P(c, o.pid)?.club : null;
+      if (!cid || u.choose.some(x => x.club === cid)) continue;
+      const big = C(c, cid).rep >= 4;
+      u.choose.push({ club: cid, role: big ? 'Espoir' : 'Rotation', wage: big ? 8 : 5, note: `Le club de ${P(c, o.pid).fn} : vous serez coéquipiers.`, mate: true });
+    }
+  }
+  return i;
+}
 export const squad = (c, cid) => C(c, cid).players.map(id => P(c, id)).filter(Boolean);
 
 // ---------- création ----------
@@ -71,6 +140,7 @@ export function newManagerCareer({ slot, name, club, seed }) {
     shortlist: [], scouted: [], offersIn: [], trophies: [], seasons: [], pressDone: {}, youth: [], jobOffers: [], sacked: false
   };
   c.user.tactics.formation = cl.tac.formation;
+  c.user.kind = 'manager'; c.profiles = [c.user]; c.ap = 0; c.type = 'manager';
   initSeason(c, true);
   mail(c, 'Le président', 'Bienvenue au club', `Bienvenue à ${cl.name}, coach ${name}. Notre objectif cette saison : ${objText(c)}. Le budget transferts est de ${fmtM(cl.budget)}. Bonne chance !`);
   genYouth(c, 4);
@@ -87,14 +157,10 @@ export function newPlayerCareer({ slot, fn, ln, nat, pos, foot, arch, seed }) {
   const world = buildWorld(seed || (Math.random() * 1e9) | 0);
   fixContracts(world);
   const c = { v: 1, slot, kind: 'player', world, season: SEASON_START, day: 0, inbox: [], news: [], history: [], seed: world.seed };
-  const p = makePlayer({ pos, ovr: 58, age: 17, nat, pot: 70 }, R);
-  p.fn = fn; p.ln = ln; p.foot = foot; p.isPro = true; p.traits = []; p.sm = 3; p.wf = 3;
-  const b = ARCHETYPES[arch]?.b || {};
-  for (const k in b) p.a[k] = clamp(p.a[k] + b[k], 20, 85);
-  p.pot = 94; // le potentiel réel dépend de tes performances
-  world.players[p.id] = p;
-  c.user = { pid: p.id, xp: 0, lvl: 1, sp: 2, money: 20, trust: 40, fans: 5, status: 'Espoir', obj: [], offers: [], life: {}, trophies: [], awards: [], seasons: [], caps: 0, intlGoals: 0, setPieces: false, train: null, transferReq: false, retired: false, arch };
-  c.pending = { choose: clubChoices(c) };
+  const p = makePro(world, { fn, ln, nat, pos, foot, arch });
+  c.user = proProfile(p, arch);
+  c.profiles = [c.user]; c.ap = 0; c.type = 'player'; c.kind = 'player';
+  c.user.choose = clubChoices(c);
   initSeason(c, true);
   return c;
 }
@@ -111,11 +177,11 @@ export function clubChoices(c) {
   return out;
 }
 export function chooseClub(c, i) {
-  const ch = c.pending.choose[i];
+  const ch = (c.user.choose || c.pending?.choose)[i];
   const p = P(c, c.user.pid);
   joinClub(c, p, ch.club, ch.wage, 3);
-  c.user.trust = i === 0 ? 55 : i === 1 ? 40 : 25;
-  delete c.pending.choose;
+  c.user.trust = ch.mate ? 40 : i === 0 ? 55 : i === 1 ? 40 : 25;
+  delete c.user.choose; if (c.pending) delete c.pending.choose;
   const cl = C(c, ch.club);
   mail(c, 'Ton agent', 'Contrat signé !', `Tu signes ton premier contrat pro à ${cl.name} (${ch.wage} k€ par semaine, 3 ans). Montre au coach ce que tu vaux à l'entraînement et en match.`);
   updateStatus(c);
@@ -225,38 +291,42 @@ export function userMatch(c) {
 export function lineupFor(c, cid) {
   const cl = C(c, cid);
   const ps = squad(c, cid);
-  const isUser = c.kind === 'manager' && cid === c.user.club;
-  const tac = isUser ? c.user.tactics : cl.tac;
+  const mi = c.profiles ? managerIdx(c) : -1, mu = mi >= 0 ? c.profiles[mi] : null;
+  const isUser = !!mu && !mu.sacked && cid === mu.club;
+  const tac = isUser ? mu.tactics : cl.tac;
+  // joueurs créés (humains) de ce club, quand l'IA fait la compo
+  const pros = (c.profiles || []).filter(u => u.kind === 'player' && !u.retired && P(c, u.pid)?.club === cid);
   let xi = null;
-  if (isUser && c.user.lineup && c.user.lineup.length === 11) {
-    const ok = c.user.lineup.every(id => { const p = P(c, id); return p && p.club === cid && !p.inj && !p.sus; });
-    if (ok) xi = c.user.lineup.slice();
+  if (isUser && mu.lineup && mu.lineup.length === 11) {
+    const ok = mu.lineup.every(id => { const p = P(c, id); return p && p.club === cid && !p.inj && !p.sus; });
+    if (ok) xi = mu.lineup.slice();
   }
   if (!xi) {
     let excl = new Set();
     // carrière joueur : le coach décide selon le statut
-    if (c.kind === 'player' && cid === clubOf(c)) {
-      const me = P(c, c.user.pid);
-      if (c.user.status !== 'Titulaire' && !(c.user.status === 'Rotation' && R() < .5)) excl.add(me.id);
+    if (pros.length && !isUser) {
+      for (const u of pros) if (u.status !== 'Titulaire' && !(u.status === 'Rotation' && R() < .5)) excl.add(u.pid);
       xi = bestEleven(ps, tac.formation, excl);
-      if (c.user.status === 'Titulaire' && !me.inj && !me.sus && !xi.includes(me.id)) {
-        // le joueur est titulaire : on remplace le joueur le moins bon de son secteur
+      for (const u of pros) {
+        const me = P(c, u.pid);
+        if (u.status !== 'Titulaire' || me.inj || me.sus || xi.includes(me.id)) continue;
+        // le joueur est titulaire : on remplace le joueur le moins bon de son secteur (jamais un autre humain)
         const slots = FORMATIONS[tac.formation];
         let best = -1, bv = -1;
-        slots.forEach(([pos], i) => { if (pos === 'G') return; const v = ovrAt(me.a, pos) - ovr(P(c, xi[i])) + (pos === me.pos ? 8 : posGroup(pos) === posGroup(me.pos) ? 3 : -10); if (v > bv) { bv = v; best = i; } });
+        slots.forEach(([pos], i) => { if (pos === 'G' || pros.some(q => q.pid === xi[i])) return; const v = ovrAt(me.a, pos) - ovr(P(c, xi[i])) + (pos === me.pos ? 8 : posGroup(pos) === posGroup(me.pos) ? 3 : -10); if (v > bv) { bv = v; best = i; } });
         if (best >= 0) xi[best] = me.id;
       }
     } else xi = bestEleven(ps, tac.formation);
   }
   const benchCands = ps.filter(p => !xi.includes(p.id) && !p.inj && !p.sus).sort((a, b) => ovr(b) - ovr(a));
-  let bench = isUser && c.user.bench ? c.user.bench.filter(id => benchCands.some(p => p.id === id)).map(id => P(c, id)) : [];
+  let bench = isUser && mu.bench ? mu.bench.filter(id => benchCands.some(p => p.id === id)).map(id => P(c, id)) : [];
   if (bench.length < 7) {
     const gk = benchCands.find(p => p.pos === 'G' && !bench.includes(p));
     if (gk && !bench.some(p => p.pos === 'G')) bench.push(gk);
     for (const p of benchCands) { if (bench.length >= 9) break; if (!bench.includes(p)) bench.push(p); }
   }
-  if (c.kind === 'player' && cid === clubOf(c)) {
-    const me = P(c, c.user.pid);
+  for (const u of pros) {
+    const me = P(c, u.pid);
     if (!xi.includes(me.id) && !me.inj && !me.sus) { bench = bench.filter(p => p.id !== me.id); bench.unshift(me); }
   }
   return { club: cl, tac: { ...tac }, xi: xi.map(id => P(c, id)).filter(Boolean), bench: bench.slice(0, 9) };
@@ -378,8 +448,9 @@ export function playDay(c, userRes) {
   const r = rng((c.seed + c.season * 131 + c.day * 7) >>> 0);
   for (const m of d.matches) {
     if (m.res) continue;
-    if (m === um && userRes) applyResult(c, m, userRes);
-    else applyResult(c, m, quickSim(c, m, { r, final: d.type === 'E' && d.round === 3 }));
+    if (userRes instanceof Map) { if (userRes.has(m)) { applyResult(c, m, userRes.get(m)); continue; } }
+    else if (m === um && userRes) { applyResult(c, m, userRes); continue; }
+    applyResult(c, m, quickSim(c, m, { r, final: d.type === 'E' && d.round === 3 }));
   }
   afterDay(c, d, um);
   c.day++;
@@ -403,9 +474,16 @@ function afterDay(c, d, um) {
   for (const m of d.matches) for (const id of [m.h, m.a]) for (const p of squad(c, id)) if (p.sus > 0 && p.susDay !== c.day) p.sus--;
   // mercato des clubs IA
   if (windowOpen(c)) aiTransfers(c, r);
-  // finances et conseil (manager)
-  if (c.kind === 'manager') managerWeek(c, d, um);
-  else playerWeek(c, d, um);
+  // finances et conseil (manager), vie des joueurs créés
+  const k0 = c.ap;
+  (c.profiles || [c.user]).forEach((u, i) => {
+    if (u.retired || u.sacked || u.choose) return;
+    if (c.profiles) useProfile(c, i);
+    const um2 = userMatch(c);
+    if (c.kind === 'manager') managerWeek(c, d, um2); else playerWeek(c, d, um2);
+  });
+  if (c.profiles) useProfile(c, k0);
+  void um;
   // nouvelles du jour
   if (d.type === 'C' && d.round === 4) { const ws = Object.keys(c.cups).filter(k => k !== 'EU').map(k => c.cups[k].winner).filter(Boolean); ws.forEach(w2 => news(c, `${C(c, w2).name} remporte la ${c.cups[C(c, w2).lg].name} !`)); }
   if (d.type === 'E' && d.round === 3 && c.cups.EU.winner) news(c, `${C(c, c.cups.EU.winner).name} soulève la ${CUPS.EU} !`);
@@ -780,7 +858,7 @@ function playerWeek(c, d, um) {
   // sélection nationale
   if (ovr(p) >= 76 && R() < .06) { u.caps++; if (R() < (posGroup(p.pos) === 'A' ? .35 : .1)) u.intlGoals++; mail(c, 'Sélection nationale', 'Convocation !', `Tu es appelé avec la sélection (${u.caps} sélection${u.caps > 1 ? 's' : ''}).`); }
   // offres de clubs pendant le mercato
-  if (windowOpen(c) && R() < (u.transferReq ? .5 : .18)) {
+  if (!u.locked && windowOpen(c) && R() < (u.transferReq ? .5 : .18)) {
     const o = ovr(p), cur = C(c, p.club);
     const cands = Object.values(c.world.clubs).filter(x => x.id !== p.club && Math.abs(x.strength - o) < 7 && x.rep >= cur.rep - 1);
     if (cands.length) {
@@ -855,8 +933,14 @@ function endSeason(c) {
   const ballon = all.slice().sort((a, b) => scoreBallon(c, b) - scoreBallon(c, a));
   summary.awards = { buteur: byGoals[0]?.id, joueur: byNote[0]?.id, espoir: young[0]?.id, cristal: ballon[0]?.id, podium: ballon.slice(0, 3).map(p => p.id) };
   for (const L of w.leagues) { const lg = all.filter(p => C(c, p.club).lg === L.id && C(c, p.club).div === 1).sort((a, b) => b.st.b - a.st.b)[0]; if (lg) summary.awards['buteur' + L.id] = lg.id; }
-  // bilan utilisateur
+  // bilan de chaque humain
+  const k0 = c.ap;
+  summary.users = [];
+  (c.profiles || [c.user]).forEach((pu, pi) => {
+  if (pu.choose || pu.retired) return;
+  if (c.profiles) useProfile(c, pi);
   if (c.kind === 'manager') {
+    if (c.user.sacked) return;
     const cl = C(c, c.user.club);
     const tk = cl.lg + (summary.up?.includes(cl.id) ? 2 : summary.down?.includes(cl.id) ? 1 : cl.div);
     const tbl = sortTable(c.lastTables[tk]);
@@ -888,6 +972,9 @@ function endSeason(c) {
     summary.user = line;
     void tk;
   }
+  summary.users.push({ i: pi, kind: c.kind, name: profileName(c, c.user), ...summary.user });
+  });
+  if (c.profiles) useProfile(c, 0);
   c.history.push(summary);
   c.lastSummary = summary;
   // vieillissement, retraites, contrats
@@ -907,12 +994,15 @@ function endSeason(c) {
     p.yc = 0; p.sus = 0; p.inj = 0; p.fit = 100; p.morale = clamp(p.morale + 10, 30, 90); p._unhappy = false;
     p.value = valueOf(p); p.wage = p.club ? p.wage : wageOf(p);
   }
-  // le joueur humain : contrat
-  if (c.kind === 'player') {
+  // les joueurs humains : contrat
+  (c.profiles || [c.user]).forEach((pu, pi) => {
+    if (pu.kind !== 'player' || pu.retired || pu.choose) return;
+    if (c.profiles) useProfile(c, pi);
     const p = me(c);
-    if (p.until < c.season + 1) { p.until = c.season + 2; mail(c, 'Ton agent', 'Contrat prolongé', 'Ton club prolonge ton contrat de 2 ans aux mêmes conditions.'); }
-    if (p.age >= 38) { c.pending = { forceRetire: true }; }
-  }
+    if (p.until < c.season + 1) { p.until = c.season + 2; mail(c, 'Agent de ' + p.fn, 'Contrat prolongé', `${fullName(p)} : le club prolonge le contrat de 2 ans aux mêmes conditions.`); }
+    if (p.age >= 38) { pu.mustRetire = true; if (!c.profiles || c.profiles.length === 1) c.pending = { forceRetire: true }; }
+  });
+  if (c.profiles) useProfile(c, 0);
   // nouvelles recrues générées (regens) pour garder des effectifs complets
   for (const id in w.clubs) {
     const cl = w.clubs[id]; cl.strength = Math.round(teamStrength(c, id));
@@ -921,8 +1011,13 @@ function endSeason(c) {
   }
   c.season++;
   initSeason(c, false);
-  if (c.kind === 'manager') { genYouth(c, 2 + C(c, c.user.club).fac.youth); c.user.lineup = null; mail(c, 'Le président', 'Nouvelle saison', `Saison ${c.season}-${String(c.season + 1).slice(2)}. Objectif : ${objText(c)}. Le mercato d'été est ouvert.`); }
-  else { updateStatus(c); setObjectives(c); }
+  (c.profiles || [c.user]).forEach((pu, pi) => {
+    if (pu.retired || pu.sacked || pu.choose) return;
+    if (c.profiles) useProfile(c, pi);
+    if (c.kind === 'manager') { genYouth(c, 2 + C(c, c.user.club).fac.youth); c.user.lineup = null; mail(c, 'Le président', 'Nouvelle saison', `Saison ${c.season}-${String(c.season + 1).slice(2)}. Objectif : ${objText(c)}. Le mercato d'été est ouvert.`); }
+    else { updateStatus(c); setObjectives(c); }
+  });
+  if (c.profiles) useProfile(c, k0);
   c.pending = c.pending || {}; c.pending.summary = summary;
 }
 function scoreBallon(c, p) {

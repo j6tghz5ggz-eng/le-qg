@@ -114,7 +114,8 @@ export class Match {
     return pl;
   }
   _setCtrlInitial() {
-    for (const u of this.users) {
+    // les joueurs créés d'abord : un utilisateur « équipe » ne doit pas leur prendre leur joueur
+    for (const u of [...this.users].sort((a, b) => (a.mode === 'pro' ? 0 : 1) - (b.mode === 'pro' ? 0 : 1))) {
       const t = this.teams[u.side];
       let c = null;
       if (u.mode === 'pro') c = t.pl.find(p => p.id === u.proId && !p.ctrl) || null;
@@ -1963,9 +1964,27 @@ export class Match {
       else ou.subbed = true;
       this.ctrl = this.users[0]?.ctrl || null;
     }
+    // un joueur humain (mode joueur) qui attendait sur le banc entre en jeu
+    const wu = this.users.find(u => u.mode === 'pro' && u.proId === npl.id && !u.ctrl && !u.subbed);
+    if (wu) { wu.ctrl = npl; npl.ctrl = wu; wu.entered = Math.floor(this.minute()); this.emit('userIn', { name: wu.name, pl: npl.name }); if (wu === this.users[0]) this.ctrl = npl; }
     this.say('Changement pour ' + t.name + ' : ' + inP.ln + ' remplace ' + out.name + '.');
     this.emit('sub', { ti });
     return true;
+  }
+  // fait entrer un joueur du banc à la place du joueur le plus fatigué ou le plus faible de son secteur
+  enterFromBench(ti, pid) {
+    const t = this.teams[ti];
+    const bi = t.bench.findIndex(p => p.id === pid);
+    if (bi < 0 || t.subsLeft <= 0) return false;
+    const inP = t.bench[bi], gk = inP.pos === 'G', ln = LINE[inP.pos] ?? 2;
+    let oi = -1, worst = 1e9;
+    t.pl.forEach((pl, i) => {
+      if (pl.sent || pl.ctrl || (pl.role === 'G') !== gk) return;
+      const a = pl.A, lvl = (a.vit + a.pas + a.dri + a.tac + a.fin) / 5;
+      const v = lvl * .6 + pl.st * 30 + ((LINE[pl.role] ?? 2) === ln ? -25 : 0) + (pl.role === inP.pos ? -10 : 0);
+      if (v < worst) { worst = v; oi = i; }
+    });
+    return oi >= 0 && this.substitute(ti, oi, bi);
   }
   setTactics(ti, tac) {
     const t = this.teams[ti];
