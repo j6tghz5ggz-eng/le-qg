@@ -2,6 +2,7 @@
 // remplacements, mi-temps et résumé final. Sert aussi le match de démonstration derrière le menu.
 import { Match, P as PITCH, DIFFS, SHOUTS, SHOUT_KEYS } from './engine.js';
 import { speak, canListen, createListener, parseShout } from './voice.js';
+import { lockerPlan, openLocker, closeLocker } from './lockerroom.js';
 import { Renderer2D } from './render2d.js';
 import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
@@ -208,6 +209,8 @@ function buildTags(m) {
 function showHint(txt, ms) { const h = $('#hint'); h.textContent = txt; h.hidden = false; clearTimeout(h._t); h._t = setTimeout(() => { h.hidden = true; }, ms); }
 
 export function endMatchView() {
+  closeLocker();
+  if (rend) rend.cine = null;
   G = null; window.__onzeMatch = false;
   document.body.classList.remove('inmatch', 'vok');
   if (listener?.on) listener.stop();
@@ -241,7 +244,7 @@ function tick(dt) {
     if (m.phase === 'half' && !G.overlay) halfTime();
     else if (m.phase === 'end' && !G.overlay) fullTime();
   }
-  G.r.render(running ? dt : 0);
+  G.r.render(running || G.cine ? dt : 0);
   m.camYaw = G.r.camYaw;
   hud(dt);
 }
@@ -500,12 +503,34 @@ function scoreHead(m, r) {
 }
 function halfTime() {
   const m = G.m; G.overlay = true; audio.ambience(false);
+  const plan = lockerPlan(m, G.ctx);
+  if (plan) return lockerRoom(plan);
   const r = m.result(), sides = humanSides(m);
   const title = m.extra ? (m.half === 3 && m.ht > 0 ? 'Mi-temps de la prolongation' : 'Prolongation') : 'Mi-temps';
   const draw = () => modal(`<h2>${title}</h2>${scoreHead(m, r)}${statsHTML(m, r)}
     <div class="row w" style="margin-top:14px">${sides.map(i => `<button class="btn" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button>`).join('')}<span class="sp"></span><button class="btn pri" data-act="go" autofocus>Reprendre</button></div>`,
     { dismiss: false, acts: { go: () => { closeModal(); m.resume(); G.overlay = false; input.clear(); audio.ambience(true); }, tac: v => { const i = +v; tacticsModal(m.teams[i].tac, tac => { m.setTactics(i, tac); if (i === m.hs) G.ctx.onTactics?.(tac); }, draw); }, subs: v => subsModal(draw, +v) } });
   draw();
+}
+
+// vestiaire : causerie, tactique et changements, puis retour sur le terrain
+function lockerRoom(plan) {
+  const g = G, m = g.m, side = plan.side;
+  g.cine = true;
+  openLocker({
+    m, r: g.r, ctx: g.ctx, plan,
+    openTac: back => tacticsModal(m.teams[side].tac, tac => { m.setTactics(side, tac); if (side === m.hs) g.ctx.onTactics?.(tac); }, () => { closeModal(); back(); }),
+    openSubs: back => subsModal(() => { closeModal(); back(); }, side),
+    openStats: back => { const r = m.result(); modal(`<h2>Première mi-temps</h2>${scoreHead(m, r)}${statsHTML(m, r)}<div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-act="ok" autofocus>OK</button></div>`, { dismiss: false, acts: { ok: () => { closeModal(); back(); } } }); },
+    onDone: () => {
+      if (G !== g) return;
+      closeModal();
+      g.cine = false;
+      $('#hud').hidden = false;
+      $('#touch').hidden = !(isTouch() && input.usesTouch() && m.users.length);
+      m.resume(); g.overlay = false; input.clear(); audio.ambience(true);
+    }
+  });
 }
 
 // ---------- fin du match ----------

@@ -28,6 +28,7 @@ function tex(c, rep) {
   return t;
 }
 function hash(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+export { W, canvas, tex };
 
 export class Renderer3D {
   constructor(cv, opts = {}) {
@@ -656,6 +657,16 @@ export class Renderer3D {
       if (!run) r.root.position.y += Math.abs(Math.sin(this.t * 7)) * .25;
     } else if (act === 'hold' || (pl.role === 'G' && this.m?.ball.owner === pl && this.m?.ball.hands)) {
       shL = -1.25; shR = -1.25; elb = -.7; armOut = -.1;
+    } else if (act === 'sit' || act === 'sitTalk') {
+      // assis sur le banc, avant-bras sur les cuisses ; il relève la tête et gesticule quand il parle
+      const talk = act === 'sitTalk';
+      hipsDrop = .45; thL = thR = -1.5; knL = knR = 1.45; lean = talk ? .05 : .22 + Math.sin(this.t * .7 + i) * .03;
+      shL = shR = talk ? -.9 : -.55; elb = talk ? -1.1 + Math.sin(this.t * 6) * .25 : -.75; armOut = .12; headNod = talk ? -.1 : .12;
+      bob = Math.sin(this.t * 1.6 + i) * .006;
+    } else if (act === 'talk') {
+      // le coach parle : une main qui explique, le poids qui passe d'une jambe à l'autre
+      const g = Math.sin(this.t * 2.4);
+      shR = -.7 + g * .35; elb = -1.0; shL = -.25; armOut = .18; lean = .04; thL = .05 * g; thR = -.05 * g; headNod = -.05;
     } else if (act === 'skill') {
       const w = Math.sin(k * Math.PI * 2);
       thL = -.35 * w; thR = .35 * w; r.hipL.rotation.z = .4 * Math.max(0, w); r.hipR.rotation.z = -.4 * Math.max(0, -w); armOut = .6; hipsDrop = .05;
@@ -676,6 +687,7 @@ export class Renderer3D {
 
   // ---------- rendu ----------
   render(dt) {
+    if (this.cine) { this.t += dt; this.cine.render(dt); this._perf(dt); return; }
     const m = this.m; if (!m) return;
     this.t += dt;
     const V = m.viewState();

@@ -24,7 +24,7 @@ export function teamFor(world, cid, away = false) {
   const bench = ps.filter(p => !ids.includes(p.id)).sort((a, b) => ovr(b) - ovr(a)).slice(0, 9);
   return { name: cl.name, short: cl.short, kit: K.kitFor(cl, away), tactics: { ...cl.tac }, players: xi, bench };
 }
-function pairFor(world, hid, aid) {
+export function pairFor(world, hid, aid) {
   const h = teamFor(world, hid), a = teamFor(world, aid);
   const [kh, ka] = K.kitsFor(world.clubs[hid], world.clubs[aid]);
   h.kit = kh; a.kit = ka;
@@ -92,6 +92,13 @@ function settingsScreen() {
        <div><div class="mut sm">Changement de joueur auto</div>${seg('autoSwitch', [['1', 'Oui'], ['0', 'Non']], S.autoSwitch ? '1' : '0')}</div>
        <div><div class="mut sm">Ralentis après les buts</div>${seg('replays', [['1', 'Oui'], ['0', 'Non']], S.replays ? '1' : '0')}</div>
       </div></div>
+    <div class="card"><h3>Mi-temps</h3>
+      <div class="col">
+       <div><div class="mut sm">Passage au vestiaire</div>${seg('locker', [['always', 'Toujours'], ['career', 'En carrière seulement'], ['off', 'Non, écran simple']], S.locker)}
+         <p class="xs mut">Cinématique jusqu'au vestiaire, puis la causerie. En manager, tu parles au groupe et à chaque joueur : phrases à l'écran, écrites ou au micro. Ils répondent selon leur match et leur caractère.</p></div>
+       <div><div class="mut sm">Durée de la causerie</div>${seg('htTalk', [[0, 'Libre'], [60, '1 min'], [180, '3 min'], [300, '5 min'], [900, '15 min (réel)']], S.htTalk)}
+         <p class="xs mut">Avec une durée, la deuxième mi-temps repart toute seule à la fin du compte à rebours. Tu peux toujours y retourner avant.</p></div>
+      </div></div>
     <div class="card"><h3>Affichage</h3>
       <div class="col">
        <div><div class="mut sm">Taille de l'interface</div>${seg('ui', UI_SIZES, S.ui)}
@@ -106,7 +113,7 @@ function settingsScreen() {
        <div><div class="mut sm">Son</div>${seg('sound', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div>
        <div><div class="mut sm">Consignes du coach pendant le match</div>${seg('shouts', [['on', 'Boutons et touches 1-8'], ['voice', 'Aussi au micro'], ['off', 'Désactivées']], S.shouts)}
          <p class="xs mut">Au micro, crie « Allez, plus vite ! », « Centrez ! » ou « Ryan, remonte ! ». Les joueurs loin du banc entendent moins bien.${canListenNow() ? '' : ' La reconnaissance vocale n\'est pas disponible sur ce navigateur : essaie Chrome, Edge ou Safari.'}</p></div>
-       <div><div class="mut sm">Voix du coach</div>${seg('coachVoice', [['1', 'Oui'], ['0', 'Non']], S.coachVoice ? '1' : '0')}</div>
+       <div><div class="mut sm">Voix du coach (consignes et vestiaire)</div>${seg('coachVoice', [['1', 'Oui'], ['0', 'Non']], S.coachVoice ? '1' : '0')}</div>
       </div></div>
    </div></div>`, {
     home,
@@ -115,6 +122,7 @@ function settingsScreen() {
     autoSwitch: v => setS('autoSwitch', v === '1'), replays: v => setS('replays', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
     shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'),
+    locker: v => setS('locker', v), htTalk: v => setS('htTalk', +v),
     ui: v => { S.ui = v; saveSettings(); applyUiScale(); settingsScreen(); },
     fs: async () => { await toggleFullscreen(); setTimeout(settingsScreen, 300); }
   });

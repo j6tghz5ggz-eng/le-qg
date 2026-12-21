@@ -779,7 +779,8 @@ function playG(g, d, pros, hs, st, lone) {
   if (!users.length) cfg.control = { mode: 'none' };
   const proIds = hs.filter(h => h.mode === 'pro').map(h => h.x.p.id);
   startMatch(cfg, {
-    kind: 'career', meId: proIds[0], meIds: proIds, bench,
+    kind: 'career', meId: proIds[0], meIds: proIds, bench, coachName: mu ? mu.name : null,
+    onLocker: ({ trust }) => { for (const x of trust) { const u = C.profiles.find(q => q.kind === 'player' && String(q.pid) === String(x.pid)); if (u) u.trust = Math.max(0, Math.min(100, u.trust + x.trust)); } },
     onEnd: res => finishGroup(g, d, res, notes.join(' ') || null),
     onQuit: mm => finishGroup(g, d, completeRest(mm, m), null)
   });

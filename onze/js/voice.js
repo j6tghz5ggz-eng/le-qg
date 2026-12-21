@@ -1,6 +1,8 @@
 // Onze : la voix du coach. Synthèse vocale pour les consignes, et micro pour les crier soi-même.
 // Le micro passe par la dictée de l'hôte quand elle existe, sinon par la reconnaissance vocale du navigateur.
 
+import { host } from './host.js';
+
 // ---------- parler ----------
 let frVoice = null;
 function pickVoice() {
@@ -8,7 +10,8 @@ function pickVoice() {
   frVoice = vs.find(v => /^fr[-_]FR/i.test(v.lang) && /male|homme|thomas|paul|henri/i.test(v.name)) || vs.find(v => /^fr[-_]FR/i.test(v.lang)) || vs.find(v => /^fr/i.test(v.lang)) || null;
 }
 if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener?.('voiceschanged', pickVoice); }
-export const canSpeak = () => !!window.speechSynthesis;
+export const canSpeak = () => !!(window.speechSynthesis || host.tts);
+// voix rapide du navigateur (cris pendant le match)
 export function speak(text, { rate = 1.08, pitch = .9, volume = 1, interrupt = true } = {}) {
   const ss = window.speechSynthesis; if (!ss) return;
   try {
@@ -19,35 +22,65 @@ export function speak(text, { rate = 1.08, pitch = .9, volume = 1, interrupt = t
     ss.speak(u);
   } catch (_) { }
 }
+// voix de qualité pour les discours (vestiaire) : voix de Claude si l'hôte la propose, sinon celle du navigateur.
+// voice : 'coach' ou un numéro de joueur, pour varier les timbres. Renvoie une promesse résolue à la fin.
+const CLAUDE_VOICES = ['buttery', 'airy', 'glassy'];
+let ttsOff = false;
+export function say(text, who = 'coach') {
+  const t = host.tts;
+  if (t && !ttsOff) {
+    const voice = who === 'coach' ? 'rounded' : CLAUDE_VOICES[Math.abs(+who || 0) % CLAUDE_VOICES.length];
+    return t.speak(text, { voice, language: 'fr', rate: 1.05 }).catch(e => { if (e?.code === 'not_granted') ttsOff = true; if (e?.code !== 'viewer_stopped') return browserSay(text, who); });
+  }
+  return browserSay(text, who);
+}
+function browserSay(text, who) {
+  const ss = window.speechSynthesis; if (!ss) return Promise.resolve();
+  return new Promise(res => {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'fr-FR'; if (frVoice) u.voice = frVoice;
+      const k = who === 'coach' ? 0 : (Math.abs(+who || 0) % 5) + 1;
+      u.pitch = [.8, 1.05, .95, 1.15, .9, 1.0][k]; u.rate = [1, 1.08, 1.02, 1.1, .98, 1.05][k];
+      u.onend = u.onerror = () => res();
+      ss.speak(u);
+      setTimeout(res, 1500 + text.length * 90);
+    } catch (_) { res(); }
+  });
+}
+export function stopVoices() { try { window.speechSynthesis?.cancel(); host.tts?.stop?.(); } catch (_) { } }
 
 // ---------- écouter ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const hostDictation = () => { try { return window.claude?.use?.('dictation') || null; } catch (_) { return null; } };
-export const canListen = () => !!(SR || hostDictation());
-// micro en continu : onText reçoit chaque phrase terminée ; onState('on'|'off'|'error', message)
-export function createListener({ onText, onState }) {
-  let rec = null, on = false, dict = null;
+export const canListen = () => !!(SR || host.dictation);
+// micro en continu : onText reçoit chaque phrase terminée, onPartial la phrase en cours ; onState('on'|'off'|'error', message)
+export function createListener({ onText, onPartial, onState }) {
+  let rec = null, on = false, hooked = false;
   const set = (st, msg) => onState?.(st, msg);
   function startBrowser() {
     rec = new SR();
-    rec.lang = 'fr-FR'; rec.continuous = true; rec.interimResults = false; rec.maxAlternatives = 1;
-    rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) onText(e.results[i][0].transcript); };
+    rec.lang = 'fr-FR'; rec.continuous = true; rec.interimResults = !!onPartial; rec.maxAlternatives = 1;
+    rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) onText(r[0].transcript); else onPartial?.(r[0].transcript); } };
     rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { on = false; set('error', 'Micro refusé : autorise-le dans le navigateur.'); } };
     rec.onend = () => { if (on) { try { rec.start(); } catch (_) { } } else set('off'); };
     rec.start();
   }
   return {
     get on() { return on; },
-    // à appeler directement depuis un clic ou une touche, sans attente avant
+    // à appeler directement depuis un clic ou une touche, sans rien attendre avant
     start() {
       if (on) return;
+      const d = host.dictation;
       on = true;
-      dict = hostDictation();
       try {
-        if (dict && dict.start) {
-          dict.onFinal = t => onText(typeof t === 'string' ? t : t?.text || '');
-          dict.onState = st => { if (st === 'error' || st === 'denied') { on = false; set('error', 'Micro indisponible.'); } };
-          dict.start();
+        if (d) {
+          if (!hooked) {
+            hooked = true;
+            d.onFinal(({ text }) => { if (on && text) onText(text); });
+            d.onPartial?.(({ text }) => { if (on) onPartial?.(text); });
+            d.onState(({ state }) => { if (state === 'idle' && on) { on = false; set('off'); } });
+          }
+          d.start().catch(e => { on = false; set('error', e?.code === 'not_granted' ? 'Micro refusé.' : 'Micro indisponible.'); });
         } else if (SR) startBrowser();
         else { on = false; set('error', 'Reconnaissance vocale non disponible sur ce navigateur.'); return; }
         set('on');
@@ -55,7 +88,7 @@ export function createListener({ onText, onState }) {
     },
     stop() {
       on = false;
-      try { if (dict && dict.stop) dict.stop(); if (rec) rec.stop(); } catch (_) { }
+      try { if (host.dictation) host.dictation.stop().catch(() => { }); if (rec) rec.stop(); } catch (_) { }
       set('off');
     }
   };
