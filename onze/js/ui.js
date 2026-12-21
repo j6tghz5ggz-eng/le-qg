@@ -3,7 +3,8 @@ import { LEAGUES, NAT, POS, POS_NAME, bestEleven, buildWorld, ovr, R } from './d
 import { DIFFS } from './engine.js';
 import * as K from './career.js';
 import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality } from './ui-kit.js';
-import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio } from './match-ui.js';
+import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input } from './match-ui.js';
+import { USER_COLORS } from './input.js';
 import { openCareer } from './career-ui.js';
 
 const scr = $('#screen');
@@ -83,7 +84,7 @@ function settingsScreen() {
     <div class="card"><h3>Match</h3>
       <div class="col">
        <div><div class="mut sm">Difficulté</div>${seg('diff', DIFFS.map((d, i) => [i, d.n]), S.diff)}</div>
-       <div><div class="mut sm">Durée d'une mi-temps</div>${seg('half', [[2, '2 min'], [3, '3 min'], [4, '4 min'], [5, '5 min'], [6, '6 min'], [8, '8 min']], S.half)}</div>
+       <div><div class="mut sm">Durée d'une mi-temps</div>${seg('half', HALVES, S.half)}</div>
        <div><div class="mut sm">Aide aux passes</div>${seg('assist', [[0, 'Manuelle'], [.5, 'Semi'], [1, 'Assistée']], S.assist)}</div>
        <div><div class="mut sm">Changement de joueur auto</div>${seg('autoSwitch', [['1', 'Oui'], ['0', 'Non']], S.autoSwitch ? '1' : '0')}</div>
        <div><div class="mut sm">Ralentis après les buts</div>${seg('replays', [['1', 'Oui'], ['0', 'Non']], S.replays ? '1' : '0')}</div>
@@ -108,7 +109,9 @@ function setS(k, v) {
 }
 
 // ---------- match rapide ----------
-const QS = { lg: 'FR', home: null, away: null, side: 0, ko: false, pick: 'home' };
+const QS = { lg: 'FR', home: null, away: null, ko: false, pick: 'home', players: [{ dev: 'auto', side: 0 }] };
+export const HALVES = [[2, '2 min'], [3, '3 min'], [4, '4 min'], [6, '6 min'], [8, '8 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [45, '45 min (réel)']];
+const DEV_NEXT = ['auto', 'kbR', 'pad1', 'pad2'];
 function quickSetup() {
   const w = quickWorld();
   if (!QS.home) { const d1 = w.leagues[0].div1; QS.home = d1[0]; QS.away = d1[1]; }
@@ -123,11 +126,13 @@ function quickSetup() {
       <div class="tabs" style="margin:0 0 10px">${LEAGUES.map(l => `<button data-act="lg" data-arg="${l.id}" aria-current="${l.id === QS.lg}">${esc(l.name)}</button>`).join('')}</div>
       <div class="list" style="max-height:300px;overflow:auto">${clubs.map(cl => `<button class="li${cl.id === (QS.pick === 'home' ? QS.home : QS.away) ? ' sel' : ''}" data-act="club" data-arg="${cl.id}">${badge(cl, 28)}<span class="sp">${esc(cl.name)} <span class="xs mut">${cl.div === 2 ? 'D2' : ''}</span></span><span class="sm">${stars(cl.strength)}</span></button>`).join('')}</div></div>
     <div class="grid">
-     <div class="card"><h3>Tu joues</h3>${seg('side', [[0, H.short + ' (domicile)'], [1, A.short + ' (extérieur)'], [-1, 'Spectateur']], QS.side)}
+     <div class="card"><h3>Joueurs (${QS.players.length}/4)</h3>${playersRows(H, A)}
+       <div class="row w" style="margin-top:4px">${QS.players.length < 4 ? '<button class="btn sm" data-act="padd">+ Ajouter un joueur</button>' : ''}${QS.players.length ? '<button class="btn sm ghost" data-act="pnone">Regarder l\'IA jouer</button>' : ''}</div>
+       <p class="xs mut" style="margin:8px 0 0">À plusieurs dans la même équipe, chacun contrôle son joueur ; le changement automatique ne prend jamais celui d'un coéquipier humain. Au clavier à deux : ZQSD + C/V/F/R à gauche, flèches + K/L/O/I à droite.</p>
        <div style="margin-top:10px">${seg('ko', [['0', 'Match amical'], ['1', 'Élimination directe']], QS.ko ? '1' : '0')}</div></div>
      <div class="card"><h3>Réglages du match</h3><div class="col">
        <div>${seg('diff', DIFFS.map((d, i) => [i, d.n]), S.diff)}</div>
-       <div>${seg('half', [[2, '2 min'], [3, '3 min'], [4, '4 min'], [6, '6 min'], [8, '8 min']], S.half)}</div>
+       <div><div class="xs mut" style="margin-bottom:4px">Durée d'une mi-temps</div>${seg('half', HALVES, S.half)}</div>
        <div>${seg('gfx', [['3d', '3D'], ['2d', '2D']], S.gfx)} </div></div></div>
     </div>
     <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn pri" data-act="go" style="min-width:200px;font-size:18px">Coup d'envoi</button></div></div>`, {
@@ -137,7 +142,11 @@ function quickSetup() {
     club: v => { if (QS.pick === 'home') { if (v === QS.away) QS.away = QS.home; QS.home = v; QS.pick = 'away'; } else { if (v === QS.home) QS.home = QS.away; QS.away = v; } quickSetup(); },
     swap: () => { [QS.home, QS.away] = [QS.away, QS.home]; quickSetup(); },
     rand: () => { const all = Object.values(w.clubs).filter(c => c.div === 1); QS.home = all[Math.floor(Math.random() * all.length)].id; do { QS.away = all[Math.floor(Math.random() * all.length)].id; } while (QS.away === QS.home); quickSetup(); },
-    side: v => { QS.side = +v; quickSetup(); },
+    ...[0, 1, 2, 3].reduce((o, i) => (o['ps' + i] = v => { QS.players[i].side = +v; quickSetup(); }, o), {}),
+    dev: (i, el) => { QS.players[+i].dev = el.value; },
+    padd: () => { const n = QS.players.length; QS.players.push({ dev: DEV_NEXT[n] || 'pad' + n, side: n % 2 }); quickSetup(); },
+    prem: v => { QS.players.splice(+v, 1); quickSetup(); },
+    pnone: () => { QS.players = []; quickSetup(); },
     ko: v => { QS.ko = v === '1'; quickSetup(); },
     diff: v => { S.diff = +v; saveSettings(); quickSetup(); },
     half: v => { S.half = +v; saveSettings(); quickSetup(); },
@@ -145,11 +154,21 @@ function quickSetup() {
     go: () => playQuick()
   });
 }
+function playersRows(H, A) {
+  if (!QS.players.length) return '<p class="sm mut">Personne aux commandes : l\'IA joue les deux équipes.</p>';
+  const devs = [['auto', 'Auto (clavier, tactile ou manette)'], ...input.devices(isTouch())];
+  return QS.players.map((p, i) => `<div class="row w" style="gap:8px;align-items:center;margin-bottom:8px">
+    <b style="color:${USER_COLORS[i]};min-width:28px;font:800 18px var(--fc)">J${i + 1}</b>
+    <select data-in="dev" data-arg="${i}" aria-label="Commande du joueur ${i + 1}" style="max-width:190px">${devs.map(([v, n]) => `<option value="${v}"${p.dev === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    ${seg('ps' + i, [[0, H.short], [1, A.short]], p.side)}
+    ${i || QS.players.length > 1 ? `<button class="btn sm ghost" data-act="prem" data-arg="${i}" aria-label="Retirer le joueur ${i + 1}">✕</button>` : ''}</div>`).join('');
+}
 function playQuick() {
   const w = quickWorld();
   const [h, a] = pairFor(w, QS.home, QS.away);
   attractOn = false;
-  startMatch({ home: h, away: a, control: QS.side < 0 ? { mode: 'none' } : { mode: 'team', side: QS.side }, knockout: QS.ko },
+  const users = QS.players.map((p, i) => ({ side: p.side, mode: 'team', name: 'J' + (i + 1) }));
+  startMatch({ home: h, away: a, users, control: users.length ? undefined : { mode: 'none' }, devs: QS.players.map(p => p.dev), knockout: QS.ko },
     { kind: 'quick', onEnd: () => quickSetup(), onQuit: () => quickSetup() });
 }
 

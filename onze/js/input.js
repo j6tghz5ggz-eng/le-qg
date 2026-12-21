@@ -1,32 +1,77 @@
-// Onze : commandes. Clavier (positions physiques, AZERTY et QWERTY), manette et écran tactile.
-const KEYMAP = {
-  KeyS: 'pass', KeyD: 'shoot', KeyW: 'through', KeyA: 'lob', KeyE: 'sprint', ShiftLeft: 'sprint', ShiftRight: 'sprint',
-  KeyF: 'skill', KeyR: 'skill', KeyQ: 'switch', Space: 'shoot', KeyX: 'pass', KeyC: 'skill'
+// Onze : commandes. Jusqu'à 4 joueurs sur le même écran : écran tactile, clavier (solo ou partagé en deux), manettes.
+// Les touches suivent leur position physique : même placement sur AZERTY et QWERTY.
+const SOLO = {
+  move: { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] },
+  btn: { KeyS: 'pass', KeyD: 'shoot', KeyW: 'through', KeyA: 'lob', KeyE: 'sprint', ShiftLeft: 'sprint', ShiftRight: 'sprint', KeyF: 'skill', KeyR: 'skill', KeyQ: 'switch', Space: 'shoot', KeyX: 'pass', KeyC: 'skill' }
 };
+// clavier partagé : joueur de gauche (ZQSD / WASD) et joueur de droite (flèches)
+const LEFT = {
+  move: { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] },
+  btn: { KeyC: 'pass', KeyV: 'shoot', KeyF: 'through', KeyR: 'lob', ShiftLeft: 'sprint', KeyE: 'skill', KeyQ: 'switch', KeyG: 'skill', KeyB: 'shoot' }
+};
+const RIGHT = {
+  move: { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] },
+  btn: {
+    KeyK: 'pass', KeyL: 'shoot', KeyO: 'through', KeyI: 'lob', ShiftRight: 'sprint', KeyJ: 'skill', KeyU: 'switch', Semicolon: 'shoot', KeyM: 'shoot',
+    Numpad1: 'pass', Numpad2: 'shoot', Numpad5: 'through', Numpad4: 'lob', Numpad0: 'sprint', Numpad3: 'skill', Numpad6: 'switch'
+  }
+};
+export const LAYOUTS = { kb: SOLO, auto: SOLO, kbL: LEFT, kbR: RIGHT };
 const PADMAP = { 0: 'pass', 1: 'shoot', 2: 'lob', 3: 'through', 7: 'sprint', 6: 'skill', 5: 'skill', 4: 'switch' };
+export const USER_COLORS = ['#3da5ff', '#ff4d5e', '#ffd23d', '#45e08a'];
+const blank = () => ({ mx: 0, my: 0, held: {}, taps: {} });
 
 export class Input {
   constructor() {
-    this.state = { mx: 0, my: 0, held: {}, taps: {} };
+    this.players = [{ dev: 'auto' }];
+    this.states = [blank()];
+    this.state = this.states[0];
     this.keys = new Set();
     this.touchStick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
     this.touchBtns = {};
-    this.padHeld = {};
+    this.padHeld = {}; this.padStart = {};
     this.onPause = null;
-    this.mode = 'auto';
+    this.onKey = null; // touches hors jeu (cris du manager…)
     this._kd = e => {
       if (e.repeat) return;
+      const tgt = e.target;
+      if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
       if (e.code === 'Escape' || e.code === 'KeyP') { this.onPause && this.onPause(); return; }
-      const b = KEYMAP[e.code];
-      if (b || e.code.startsWith('Arrow')) e.preventDefault();
+      let used = false;
+      this.players.forEach((p, i) => {
+        const L = LAYOUTS[p.dev]; if (!L) return;
+        if (L.move[e.code]) used = true;
+        const b = L.btn[e.code];
+        if (b) { used = true; const s = this.states[i]; s.taps[b] = (s.taps[b] || 0) + 1; }
+      });
+      if (!used && this.onKey && this.onKey(e)) used = true;
+      if (used || e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       this.keys.add(e.code);
-      if (b) { this.state.taps[b] = (this.state.taps[b] || 0) + 1; }
     };
     this._ku = e => { this.keys.delete(e.code); };
     this._blur = () => { this.keys.clear(); };
     addEventListener('keydown', this._kd);
     addEventListener('keyup', this._ku);
     addEventListener('blur', this._blur);
+  }
+  // devs : liste d'appareils, un par joueur ('auto', 'touch', 'kb', 'kbL', 'kbR', 'pad0'…'pad3')
+  setPlayers(devs) {
+    this.players = (devs && devs.length ? devs : ['auto']).map(dev => ({ dev }));
+    this.states = this.players.map(() => blank());
+    this.state = this.states[0];
+    this.padHeld = {}; this.padStart = {};
+  }
+  usesTouch() { return this.players.some(p => p.dev === 'touch' || p.dev === 'auto'); }
+  touchIndex() { const i = this.players.findIndex(p => p.dev === 'touch'); return i >= 0 ? i : this.players.findIndex(p => p.dev === 'auto'); }
+  pads() { const a = []; try { for (const p of (navigator.getGamepads ? navigator.getGamepads() : [])) if (p && p.connected) a.push(p); } catch (_) { } return a; }
+  // appareils disponibles pour l'écran de choix des joueurs
+  devices(touch) {
+    const d = [];
+    if (touch) d.push(['touch', 'Écran tactile']);
+    d.push(['kb', 'Clavier (seul)'], ['kbL', 'Clavier gauche'], ['kbR', 'Clavier droite']);
+    const n = Math.max(this.pads().length, 2);
+    for (let i = 0; i < Math.min(4, n + 2); i++) d.push(['pad' + i, 'Manette ' + (i + 1)]);
+    return d;
   }
   bindTouch(root) {
     this.root = root;
@@ -56,7 +101,9 @@ export class Input {
       const b = el.dataset.btn;
       el.addEventListener('pointerdown', e => {
         e.preventDefault(); el.setPointerCapture(e.pointerId);
-        this.touchBtns[b] = true; this.state.taps[b] = (this.state.taps[b] || 0) + 1; el.classList.add('on');
+        this.touchBtns[b] = true;
+        const ti = this.touchIndex(); if (ti >= 0) { const s = this.states[ti]; s.taps[b] = (s.taps[b] || 0) + 1; }
+        el.classList.add('on');
         if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) { }
       });
       const up = e => { e.preventDefault(); this.touchBtns[b] = false; el.classList.remove('on'); };
@@ -64,37 +111,52 @@ export class Input {
       el.addEventListener('contextmenu', e => e.preventDefault());
     }
   }
-  poll() {
-    const s = this.state;
+  _pad(pad, key, s, held) {
     let mx = 0, my = 0;
-    const k = this.keys;
-    if (k.has('ArrowLeft')) mx -= 1; if (k.has('ArrowRight')) mx += 1; if (k.has('ArrowUp')) my -= 1; if (k.has('ArrowDown')) my += 1;
-    if (mx && my) { mx *= .7071; my *= .7071; }
-    // manette
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    let pad = null; for (const p of pads) if (p && p.connected) { pad = p; break; }
-    this.hasPad = !!pad;
-    const held = {};
-    if (pad) {
-      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
-      if (Math.hypot(ax, ay) > .18) { mx = ax; my = ay; }
-      if (pad.buttons[14]?.pressed) mx = -1; if (pad.buttons[15]?.pressed) mx = 1; if (pad.buttons[12]?.pressed) my = -1; if (pad.buttons[13]?.pressed) my = 1;
-      for (const i in PADMAP) {
-        const on = !!pad.buttons[i]?.pressed || (pad.buttons[i]?.value || 0) > .4;
-        const b = PADMAP[i];
-        if (on && !this.padHeld[i]) s.taps[b] = (s.taps[b] || 0) + 1;
-        this.padHeld[i] = on; if (on) held[b] = true;
-      }
-      const startOn = !!pad.buttons[9]?.pressed;
-      if (startOn && !this.padStart) this.onPause && this.onPause();
-      this.padStart = startOn;
+    const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+    if (Math.hypot(ax, ay) > .18) { mx = ax; my = ay; }
+    if (pad.buttons[14]?.pressed) mx = -1; if (pad.buttons[15]?.pressed) mx = 1; if (pad.buttons[12]?.pressed) my = -1; if (pad.buttons[13]?.pressed) my = 1;
+    const ph = this.padHeld[key] || (this.padHeld[key] = {});
+    for (const i in PADMAP) {
+      const on = !!pad.buttons[i]?.pressed || (pad.buttons[i]?.value || 0) > .4;
+      const b = PADMAP[i];
+      if (on && !ph[i]) s.taps[b] = (s.taps[b] || 0) + 1;
+      ph[i] = on; if (on) held[b] = true;
     }
-    if (this.stickVec && (this.stickVec[0] || this.stickVec[1])) { mx = this.stickVec[0]; my = this.stickVec[1]; }
-    for (const code of k) { const b = KEYMAP[code]; if (b) held[b] = true; }
-    for (const b in this.touchBtns) if (this.touchBtns[b]) held[b] = true;
-    s.mx = mx; s.my = my; s.held = held;
-    return s;
+    const startOn = !!pad.buttons[9]?.pressed;
+    if (startOn && !this.padStart[key]) this.onPause && this.onPause();
+    this.padStart[key] = startOn;
+    return [mx, my];
   }
-  clear() { this.state.taps = {}; this.state.held = {}; }
+  // renvoie l'état de chaque joueur ; le premier reste aussi dans this.state
+  pollAll() {
+    const pads = this.pads();
+    const claimed = new Set(this.players.map(p => p.dev).filter(d => d.startsWith('pad')).map(d => +d.slice(3)));
+    this.hasPad = pads.length > 0;
+    this.players.forEach((p, i) => {
+      const s = this.states[i], held = {};
+      let mx = 0, my = 0;
+      const L = LAYOUTS[p.dev];
+      if (L) {
+        for (const code of this.keys) { const v = L.move[code]; if (v) { mx += v[0]; my += v[1]; } const b = L.btn[code]; if (b) held[b] = true; }
+        mx = Math.max(-1, Math.min(1, mx)); my = Math.max(-1, Math.min(1, my));
+        if (mx && my) { mx *= .7071; my *= .7071; }
+      }
+      let pad = null, key = p.dev;
+      if (p.dev.startsWith('pad')) pad = pads[+p.dev.slice(3)] || null;
+      else if (p.dev === 'auto') { const k = pads.findIndex((_, j) => !claimed.has(j)); if (k >= 0) { pad = pads[k]; key = 'auto' + k; } }
+      if (pad) { const [px, py] = this._pad(pad, key, s, held); if (px || py) { mx = px; my = py; } }
+      if ((p.dev === 'touch' || p.dev === 'auto') && i === this.touchIndex()) {
+        if (this.stickVec && (this.stickVec[0] || this.stickVec[1])) { mx = this.stickVec[0]; my = this.stickVec[1]; }
+        for (const b in this.touchBtns) if (this.touchBtns[b]) held[b] = true;
+      }
+      s.mx = mx; s.my = my; s.held = held;
+    });
+    return this.states;
+  }
+  poll() { return this.pollAll()[0]; }
+  anyTap() { return this.states.some(s => Object.values(s.taps).some(Boolean)); }
+  clearTaps() { for (const s of this.states) s.taps = {}; }
+  clear() { for (const s of this.states) { s.taps = {}; s.held = {}; } }
   dispose() { removeEventListener('keydown', this._kd); removeEventListener('keyup', this._ku); removeEventListener('blur', this._blur); }
 }

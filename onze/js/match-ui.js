@@ -2,7 +2,7 @@
 // remplacements, mi-temps et résumé final. Sert aussi le match de démonstration derrière le menu.
 import { Match, P as PITCH, DIFFS } from './engine.js';
 import { Renderer2D } from './render2d.js';
-import { Input } from './input.js';
+import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
 import { FORMATION_LIST, POS_NAME, bestEleven, hexLum, ovr as ovrOf } from './data.js';
 import { S, $, $$, esc, fr1, modal, closeModal, modalOpen, toast, isTouch, autoQuality, seg, saveSettings, confirmBox, setActs } from './ui-kit.js';
@@ -50,8 +50,10 @@ addEventListener('orientationchange', () => setTimeout(onResize, 250));
 
 function camFor(m) {
   if (S.cam !== 'auto') return S.cam;
-  return m.mode === 'pro' ? 'pro' : 'tv';
+  return m.users.length === 1 && m.mode === 'pro' ? 'pro' : 'tv';
 }
+// équipes où un humain décide (joueurs à la manette ou manager sur le banc)
+export function humanSides(m) { return [0, 1].filter(i => m.teams[i].human || m.teams[i].coach); }
 
 // ---------- match de démonstration derrière le menu ----------
 export async function startAttract(home, away) {
@@ -96,6 +98,7 @@ export async function startMatch(cfg, ctx) {
   cfg.autoSwitch = cfg.autoSwitch ?? S.autoSwitch;
   cfg.replays = cfg.replays ?? S.replays;
   const m = new Match(cfg);
+  input.setPlayers(cfg.devs || m.users.map((_, i) => i === 0 ? 'auto' : ['kbR', 'pad1', 'pad2', 'pad3'][i - 1]));
   const r = await getRenderer();
   r.setMatch(m); r.setCamera(camFor(m));
   $('#boot').hidden = true;
@@ -105,7 +108,8 @@ export async function startMatch(cfg, ctx) {
   input.onPause = () => { if (!G) return; if (G.paused) resumeGame(); else if (!G.overlay) pauseMenu(); };
   if (!input.bound) { input.bindTouch($('#touch')); input.bound = true; }
   $('#hud').hidden = false;
-  $('#touch').hidden = !isTouch();
+  $('#touch').hidden = !(isTouch() && input.usesTouch() && m.users.length);
+  buildTags(m);
   const t0 = m.teams[0], t1 = m.teams[1];
   $('#hN').textContent = t0.short; $('#aN').textContent = t1.short;
   $('#hC').style.background = t0.kit.s; $('#aC').style.background = t1.kit.s;
@@ -113,6 +117,17 @@ export async function startMatch(cfg, ctx) {
   audio.ambience(true);
   if (!isTouch() && !S.seen) { showHint('Flèches : bouger · S passe · D tir · W profondeur · A centre · E sprint · F geste · Q changer · Échap pause', 7000); S.seen = true; saveSettings(); }
   else if (isTouch() && !S.seen) { showHint('Joystick à gauche, actions à droite. Maintiens pour doser la puissance.', 6000); S.seen = true; saveSettings(); }
+}
+function buildTags(m) {
+  const box = $('#tags'); box.innerHTML = '';
+  $('#tag').hidden = true;
+  G.tags = m.users.map((u, i) => {
+    const el = document.createElement('div'); el.className = 'tagp'; el.hidden = true;
+    if (m.users.length > 1) { el.style.borderBottom = '3px solid ' + USER_COLORS[i]; }
+    el.innerHTML = (m.users.length > 1 ? `<b style="color:${USER_COLORS[i]}">${esc(u.name)}</b> ` : '') + '<span class="n"></span><div class="st"><i></i></div><div class="ch" hidden><i></i></div>';
+    box.appendChild(el);
+    return { el, n: el.querySelector('.n'), st: el.querySelector('.st i'), cw: el.querySelector('.ch'), c: el.querySelector('.ch i'), last: '' };
+  });
 }
 function showHint(txt, ms) { const h = $('#hint'); h.textContent = txt; h.hidden = false; clearTimeout(h._t); h._t = setTimeout(() => { h.hidden = true; }, ms); }
 
@@ -130,10 +145,10 @@ function tick(dt) {
   const m = G.m;
   const running = !G.paused && !G.overlay;
   if (running) {
-    const inp = input.poll();
-    if (m.phase === 'replay') { for (const k in inp.taps) if (inp.taps[k]) { m.skipReplay(); break; } inp.taps = input.state.taps = {}; }
-    else if (!PLAY_PH.has(m.phase)) inp.taps = input.state.taps = {};
-    m.setInput(inp);
+    const sts = input.pollAll();
+    if (m.phase === 'replay') { if (input.anyTap()) m.skipReplay(); input.clearTaps(); }
+    else if (!PLAY_PH.has(m.phase)) input.clearTaps();
+    sts.forEach((st, k) => m.setInput(st, k));
     m.step(dt);
     G.t += dt;
     G.subT += dt; if (G.subT > 4) { G.subT = 0; m.aiSubs(); }
@@ -153,7 +168,7 @@ function onEvent(e) {
   switch (e.type) {
     case 'say': say(e.txt, e.kind); break;
     case 'goal': if (!e.so) { const fx = $('#goalfx'); fx.classList.remove('on'); void fx.offsetWidth; fx.classList.add('on'); } break;
-    case 'injury': if (m.mode === 'team' && e.ti === m.hs) toast(`${e.name} est blessé. Fais un changement depuis la pause.`, 3500); break;
+    case 'injury': if (m.teams[e.ti].human || m.teams[e.ti].coach) toast(`${e.name} est blessé. Fais un changement depuis la pause.`, 3500); break;
     case 'call': say('Tu demandes le ballon !', ''); break;
     case 'whistle': if (e.n === 3) audio.roar(.5, 2); break;
   }
@@ -180,27 +195,30 @@ function hud(dt) {
   setText('hT', m.shoot ? 'TAB ' + m.shoot.sc[0] + '-' + m.shoot.sc[1] : m.clockText());
   const rep = m.phase === 'replay';
   if (hudCache.rep !== rep) { hudCache.rep = rep; $('#rep').hidden = !rep; $('#rep').textContent = isTouch() ? 'RALENTI · touche pour passer' : 'RALENTI · une touche pour passer'; }
-  // repère du joueur contrôlé
-  const c = m.ctrl, tag = $('#tag');
-  const showTag = c && !c.sent && !rep && (m.phase === 'play' || m.phase === 'setpiece' || m.phase === 'pre');
-  if (showTag) {
+  // repères des joueurs humains
+  const multi = m.users.length > 1;
+  m.users.forEach((u, i) => {
+    const tg = G.tags[i]; if (!tg) return;
+    const c = u.ctrl;
+    const show = c && !c.sent && !rep && (m.phase === 'play' || m.phase === 'setpiece' || m.phase === 'pre');
+    if (!show) { if (!tg.el.hidden) tg.el.hidden = true; return; }
     const p = G.r.project(c.x, c.y, G.r.kind === '3d' ? 2.35 : 0);
-    const yOff = G.r.kind === '3d' ? 0 : -18;
-    if (p.on) {
-      tag.hidden = false;
-      tag.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y + yOff)}px) translate(-50%, -100%)`;
-      setText('tagN', c.num + ' ' + c.name);
-      $('#tagS').style.width = Math.round(c.st * 100) + '%';
-      const ch = m.charge;
-      const cw = $('#tagCW');
-      if (ch) { cw.hidden = false; $('#tagC').style.width = Math.round(Math.min(1, ch.t / (ch.b === 'shoot' ? 1.05 : .9)) * 100) + '%'; }
-      else if (!cw.hidden) cw.hidden = true;
-    } else tag.hidden = true;
-  } else if (!tag.hidden) tag.hidden = true;
+    if (!p.on) { tg.el.hidden = true; return; }
+    tg.el.hidden = false;
+    tg.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y + (G.r.kind === '3d' ? 0 : -18))}px) translate(-50%, -100%)`;
+    const txt = c.num + ' ' + c.name;
+    if (tg.last !== txt) { tg.last = txt; tg.n.textContent = txt; }
+    tg.st.style.width = Math.round(c.st * 100) + '%';
+    const ch = u.charge;
+    if (ch) { tg.cw.hidden = false; tg.c.style.width = Math.round(Math.min(1, ch.t / (ch.b === 'shoot' ? 1.05 : .9)) * 100) + '%'; }
+    else if (!tg.cw.hidden) tg.cw.hidden = true;
+  });
   // indications de coups de pied arrêtés
   let hint = '';
-  if (m.phase === 'setpiece' && m.sp && m.sp.taker && m.sp.taker === m.ctrl && m.sp.ready) {
-    const T = isTouch();
+  const tku = m.phase === 'setpiece' && m.sp && m.sp.ready ? m.userOf(m.sp.taker) : null;
+  if (tku) {
+    const dev = input.players[m.users.indexOf(tku)]?.dev || 'auto';
+    const T = isTouch() && (dev === 'touch' || dev === 'auto') || (dev !== 'auto' && dev !== 'kb');
     hint = {
       kickoff: T ? 'Coup d\'envoi : PASSE' : 'Coup d\'envoi : S (passe)',
       corner: T ? 'Corner : vise avec le joystick, CENTRE pour envoyer' : 'Corner : vise avec les flèches, A pour centrer',
@@ -209,18 +227,20 @@ function hud(dt) {
       throw: T ? 'Touche : PASSE' : 'Touche : S',
       goalkick: T ? 'Six mètres : PASSE courte ou CENTRE long' : 'Six mètres : S court ou A long'
     }[m.sp.type] || '';
+    if (multi && hint) hint = tku.name + ' · ' + hint;
   } else if (m.phase === 'shootout' && m.shoot && m.shoot.state === 'aim') {
-    const humanShoot = (m.mode === 'team' && m.shoot.ti === m.hs) || (m.mode === 'pro' && m.shoot.tk === m.ctrl);
-    if (humanShoot) hint = 'Tir au but : oriente puis maintiens TIR pour doser';
-    else if (m.mode === 'team') hint = 'Gardien : penche le joystick du côté où tu veux plonger';
+    const su = m.userOf(m.shoot.tk), gu = m.userOf(m.shoot.gk);
+    if (su) hint = (multi ? su.name + ' · ' : '') + 'Tir au but : oriente puis maintiens TIR pour doser';
+    else if (gu) hint = (multi ? gu.name + ' · ' : '') + 'Gardien : penche le joystick du côté où tu veux plonger';
   }
   if (hudCache.hint !== hint) { hudCache.hint = hint; const h = $('#hint'); if (hint) { clearTimeout(h._t); h.textContent = hint; h.hidden = false; } else if (!h._t || h.textContent.length < 90) h.hidden = true; }
   // libellés des boutons tactiles selon la situation
-  if (isTouch()) {
-    const own = m.ball.owner, hs = m.hs;
+  const tu = m.users[input.touchIndex()];
+  if (isTouch() && tu) {
+    const own = m.ball.owner, hs = tu.side;
     let set;
     if (m.phase === 'shootout') set = 'so';
-    else if (m.mode === 'pro') set = own && own.ti !== hs ? 'proDef' : own && own !== m.ctrl ? 'proMate' : 'att';
+    else if (tu.mode === 'pro') set = own && own.ti !== hs ? 'proDef' : own && own !== tu.ctrl ? 'proMate' : 'att';
     else set = (own ? own.ti === hs : (m.ball.last ? m.ball.last.ti === hs : true)) || m.phase === 'setpiece' ? 'att' : 'def';
     if (hudCache.btn !== set) { hudCache.btn = set; for (const k in BTN_IDS) $('#' + BTN_IDS[k]).textContent = LBL[set][k]; }
   }
@@ -243,8 +263,9 @@ function radar() {
     if (p.sent) continue;
     const t = m.teams[p.ti];
     g.fillStyle = t.kit.s;
-    g.beginPath(); g.arc(X(p.x), Y(p.y), p.ctrl ? 8 : 6, 0, Math.PI * 2); g.fill();
-    g.lineWidth = p.ctrl ? 3 : 1.5; g.strokeStyle = p.ctrl ? '#ffe14d' : (hexLum(t.kit.s) > .6 ? '#222' : '#fff'); g.stroke();
+    const ui = p.ctrl ? m.users.findIndex(u => u.ctrl && u.ctrl.id === p.id && u.side === p.ti) : -1;
+    g.beginPath(); g.arc(X(p.x), Y(p.y), ui >= 0 ? 8 : 6, 0, Math.PI * 2); g.fill();
+    g.lineWidth = ui >= 0 ? 3 : 1.5; g.strokeStyle = ui >= 0 ? (m.users.length > 1 ? USER_COLORS[ui] : '#ffe14d') : (hexLum(t.kit.s) > .6 ? '#222' : '#fff'); g.stroke();
   }
   g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2;
   g.beginPath(); g.arc(X(V.ball.x), Y(V.ball.y), 5, 0, Math.PI * 2); g.fill(); g.stroke();
@@ -255,12 +276,12 @@ function pauseMenu() {
   if (!G || G.ended) return;
   G.paused = true;
   audio.ambience(false);
-  const m = G.m, team = m.mode === 'team';
+  const m = G.m, sides = humanSides(m);
   modal(`<h2>Pause</h2>
     <p class="mut num">${esc(m.teams[0].name)} ${m.teams[0].score} - ${m.teams[1].score} ${esc(m.teams[1].name)} · ${esc(m.clockText())}</p>
     <div class="col" style="margin-top:12px">
       <button class="btn pri" data-act="resume" autofocus>Reprendre</button>
-      ${team ? `<div class="row"><button class="btn sp" data-act="tac">Tactique</button><button class="btn sp" data-act="subs">Remplacements (${m.teams[m.hs].subsLeft})</button></div>` : ''}
+      ${sides.map(i => `<div class="row"><button class="btn sp" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn sp" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button></div>`).join('')}
       <div class="card"><h3>Caméra</h3>${seg('cam', [['auto', 'Auto'], ['tv', 'Télé'], ['proche', 'Proche'], ['large', 'Large'], ['derriere', 'Derrière'], ['pro', 'Joueur']], S.cam)}
         <div class="row w" style="margin-top:10px"><span class="mut sm">Son</span>${seg('snd', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div></div>
       <button class="btn" data-act="help">Commandes</button>
@@ -269,8 +290,8 @@ function pauseMenu() {
     dismiss: false,
     acts: {
       resume: resumeGame,
-      tac: () => tacticsModal(m.teams[m.hs].tac, tac => { m.setTactics(m.hs, tac); G.ctx.onTactics?.(tac); }, pauseMenu),
-      subs: () => subsModal(pauseMenu),
+      tac: v => { const i = +v; tacticsModal(m.teams[i].tac, tac => { m.setTactics(i, tac); if (i === m.hs) G.ctx.onTactics?.(tac); }, pauseMenu); },
+      subs: v => subsModal(pauseMenu, +v),
       cam: v => { S.cam = v; saveSettings(); G.r.setCamera(camFor(m)); pauseMenu(); },
       snd: v => { S.sound = v === '1'; saveSettings(); audio.setOn(S.sound); pauseMenu(); },
       help: () => helpModal(pauseMenu),
@@ -305,7 +326,10 @@ export function helpModal(back) {
     <tr><td><span class="kbd">Q</span></td><td>Changer de joueur</td></tr>
     <tr><td><span class="kbd">Échap</span> / <span class="kbd">P</span></td><td>Pause</td></tr></tbody></table>
     <p class="xs mut">Les touches suivent leur position physique : même placement sur AZERTY et QWERTY (Z, Q, A selon ton clavier).</p></div>
-   <div class="card"><h3>Manette</h3><p class="sm">A passe · B tir · X centre · Y profondeur · RT sprint · LT/RB geste · LB changer · Start pause.</p></div>
+   <div class="card"><h3>Manette</h3><p class="sm">A passe · B tir · X centre · Y profondeur · RT sprint · LT/RB geste · LB changer · Start pause. Une manette par joueur, jusqu'à 4.</p></div>
+   <div class="card"><h3>Clavier à deux</h3><table class="sm"><tbody>
+    <tr><td>Joueur de gauche</td><td><span class="kbd">Z Q S D</span> bouger · <span class="kbd">C</span> passe · <span class="kbd">V</span> tir · <span class="kbd">F</span> profondeur · <span class="kbd">R</span> centre · <span class="kbd">Maj</span> sprint · <span class="kbd">E</span> geste · <span class="kbd">A</span> changer</td></tr>
+    <tr><td>Joueur de droite</td><td><span class="kbd">Flèches</span> bouger · <span class="kbd">K</span> passe · <span class="kbd">L</span> tir · <span class="kbd">O</span> profondeur · <span class="kbd">I</span> centre · <span class="kbd">Maj droite</span> sprint · <span class="kbd">J</span> geste · <span class="kbd">U</span> changer (ou pavé numérique)</td></tr></tbody></table></div>
    <div class="card"><h3>Astuces</h3><p class="sm">Tir + geste pendant la charge : frappe enroulée. Centre + geste : lob piqué. Geste vers l'avant : crochet long. Geste vers l'arrière : retrait. Geste sur le côté : crochet. Geste sans direction : roulette.</p></div>
   </div>
   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn pri" data-act="ok">OK</button></div>`, { wide: true, acts: { ok: () => back ? back() : closeModal() }, onClose: () => { } });
@@ -336,8 +360,8 @@ function tacticsModal(cur, apply, back) {
 }
 
 // ---------- remplacements pendant le match ----------
-function subsModal(back) {
-  const m = G.m, t = m.teams[m.hs];
+function subsModal(back, side) {
+  const m = G.m, si = side ?? m.hs, t = m.teams[si];
   let out = -1, inn = -1;
   const draw = () => {
     modal(`<h2>Remplacements</h2><p class="mut sm">${t.subsLeft} changement${t.subsLeft > 1 ? 's' : ''} restant${t.subsLeft > 1 ? 's' : ''}. Touche un joueur sur le terrain puis un remplaçant.</p>
@@ -346,7 +370,7 @@ function subsModal(back) {
       <div><h3 style="margin-bottom:6px">Banc</h3><div class="list">${t.bench.length ? t.bench.map((p, i) => `<button class="li${inn === i ? ' sel' : ''}" data-act="inn" data-arg="${i}"><span class="pos">${esc(p.pos)}</span><span class="sp">${esc((p.num || '') + ' ' + p.ln)}</span><b class="ovr" style="font-size:18px">${ovrOf(p)}</b></button>`).join('') : '<p class="mut">Plus personne sur le banc.</p>'}</div></div>
      </div>
      <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-act="back">Retour</button><button class="btn pri" data-act="ok" ${out < 0 || inn < 0 || t.subsLeft <= 0 ? 'disabled' : ''}>Faire entrer</button></div>`,
-      { wide: true, dismiss: false, acts: { out: v => { out = +v; draw(); }, inn: v => { inn = +v; draw(); }, back, ok: () => { if (m.substitute(m.hs, out, inn)) { out = inn = -1; } draw(); } } });
+      { wide: true, dismiss: false, acts: { out: v => { out = +v; draw(); }, inn: v => { inn = +v; draw(); }, back, ok: () => { if (m.substitute(si, out, inn)) { out = inn = -1; } draw(); } } });
   };
   draw();
 }
@@ -365,11 +389,11 @@ function scoreHead(m, r) {
 }
 function halfTime() {
   const m = G.m; G.overlay = true; audio.ambience(false);
-  const r = m.result(), team = m.mode === 'team';
+  const r = m.result(), sides = humanSides(m);
   const title = m.extra ? (m.half === 3 && m.ht > 0 ? 'Mi-temps de la prolongation' : 'Prolongation') : 'Mi-temps';
   const draw = () => modal(`<h2>${title}</h2>${scoreHead(m, r)}${statsHTML(m, r)}
-    <div class="row w" style="margin-top:14px">${team ? `<button class="btn" data-act="tac">Tactique</button><button class="btn" data-act="subs">Remplacements (${m.teams[m.hs].subsLeft})</button>` : ''}<span class="sp"></span><button class="btn pri" data-act="go" autofocus>Reprendre</button></div>`,
-    { dismiss: false, acts: { go: () => { closeModal(); m.resume(); G.overlay = false; input.clear(); audio.ambience(true); }, tac: () => tacticsModal(m.teams[m.hs].tac, tac => { m.setTactics(m.hs, tac); G.ctx.onTactics?.(tac); }, draw), subs: () => subsModal(draw) } });
+    <div class="row w" style="margin-top:14px">${sides.map(i => `<button class="btn" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button>`).join('')}<span class="sp"></span><button class="btn pri" data-act="go" autofocus>Reprendre</button></div>`,
+    { dismiss: false, acts: { go: () => { closeModal(); m.resume(); G.overlay = false; input.clear(); audio.ambience(true); }, tac: v => { const i = +v; tacticsModal(m.teams[i].tac, tac => { m.setTactics(i, tac); if (i === m.hs) G.ctx.onTactics?.(tac); }, draw); }, subs: v => subsModal(draw, +v) } });
   draw();
 }
 

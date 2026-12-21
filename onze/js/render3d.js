@@ -1,6 +1,7 @@
 // Onze : moteur graphique 3D (Three.js). Stade complet, public animé, projecteurs, joueurs articulés,
 // filets qui se déforment, caméras télé et ralentis. Réglages de qualité pour tourner sur téléphone.
 import * as THREE from 'three';
+import { USER_COLORS } from './input.js';
 import { P } from './engine.js';
 import { SKINS, HAIRS, SPONSORS, hexLum } from './data.js';
 
@@ -431,8 +432,12 @@ export class Renderer3D {
     g2.strokeStyle = '#fff'; g2.lineWidth = 9; g2.beginPath(); g2.arc(64, 64, 50, 0, Math.PI * 2); g2.stroke();
     g2.fillStyle = '#fff'; g2.beginPath(); g2.moveTo(64, 2); g2.lineTo(52, 20); g2.lineTo(76, 20); g2.closePath(); g2.fill();
     const rt = tex(c2);
-    this.ring = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: rt, transparent: true, depthWrite: false, color: '#ffe14d', toneMapped: false }));
-    this.ring.rotation.x = -Math.PI / 2; this.ring.renderOrder = 2; this.scene.add(this.ring);
+    // un repère par joueur humain (jusqu'à 4), à la couleur du joueur
+    this.rings = [0, 1, 2, 3].map(() => {
+      const r = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: rt, transparent: true, depthWrite: false, color: '#ffe14d', toneMapped: false }));
+      r.rotation.x = -Math.PI / 2; r.renderOrder = 2; r.visible = false; this.scene.add(r); return r;
+    });
+    this.ring = this.rings[0];
     this.aim = new THREE.Mesh(new THREE.RingGeometry(.6, .8, 24), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: .8, depthWrite: false, toneMapped: false }));
     this.aim.rotation.x = -Math.PI / 2; this.aim.visible = false; this.scene.add(this.aim);
   }
@@ -548,6 +553,7 @@ export class Renderer3D {
     else if (m.phase === 'goal') mode = 'celeb';
     else if (m.phase === 'shootout' || (m.sp && m.sp.type === 'penalty' && m.phase === 'setpiece')) mode = 'penalty';
     if (mode === 'pro' && !m.ctrl) mode = 'tv';
+    if (mode === 'pro' && (m.users?.length || 0) > 1) mode = 'tv';
     let pos, look, fov = 30;
     const bx = b.x, by = b.y;
     this.camYaw = 0;
@@ -733,9 +739,12 @@ export class Renderer3D {
     this.blobs.count = bi; this.blobs.instanceMatrix.needsUpdate = true;
     this.blobs.material.opacity = night ? .55 : (this.q.shadows ? .55 : .9);
     // repère du joueur contrôlé
-    const c = !V.replay && m.ctrl && !m.ctrl.sent ? m.ctrl : null;
-    this.ring.visible = !!c && m.phase !== 'goal';
-    if (c) { this.ring.position.copy(W(c.x, c.y, .03)); this.ring.rotation.z = c.face - Math.PI / 2; }
+    const us = m.users || [];
+    this.rings.forEach((rg, i) => {
+      const u = us[i], c = u && !V.replay && u.ctrl && !u.ctrl.sent ? u.ctrl : null;
+      rg.visible = !!c && m.phase !== 'goal';
+      if (c) { rg.position.copy(W(c.x, c.y, .03)); rg.rotation.z = c.face - Math.PI / 2; rg.material.color.set(us.length > 1 ? USER_COLORS[i] : '#ffe14d'); }
+    });
     // visée des coups de pied arrêtés
     this.aim.visible = false;
     if (m.phase === 'setpiece' && m.sp && m.sp.ready && m.sp.aimX !== undefined && m.sp.type === 'corner') {

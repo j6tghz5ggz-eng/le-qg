@@ -8,13 +8,15 @@ const hyp = Math.hypot;
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
 
 export const DIFFS = [
+  { n: 'Découverte', react: .62, noise: .5, err: 1.95, boost: -16, press: .3, tackle: .22 },
+  { n: 'Débutant', react: .52, noise: .42, err: 1.65, boost: -11, press: .42, tackle: .35 },
   { n: 'Amateur', react: .42, noise: .34, err: 1.4, boost: -7, press: .55, tackle: .5 },
   { n: 'Semi-pro', react: .32, noise: .25, err: 1.18, boost: -3, press: .75, tackle: .7 },
   { n: 'Pro', react: .24, noise: .17, err: 1, boost: 0, press: .95, tackle: .9 },
   { n: 'Classe mondiale', react: .17, noise: .1, err: .86, boost: 3, press: 1.12, tackle: 1.05 },
   { n: 'Légende', react: .12, noise: .06, err: .76, boost: 6, press: 1.3, tackle: 1.2 }
 ];
-const MATE_AI = DIFFS[2];
+const MATE_AI = DIFFS[4];
 const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey'];
 
 export class Match {
@@ -22,10 +24,15 @@ export class Match {
     this.cfg = cfg;
     this.r = rng(cfg.seed ?? ((Math.random() * 2 ** 31) | 0));
     this.halfLen = cfg.halfLen || 180;
-    this.mode = cfg.control?.mode || 'team'; // team | pro | none
-    this.hs = cfg.control?.side ?? 0; // équipe humaine
-    this.proId = cfg.control?.proId ?? null;
-    this.diff = DIFFS[clamp(cfg.difficulty ?? 2, 0, 4)];
+    // joueurs humains : de 1 à 4 sur le même écran (chacun contrôle un joueur de son équipe ou son pro)
+    const us = cfg.users || (cfg.control?.mode === 'none' ? [] : [{ side: cfg.control?.side ?? 0, mode: cfg.control?.mode || 'team', proId: cfg.control?.proId ?? null }]);
+    this.users = us.map((u, i) => ({ id: u.id ?? i, side: u.side ?? 0, mode: u.mode || 'team', proId: u.proId ?? null, name: u.name || 'J' + (i + 1), ctrl: null, inp: { mx: 0, my: 0, held: {}, taps: {} }, prevHeld: {}, charge: null, proSent: false, subbed: false }));
+    this.coachSide = cfg.coach?.side ?? null; // manager humain sur le bord du terrain
+    this.mode = this.users[0]?.mode || 'none'; // team | pro | none (joueur principal)
+    this.hs = this.users[0]?.side ?? this.coachSide ?? 0; // équipe humaine principale
+    this.proId = this.users[0]?.proId ?? null;
+    this.cu = null; // joueur humain en cours de traitement
+    this.diff = DIFFS[clamp(cfg.difficulty ?? 4, 0, DIFFS.length - 1)];
     this.assist = cfg.assist ?? 1; // aide aux passes 0..1
     this.autoSwitch = cfg.autoSwitch ?? true;
     this.knockout = !!cfg.knockout;
@@ -73,8 +80,12 @@ export class Match {
       st: { sh: 0, sot: 0, xg: 0, poss: 0, pa: 0, pc: 0, fo: 0, co: 0, off: 0, yc: 0, rc: 0, sv: 0, tk: 0 },
       pl: [], ai: null, used: new Set()
     };
-    t.human = this.mode === 'team' && i === this.hs;
-    const isCpu = this.mode !== 'none' && i !== this.hs;
+    t.nu = this.users.filter(u => u.side === i).length;
+    t.human = this.users.some(u => u.side === i && u.mode === 'team');
+    t.coach = this.coachSide === i;
+    t.hasUser = t.nu > 0 || t.coach;
+    const anyHuman = this.users.length > 0 || this.coachSide !== null;
+    const isCpu = anyHuman && !t.hasUser;
     t.ai = isCpu ? this.diff : MATE_AI;
     t.boost = isCpu ? this.diff.boost : 0;
     this._applyFormation(t);
@@ -103,15 +114,30 @@ export class Match {
     return pl;
   }
   _setCtrlInitial() {
-    if (this.mode === 'pro') {
-      const t = this.teams[this.hs];
-      this.ctrl = t.pl.find(p => p.id === this.proId) || t.pl[t.pl.length - 1];
-      this.ctrl.ctrl = true;
-    } else if (this.mode === 'team') {
-      const t = this.teams[this.hs];
-      this.ctrl = t.pl[t.pl.length - 1]; this.ctrl.ctrl = true;
+    for (const u of this.users) {
+      const t = this.teams[u.side];
+      let c = null;
+      if (u.mode === 'pro') c = t.pl.find(p => p.id === u.proId && !p.ctrl) || null;
+      if (!c && u.mode === 'team') c = t.pl.slice().reverse().find(p => !p.ctrl && p.role !== 'G') || null;
+      if (c) { u.ctrl = c; c.ctrl = u; }
+    }
+    this.ctrl = this.users[0]?.ctrl || null;
+  }
+  // exécute f avec l'état du joueur humain u (contrôles, joueur contrôlé, frappe en charge)
+  _withUser(u, f) {
+    if (!u) return f();
+    if (this.cu && this.cu !== u) { this.cu.ctrl = this.ctrl; this.cu.charge = this.charge; }
+    const sv = [this.hs, this.mode, this.inp, this.prevHeld, this.cu];
+    this.ctrl = u.ctrl; this.hs = u.side; this.mode = u.mode; this.inp = u.inp; this.prevHeld = u.prevHeld; this.charge = u.charge; this.cu = u;
+    try { return f(); } finally {
+      u.ctrl = this.ctrl; u.charge = this.charge;
+      [this.hs, this.mode, this.inp, this.prevHeld, this.cu] = sv;
+      const u0 = this.cu || this.users[0];
+      this.ctrl = u0 ? u0.ctrl : null; this.charge = u0 ? u0.charge : null;
     }
   }
+  _humans() { for (const u of this.users) if (u.ctrl || u.mode === 'team') this._withUser(u, () => this._human()); }
+  userOf(pl) { return pl && typeof pl.ctrl === 'object' ? pl.ctrl : null; }
 
   // ---------- outils ----------
   N(t, x) { return (x * t.dir + P.HL) / P.L; }
@@ -138,7 +164,11 @@ export class Match {
     for (const o of this.opp(this.teams[pl.ti]).pl) { if (o.sent) continue; const d = hyp(o.x - x, o.y - y); if (d < bd) { bd = d; best = o; } }
     return [best, bd];
   }
-  setInput(inp) { this.inp = inp; }
+  setInput(inp, uid = 0) {
+    const u = this.users[uid];
+    if (u) { u.inp = inp; if (uid === 0 && !this.cu) this.inp = inp; }
+    else if (uid === 0) this.inp = inp;
+  }
 
   // ---------- boucle ----------
   step(realDt) {
@@ -160,7 +190,7 @@ export class Match {
     for (const t of this.teams) if ((this.tick + t.i) % 4 === 0) this._teamAI(t);
     if (this.phase === 'setpiece' || this.phase === 'pre') this._spTick();
     for (const pl of this.players) if (!pl.sent) this._think(pl);
-    if (this.ctrl && (this.phase === 'play' || this.phase === 'setpiece')) this._human();
+    if (this.users.length && (this.phase === 'play' || this.phase === 'setpiece')) this._humans();
     this._move();
     this._ballPhysics();
     if (this.phase === 'play') { this._contacts(); this._rules(); }
@@ -300,7 +330,7 @@ export class Match {
     }
     if (this.phase !== 'play') return;
     // rôles dynamiques
-    const avail = t.pl.filter(p => !p.sent && p.role !== 'G' && !(p.act === 'slide' || p.act === 'fall'));
+    const avail = t.pl.filter(p => !p.sent && p.role !== 'G' && !p.ctrl && !(p.act === 'slide' || p.act === 'fall'));
     t.chaser = null; t.press2 = null;
     if (!att || !own) {
       // le plus rapide sur le ballon
@@ -315,7 +345,7 @@ export class Match {
       t.chaser = best;
       const ownThird = bn < .36;
       const pressing = (tac.pressing / 100) * t.ai.press;
-      if (own && own.ti !== t.i && second && (pressing > .62 || ownThird || t.callPress)) t.press2 = second;
+      if (own && own.ti !== t.i && second && (t.nu ? t.callPress : (pressing > .62 || ownThird || t.callPress))) t.press2 = second;
     }
     // marquage
     if (!att) {
@@ -356,7 +386,7 @@ export class Match {
     if (pl.stun > 0) pl.stun -= DT;
     if (pl.evade > 0) pl.evade -= DT;
     if (pl.act) { pl.actT += DT; if (pl.actT >= pl.actDur) { if (pl.act === 'slide' || pl.act === 'dive') { pl.stun = Math.max(pl.stun, .35); } pl.act = ''; } }
-    if (pl === this.ctrl && this.phase !== 'pre' && !(this.phase === 'setpiece' && this.sp && this.sp.taker !== pl && this.mode === 'team')) {
+    if (pl.ctrl && this.phase !== 'pre' && !(this.phase === 'setpiece' && this.sp && this.sp.taker !== pl && pl.ctrl.mode === 'team')) {
       // le joueur humain décide lui-même, sauf réception automatique
       if (this.phase === 'setpiece' && this.sp?.taker !== pl) { /* placement auto */ } else return;
     }
@@ -388,8 +418,9 @@ export class Match {
         this._goTo(pl, it.x, it.y, d > 3 ? 1 : .8);
         return;
       }
-      // pressing du porteur
-      this._press(pl, t, own, true); return;
+      // pressing du porteur ; si un coéquipier humain est déjà dessus, on coupe la ligne de passe à côté
+      const hum = t.nu ? t.pl.find(p => p.ctrl && !p.sent && hyp(p.x - own.x, p.y - own.y) < hyp(pl.x - own.x, pl.y - own.y) && hyp(p.x - own.x, p.y - own.y) < 6) : null;
+      this._press(pl, t, own, !hum); return;
     }
     if (t.press2 === pl && own && own.ti !== t.i) { this._press(pl, t, own, false); return; }
     if (b.passTo === pl && !own) {
@@ -695,7 +726,7 @@ export class Match {
   _gkHolding(pl, t) {
     pl.dvx = 0; pl.dvy = 0;
     pl.hold += DT;
-    if (pl === this.ctrl && this.mode === 'team') return;
+    if (pl.ctrl && pl.ctrl.mode === 'team') return;
     if (pl.hold < 1.4 + this.r() * .02) return;
     // relance
     const mates = t.pl.filter(p => p !== pl && !p.sent);
@@ -732,16 +763,18 @@ export class Match {
     return { held, down: (held && !was) || (tap && !was), up: (!held && was) || (tap && !held) };
   }
   _setCtrl(pl) {
+    if (!this.cu) { const u0 = this.users[0]; return u0 ? this._withUser(u0, () => this._setCtrl(pl)) : null; }
     if (!pl || pl === this.ctrl) return this.ctrl;
+    if (pl.ctrl && pl.ctrl !== this.cu) return this.ctrl; // déjà contrôlé par un autre joueur humain
     if (this.ctrl) this.ctrl.ctrl = false;
-    this.ctrl = pl; pl.ctrl = true;
+    this.ctrl = pl; pl.ctrl = this.cu;
     return pl;
   }
   _bestSwitch(dx, dy) {
     const t = this.teams[this.hs], b = this.ball;
     let best = null, bv = 1e9;
     for (const pl of t.pl) {
-      if (pl.sent || pl === this.ctrl || pl.role === 'G') continue;
+      if (pl.sent || pl.ctrl || pl.role === 'G') continue;
       const it = this.intercept(pl);
       let v = it.t + hyp(pl.x - b.x, pl.y - b.y) * .02;
       if (dx || dy) { const a = Math.atan2(pl.y - this.ctrl.y, pl.x - this.ctrl.x); v += Math.abs(angDiff(Math.atan2(dy, dx), a)) * .6; }
@@ -753,16 +786,27 @@ export class Match {
     const t = this.teams[this.hs], b = this.ball;
     const B = {}; for (const k of ['pass', 'shoot', 'through', 'lob', 'sprint', 'skill', 'switch']) B[k] = this._btn(k);
     let c = this.ctrl;
-    if (!c || c.sent) { if (this.mode === 'team') c = this._setCtrl(this.active(t).find(p => p.role !== 'G')); if (!c) return; }
+    if (!c || c.sent) { if (this.mode === 'team') c = this._setCtrl(this.active(t).find(p => p.role !== 'G' && !p.ctrl)); if (!c) return; }
     const own = b.owner;
     // changement de joueur automatique
     if (this.mode === 'team') {
       if (own && own.ti === this.hs && own !== c) c = this._setCtrl(own);
       else if (b.passTo && b.passTo.ti === this.hs && b.passTo !== c && !own) c = this._setCtrl(b.passTo);
       else if (this.phase === 'setpiece' && this.sp && this.sp.ti === this.hs && this.sp.taker && this.sp.taker !== c) c = this._setCtrl(this.sp.taker);
-      else if (this.autoSwitch && (!own || own.ti !== this.hs) && this.phase === 'play' && !this.charge) {
-        const d = hyp(c.x - b.x, c.y - b.y);
-        if (d > 22 && this.tick % 20 === 0) { const s = this._bestSwitch(0, 0); if (s && hyp(s.x - b.x, s.y - b.y) < d - 8) c = this._setCtrl(s); }
+      else if (this.autoSwitch && (!own || own.ti !== this.hs) && this.phase === 'play' && !this.charge && this.tick % 4 === 0) {
+        // changement automatique : le joueur le mieux placé pour récupérer le ballon, sans voler la main pendant une course utile
+        const u = this.cu, since = this.time - (u?.swT || 0);
+        const s = since > .45 ? this._bestSwitch(0, 0) : null;
+        if (s) {
+          const busy = c.act === 'slide' || c.act === 'fall' || c.act === 'dive' || c.stun > 0;
+          const tc = this.intercept(c).t + (busy ? 1.5 : 0), ts = this.intercept(s).t;
+          const mv = Math.min(1, hyp(this.inp.mx, this.inp.my));
+          // le joueur pousse le joystick vers le ballon : on lui laisse plus de marge
+          const toward = mv > .2 && (() => { const [sx2, sy2] = this.stickWorld(); return sx2 * (b.x - c.x) + sy2 * (b.y - c.y) > 0; })();
+          const margin = busy ? 0 : toward ? .85 : mv > .2 ? .45 : .22;
+          const far = hyp(c.x - b.x, c.y - b.y) > 24;
+          if (ts < tc - margin || (far && ts < tc - .1)) { c = this._setCtrl(s); if (u) u.swT = this.time; }
+        }
       }
     }
     const [sx, sy, sm] = this.stickWorld();
@@ -828,6 +872,8 @@ export class Match {
     }
   }
   _humanKick(c, b, power, dir, fin, chip, stick) {
+    const ku = this.userOf(c);
+    if (ku && ku !== this.cu) return this._withUser(ku, () => this._humanKick(c, b, power, dir, fin, chip, stick));
     const t = this.teams[c.ti];
     if (b === 'shoot') {
       const gx = t.dir * P.HL;
@@ -947,7 +993,7 @@ export class Match {
     const [, nd] = this.nearestOpp(pl);
     const pres = nd < 1.2 ? 1.6 : nd < 2.5 ? 1.25 : 1;
     const fat = 1 + (1 - pl.st) * .6;
-    return pres * fat * (t.human || this.mode === 'pro' && pl.ti === this.hs ? 1 : t.ai.err);
+    return pres * fat * (t.hasUser ? 1 : t.ai.err);
   }
   _release(pl, type) {
     const b = this.ball;
@@ -1176,7 +1222,7 @@ export class Match {
       if (this.phase === 'setpiece' && this.sp && this.sp.taker === pl) want = pl.face;
       const turn = (b.owner === pl ? 6 + pl.A.dri * .05 : 9) * DT;
       if (pl.act !== 'slide' && pl.act !== 'dive' && pl.act !== 'skill') pl.face += clamp(angDiff(pl.face, want), -turn, turn);
-      pl.faceTo = undefined; pl.jockey = pl.jockey && pl === this.ctrl ? pl.jockey : false;
+      pl.faceTo = undefined; pl.jockey = pl.jockey && pl.ctrl ? pl.jockey : false;
       pl.x = clamp(pl.x, -P.HL - 4, P.HL + 4); pl.y = clamp(pl.y, -P.HW - 3, P.HW + 3);
     }
     // séparation douce
@@ -1217,7 +1263,7 @@ export class Match {
       b.x = nx; b.y = ny; b.z = P.BR;
       b.rx += b.vx * DT / P.BR; b.ry += b.vy * DT / P.BR;
       // touche trop longue au sprint
-      if (o.sprint && spf > .85 && this.phase === 'play' && this.r() < DT * .12 * (1 - o.A.ctl / 110) * (o.ti === this.hs && this.mode !== 'none' ? .5 : 1)) {
+      if (o.sprint && spf > .85 && this.phase === 'play' && this.r() < DT * .12 * (1 - o.A.ctl / 110) * (this.teams[o.ti].nu ? .5 : 1)) {
         b.owner = null; b.vx = o.vx * 1.45; b.vy = o.vy * 1.45; b.last = o; o.cd = .2; b.passTo = null;
       }
       return;
@@ -1309,7 +1355,7 @@ export class Match {
       for (const op of this.opp(this.teams[own.ti]).pl) {
         if (op.sent || op.act || op.cd > 0 || op.role === 'G') continue;
         const d = hyp(op.x - b.x, op.y - b.y);
-        if (d < .75 && this.r() < DT * 1.6 * clamp((op.A.for - own.A.for + 40) / 80 + (op.A.tac - own.A.dri) / 150, .1, 1) * (own.evade > 0 ? .2 : 1) * (op.ti === this.hs && op === this.ctrl ? 1.2 : 1)) {
+        if (d < .75 && this.r() < DT * 1.6 * clamp((op.A.for - own.A.for + 40) / 80 + (op.A.tac - own.A.dri) / 150, .1, 1) * (own.evade > 0 ? .2 : 1) * (op.ctrl ? 1.2 : 1)) {
           this._gainBall(op); op.s.tk++; this.teams[op.ti].st.tk++; own.stun = .3; this.emit('tackle');
           return;
         }
@@ -1417,7 +1463,7 @@ export class Match {
     pl.act = 'header'; pl.actT = 0; pl.actDur = .5;
     const q = pl.queued; pl.queued = null;
     b.owner = null;
-    if (q && q.b === 'shoot' || (!q && n > .84 && Math.abs(pl.y) < 12 && !(pl === this.ctrl))) {
+    if (q && q.b === 'shoot' || (!q && n > .84 && Math.abs(pl.y) < 12 && !pl.ctrl)) {
       const gk = this.opp(t).pl.find(p => p.role === 'G');
       const aimY = (gk && gk.y > 0 ? -1 : 1) * (2 + this.r() * 1.2);
       this._shoot(pl, aimY, .3 + this.r() * 1.2, .8, false, false);
@@ -1537,10 +1583,12 @@ export class Match {
     pl.sent = true;
     pl.s.off = Math.floor(this.minute());
     if (this.ball.owner === pl) this.ball.owner = null;
-    if (pl === this.ctrl) {
-      if (this.mode === 'pro') { this.proSent = true; }
-      this.ctrl.ctrl = false; this.ctrl = null;
-      if (this.mode === 'team') this._setCtrl(this.active(this.teams[this.hs]).find(p => p.role !== 'G'));
+    const su = this.userOf(pl);
+    if (su) {
+      pl.ctrl = false; su.ctrl = null;
+      if (su.mode === 'pro') { su.proSent = true; if (su === this.users[0]) this.proSent = true; }
+      else this._withUser(su, () => { this.ctrl = null; this._setCtrl(this.active(this.teams[su.side]).find(p => p.role !== 'G' && !p.ctrl && p !== pl)); });
+      this.ctrl = this.users[0]?.ctrl || null;
     }
     pl.x = 0; pl.y = -P.HW - 6;
     if (pl.role === 'G') {
@@ -1557,7 +1605,7 @@ export class Match {
     b.owner = null; b.hands = false; b.passTo = null; b.inNet = false; b.off = null; b.lk = null;
     b.x = x; b.y = y; b.z = P.BR; b.vx = b.vy = b.vz = 0;
     this.save = null;
-    this.charge = null;
+    this.charge = null; for (const u of this.users) u.charge = null;
     const sp = { type, ti, x, y, t: 0, ready: false, done: false, taker: null, auto: 1.2 + this.r() * 1.2 };
     this.sp = sp;
     const gx = t.dir * P.HL;
@@ -1569,10 +1617,12 @@ export class Match {
     else if (type === 'penalty') taker = best(act, p => p.A.fin + (p.tr.has('coupfranc') ? 12 : 0));
     else if (type === 'corner' || (type === 'freekick' && hyp(gx - x, y) < 32)) taker = best(act, p => p.A.vis + p.A.pas + (p.tr.has('coupfranc') ? 20 : 0) + (p.tr.has('centreur') ? 8 : 0));
     else taker = best(act.filter(p => p.role !== 'G'), p => -hyp(p.x - x, p.y - y));
-    if (this.mode === 'pro' && this.ctrl && this.ctrl.ti === ti && type !== 'goalkick' && type !== 'kickoff') {
-      // en mode joueur, on frappe nos propres coups de pied arrêtés si on est le meilleur ou le plus proche
-      if (type === 'throw' && hyp(this.ctrl.x - x, this.ctrl.y - y) < 12) taker = this.ctrl;
-      if ((type === 'freekick' || type === 'penalty' || type === 'corner') && this.ctrl.p.isPro && this.ctrl.p.setPieces) taker = this.ctrl;
+    for (const u of this.users) {
+      // en mode joueur, on frappe nos propres coups de pied arrêtés si on est le tireur désigné ou le plus proche
+      const c = u.ctrl;
+      if (u.mode !== 'pro' || !c || c.sent || c.ti !== ti || type === 'goalkick' || type === 'kickoff') continue;
+      if (type === 'throw' && hyp(c.x - x, c.y - y) < 12 && !this.userOf(taker)) taker = c;
+      if ((type === 'freekick' || type === 'penalty' || type === 'corner') && c.p.isPro && c.p.setPieces) taker = c;
     }
     sp.taker = taker;
     // placement
@@ -1655,7 +1705,7 @@ export class Match {
     tk.vx = tk.vy = 0;
     if (!sp.ready && sp.t > .9) { sp.ready = true; if (sp.type !== 'kickoff') this.whistle(); }
     if (!sp.ready) return;
-    const human = (this.mode === 'team' && sp.ti === this.hs) || (this.mode === 'pro' && tk === this.ctrl);
+    const human = this.teams[sp.ti].human || this.userOf(tk)?.mode === 'pro';
     if (human && sp.t < 14) return;
     if (sp.t < sp.auto) return;
     this.phase = 'play';
@@ -1806,16 +1856,16 @@ export class Match {
     S.tk = tk; S.gk = gk; S.state = 'aim'; S.t = 0; S.ti = ti;
     const b = this.ball; b.owner = null; b.x = gx - P.PEN; b.y = 0; b.z = P.BR; b.vx = b.vy = b.vz = 0; b.inNet = false; b.lk = null;
     this.sp = { type: 'penalty', ti, x: b.x, y: 0, t: 0, ready: true, taker: tk, auto: 1.5 + this.r() };
-    if (this.mode === 'team') { if (ti === this.hs) this._setCtrl(tk); else this._setCtrl(gk); }
-    this.charge = null;
+    for (const u of this.users) if (u.mode === 'team') this._withUser(u, () => this._setCtrl(u.side === ti ? tk : gk));
+    this.charge = null; for (const u of this.users) u.charge = null;
   }
   _shootoutTick() {
     const S = this.shoot, b = this.ball;
     S.t += DT;
     if (this.tick % 3 === 0) this._predict();
     if (S.state === 'aim') {
-      const humanShooter = (this.mode === 'team' && S.ti === this.hs) || (this.mode === 'pro' && S.tk === this.ctrl);
-      if (humanShooter && S.t < 15) {
+      const su = this.userOf(S.tk);
+      if (su && S.t < 15) this._withUser(su, () => {
         const B = {}; for (const k of ['shoot', 'pass', 'through', 'lob', 'sprint', 'skill', 'switch']) B[k] = this._btn(k);
         const [sx, sy, sm] = this.stickWorld();
         if (B.shoot.down && !this.charge) this.charge = { b: 'shoot', t: 0 };
@@ -1828,12 +1878,12 @@ export class Match {
             S.state = 'flight'; S.t = 0; S.gkHuman = false;
           }
         }
-      } else if (S.t > (this.sp?.auto || 2)) {
+      }); else if (S.t > (this.sp?.auto || 2)) {
         const side = this.r() < .5 ? -1 : 1;
         // le gardien humain choisit son côté avec le joystick au moment de la frappe
-        const humanGk = this.mode === 'team' && S.ti !== this.hs;
+        const gu = this.userOf(S.gk), humanGk = !!gu;
         let gkDir = 0;
-        if (humanGk) { const [, sy, sm] = this.stickWorld(); gkDir = sm ? Math.sign(sy) : 0; }
+        if (humanGk) this._withUser(gu, () => { const [, sy, sm] = this.stickWorld(); gkDir = sm ? Math.sign(sy) : 0; });
         this.phase = 'play';
         this._shoot(S.tk, side * (1.5 + this.r() * 1.9), .3 + this.r() * 1.5, .75 + this.r() * .2, false, false, true);
         this.phase = 'shootout';
@@ -1906,7 +1956,13 @@ export class Match {
     this.subsOut = this.subsOut || []; this.subsOut.push(out);
     t.subsLeft--;
     if (this.ball.owner === out) this.ball.owner = null;
-    if (this.ctrl === out) { this.ctrl = null; if (this.mode === 'team') this._setCtrl(npl); }
+    const ou = this.userOf(out);
+    if (ou) {
+      out.ctrl = false; ou.ctrl = null;
+      if (ou.mode === 'team') this._withUser(ou, () => { this.ctrl = null; this._setCtrl(npl); });
+      else ou.subbed = true;
+      this.ctrl = this.users[0]?.ctrl || null;
+    }
     this.say('Changement pour ' + t.name + ' : ' + inP.ln + ' remplace ' + out.name + '.');
     this.emit('sub', { ti });
     return true;
@@ -1920,12 +1976,12 @@ export class Match {
   // remplacements automatiques de l'IA
   aiSubs() {
     for (const t of this.teams) {
-      if (t.human || (this.mode === 'pro' && t.i === this.hs && false)) continue;
+      if (t.human || t.coach) continue;
       if (t.subsLeft <= 0 || !t.bench.length) continue;
       const m = this.minute();
       for (let i = 0; i < t.pl.length; i++) {
         const pl = t.pl[i];
-        if (pl.sent || pl === this.ctrl) continue;
+        if (pl.sent || pl.ctrl) continue;
         const tired = pl.st < .45 && m > 55, hurt = pl.inj;
         if (!tired && !hurt) continue;
         const want = pl.role;

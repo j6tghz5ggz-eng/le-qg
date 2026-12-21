@@ -8,11 +8,13 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 export const fr1 = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 // ---------- réglages ----------
-const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', cam: 'auto', half: 4, diff: 1, assist: 1, autoSwitch: true, replays: true, sound: true, touch: 'auto', seen: false };
+const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, replays: true, sound: true, touch: 'auto', seen: false };
 export const S = (() => {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('onze.settings') || '{}') || {}; } catch (_) { }
-  return { ...DEF, ...s };
+  const r = { ...DEF, ...s };
+  if (s.diff !== undefined && s.dv !== 2) { r.diff = Math.min(6, (+s.diff || 0) + 2); r.dv = 2; } // deux niveaux plus faciles ajoutés devant
+  return r;
 })();
 export function saveSettings() { try { localStorage.setItem('onze.settings', JSON.stringify(S)); } catch (_) { } }
 

@@ -1,5 +1,6 @@
 // Onze : moteur graphique 2D vu du dessus. Très léger, pour les téléphones modestes.
 import { P } from './engine.js';
+import { USER_COLORS } from './input.js';
 import { SKINS, HAIRS, hexLum } from './data.js';
 
 export class Renderer2D {
@@ -74,16 +75,17 @@ export class Renderer2D {
     const pls = V.players.filter(p => !p.sent);
     g.fillStyle = 'rgba(0,0,0,.28)';
     for (const p of pls) { g.beginPath(); g.ellipse(sx(p.x) + .25 * scale, sy(p.y) + .3 * scale, .55 * scale, .42 * scale, 0, 0, Math.PI * 2); g.fill(); }
-    const ctrl = !V.replay ? m.ctrl : null;
+    const ctrl = !V.replay ? m.ctrl : null, multi = (m.users?.length || 0) > 1;
     for (const p of pls) {
       const t = m.teams[p.ti], gk = p.role === 'G';
       const col = gk ? t.kit.gk : t.kit.s, col2 = gk ? '#222' : t.kit.sh;
       const x = sx(p.x), y = sy(p.y), r = .48 * scale;
-      if (p === ctrl || p.ctrl) {
-        g.strokeStyle = '#ffe14d'; g.lineWidth = Math.max(2, .12 * scale);
+      if (!V.replay && (p === ctrl || p.ctrl)) {
+        const uc = multi && p.ctrl && typeof p.ctrl === 'object' ? USER_COLORS[m.users.indexOf(p.ctrl)] || '#ffe14d' : '#ffe14d';
+        g.strokeStyle = uc; g.lineWidth = Math.max(2, .12 * scale);
         g.beginPath(); g.arc(x, y, r * 1.7, 0, Math.PI * 2); g.stroke();
         const a = -p.face;
-        g.fillStyle = '#ffe14d'; g.beginPath(); g.moveTo(x + Math.cos(a) * r * 2.3, y + Math.sin(a) * r * 2.3); g.lineTo(x + Math.cos(a + .35) * r * 1.75, y + Math.sin(a + .35) * r * 1.75); g.lineTo(x + Math.cos(a - .35) * r * 1.75, y + Math.sin(a - .35) * r * 1.75); g.fill();
+        g.fillStyle = uc; g.beginPath(); g.moveTo(x + Math.cos(a) * r * 2.3, y + Math.sin(a) * r * 2.3); g.lineTo(x + Math.cos(a + .35) * r * 1.75, y + Math.sin(a + .35) * r * 1.75); g.lineTo(x + Math.cos(a - .35) * r * 1.75, y + Math.sin(a - .35) * r * 1.75); g.fill();
       }
       const a = -p.face;
       let lie = p.act === 'slide' || p.act === 'dive' || p.act === 'fall';
