@@ -1246,12 +1246,12 @@ export class Match {
           if (vn < 0) { b.vx -= 1.6 * vn * nx; b.vz -= 1.6 * vn * nz; this.emit('post'); this.say('Sur la barre !'); }
         }
       }
-      // filet : le ballon reste dans la cage
-      if (b.inNet) {
-        if (Math.abs(b.x) > P.HL + 1.9) { b.x = Math.sign(b.x) * (P.HL + 1.9); b.vx *= -.15; b.vy *= .4; }
-        if (Math.abs(b.y) > P.GW / 2 - .1) { b.y = Math.sign(b.y) * (P.GW / 2 - .1); b.vy *= -.2; }
-        if (b.z > P.GH - .1) { b.z = P.GH - .1; b.vz = -Math.abs(b.vz) * .2; }
-      }
+    }
+    // filet : le ballon reste dans la cage
+    if (b.inNet) {
+      if (Math.abs(b.x) > P.HL + 1.9) { b.x = Math.sign(b.x) * (P.HL + 1.9); b.vx *= -.15; b.vy *= .4; }
+      if (Math.abs(b.y) > P.GW / 2 - .1) { b.y = Math.sign(b.y) * (P.GW / 2 - .1); b.vy *= -.2; }
+      if (b.z > P.GH - .1) { b.z = P.GH - .1; b.vz = -Math.abs(b.vz) * .2; }
     }
     void px; void py;
   }
@@ -1961,7 +1961,7 @@ export class Match {
     const pt = t0.st.poss + t1.st.poss || 1;
     return {
       score: [t0.score, t1.score], goals: this.goals || [], players, motm: motm?.id,
-      stats: [t0, t1].map(t => ({ ...t.st, poss: Math.round(t.st.poss / pt * 100), xg: Math.round(t.st.xg * 10) / 10 })),
+      stats: [t0, t1].map(t => ({ ...t.st, poss: t0.st.poss + t1.st.poss ? Math.round(t.st.poss / pt * 100) : 50, xg: Math.round(t.st.xg * 10) / 10 })),
       shoot: this.shoot ? this.shoot.sc.slice() : null, winner: this.shoot ? this.shootWinner : (t0.score > t1.score ? 0 : t1.score > t0.score ? 1 : -1),
       log: this.log
     };
