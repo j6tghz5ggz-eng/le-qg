@@ -782,6 +782,7 @@ export class Renderer3D {
     nums[0].needsUpdate = nums[1].needsUpdate = true;
     // ballon
     const b = V.ball;
+    this.ballM.visible = true; // une cinématique a pu le cacher
     this.ballM.position.copy(W(b.x, b.y, Math.max(P.BR * 1.15, b.z)));
     const sp = Math.hypot(b.vx || 0, b.vy || 0);
     if (sp > .05) {

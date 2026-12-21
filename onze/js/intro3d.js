@@ -148,6 +148,7 @@ export class IntroScene {
   dispose() {
     const R = this.R;
     R.anim = this.anim0 || [];
+    R.ballM.visible = true; // passée pendant le plan titre, l'intro laissait le ballon caché pour tous les matchs
     for (const o of [this.nameM, this.flash]) { R.scene.remove(o); o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
     for (const nk of R.netKick) { nk.amp = 0; nk.dirty = true; }
     R.scene.remove(this.fill); R.scene.remove(this.fill.target); this.fill.dispose?.();
