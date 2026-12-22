@@ -8,16 +8,21 @@ const G = 9.81, DT = 1 / 60, TAU = Math.PI * 2;
 const hyp = Math.hypot;
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
 
+// niveaux de difficulté. Côté IA : réaction, bruit dans les choix, imprécision des frappes, écart de notes,
+// pressing, envie de tacler, exigence avant de tirer (shoot), gardien (gk), appels en profondeur (runs),
+// marquage (mark) et vitesse pour aller sur les ballons libres (chase).
+// Côté humain (débutants) : bonus de notes (hb), réussite des tacles (hTk), précision (hErr), fautes sifflées (hFoul).
 export const DIFFS = [
-  { n: 'Découverte', react: .62, noise: .5, err: 1.95, boost: -16, press: .3, tackle: .22 },
-  { n: 'Débutant', react: .52, noise: .42, err: 1.65, boost: -11, press: .42, tackle: .35 },
-  { n: 'Amateur', react: .42, noise: .34, err: 1.4, boost: -7, press: .55, tackle: .5 },
-  { n: 'Semi-pro', react: .32, noise: .25, err: 1.18, boost: -3, press: .75, tackle: .7 },
-  { n: 'Pro', react: .24, noise: .17, err: 1, boost: 0, press: .95, tackle: .9 },
-  { n: 'Classe mondiale', react: .17, noise: .1, err: .86, boost: 3, press: 1.12, tackle: 1.05 },
-  { n: 'Légende', react: .12, noise: .06, err: .76, boost: 6, press: 1.3, tackle: 1.2 }
+  { n: 'Découverte', react: .78, noise: .62, err: 2.3, boost: -21, press: .18, tackle: .14, shoot: .055, gk: 1.75, runs: .25, mark: .3, chase: .74, hb: 7, hTk: .3, hErr: .6, hFoul: .45 },
+  { n: 'Débutant', react: .62, noise: .5, err: 2, boost: -15, press: .32, tackle: .28, shoot: .038, gk: 1.62, runs: .45, mark: .45, chase: .82, hb: 4, hTk: .2, hErr: .75, hFoul: .6 },
+  { n: 'Amateur', react: .54, noise: .42, err: 1.7, boost: -12, press: .4, tackle: .36, shoot: .03, gk: 1.38, runs: .6, mark: .52, chase: .86, hb: 3, hTk: .15, hErr: .84, hFoul: .72 },
+  { n: 'Semi-pro', react: .43, noise: .33, err: 1.45, boost: -8, press: .55, tackle: .5, shoot: .02, gk: 1.22, runs: .72, mark: .66, chase: .92, hb: 1, hTk: .08, hErr: .92, hFoul: .85 },
+  { n: 'Pro', react: .33, noise: .23, err: 1.22, boost: -4, press: .7, tackle: .66, shoot: .008, gk: 1.1, runs: .9, mark: .8, chase: .97, hb: 0, hTk: .03, hErr: .97, hFoul: .95 },
+  { n: 'Classe mondiale', react: .25, noise: .15, err: 1.05, boost: -1, press: .88, tackle: .84, shoot: 0, gk: 1, runs: 1.08, mark: .92, chase: 1, hb: 0, hTk: 0, hErr: 1, hFoul: 1 },
+  { n: 'Légende', react: .18, noise: .1, err: .92, boost: 2, press: 1.02, tackle: .98, shoot: -.006, gk: .9, runs: 1.25, mark: 1.02, chase: 1.02, hb: 0, hTk: 0, hErr: 1, hFoul: 1 }
 ];
-const MATE_AI = DIFFS[4];
+// coéquipiers IA du joueur humain (et matchs entre deux IA) : niveau pro solide, réglages neutres
+const MATE_AI = { n: 'Équipiers', react: .24, noise: .17, err: 1, boost: 0, press: .95, tackle: .9, shoot: 0, gk: 1, runs: 1, mark: 1, chase: 1 };
 // effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
 const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff'];
@@ -53,7 +58,8 @@ export class Match {
     // l'arbitre (il n'intervient pas dans le jeu, il suit l'action et montre les cartons)
     this.refP = { x: 0, y: -9, z: 0, vx: 0, vy: 0, face: Math.PI / 2, spd: 0, act: '', actT: 0, actDur: 0, h: 178, id: 97, card: null, skin: 2, hair: 1 };
     this.inc = null;
-    this.chase = cfg.chase ?? true; // sans joystick, le joueur contrôlé part de lui-même sur le ballon
+    // aide pour aller au ballon : 0 aucune, 1 normale (course auto joystick lâché + légère correction), 2 forte
+    this.chase = cfg.chase === false ? 0 : cfg.chase === true || cfg.chase == null ? 1 : +cfg.chase;
     this.refMul = [.5, 1, 1.5][clamp(cfg.referee ?? 1, 0, 2)]; // arbitre permissif, normal ou strict
     this.knockout = !!cfg.knockout;
     this.events = [];
@@ -107,7 +113,7 @@ export class Match {
     const anyHuman = this.users.length > 0 || this.coachSide !== null;
     const isCpu = anyHuman && !t.hasUser;
     t.ai = isCpu ? this.diff : MATE_AI;
-    t.boost = isCpu ? this.diff.boost : 0;
+    t.boost = isCpu ? this.diff.boost : anyHuman && t.hasUser ? this.diff.hb || 0 : 0;
     this._applyFormation(t);
     c.players.forEach((p, k) => t.pl.push(this._mkPl(p, t, k)));
     return t;
@@ -453,7 +459,7 @@ export class Match {
         const fwd = LINE[pos] === 3 || pos === 'MOC' || ((pos === 'MG' || pos === 'MD') && ment >= 0) || ((pos === 'DD' || pos === 'DG') && ment > 0 && this.r() < .3);
         if (!fwd) continue;
         const pn = this.N(t, pl.x), on = this.N(t, own.x);
-        if (on > .3 && pn > on - .05 && pn < offLine + .01 && this.r() < .02 * (1 + tac.tempo / 100) * (1 + (tv(pl, 'renard', .5, 0)))) {
+        if (on > .3 && pn > on - .05 && pn < offLine + .01 && this.r() < .02 * (t.ai.runs ?? 1) * (1 + tac.tempo / 100) * (1 + (tv(pl, 'renard', .5, 0)))) {
           pl.ai.run = this.time + 1.6 + this.r() * .8;
           const tn = clamp(offLine + .06 + this.r() * .06, 0, .95);
           pl.ai.rx = this.X(t, tn); pl.ai.ry = clamp(pl.y * .7 + this.r.gauss() * 6, -P.HW + 4, P.HW - 4);
@@ -498,14 +504,26 @@ export class Match {
       if (!own) {
         const it = pl.ai.it || this.intercept(pl);
         const d = hyp(it.x - pl.x, it.y - pl.y);
-        this._goTo(pl, it.x, it.y, d > 3 ? 1 : .8);
+        this._goTo(pl, it.x, it.y, (d > 3 ? 1 : .8) * Math.min(1, t.ai.chase ?? 1));
         return;
       }
       // pressing du porteur ; si un coéquipier humain est déjà dessus, on coupe la ligne de passe à côté
       const hum = t.nu ? t.pl.find(p => p.ctrl && !p.sent && hyp(p.x - own.x, p.y - own.y) < hyp(pl.x - own.x, pl.y - own.y) && hyp(p.x - own.x, p.y - own.y) < 6) : null;
       this._press(pl, t, own, !hum); return;
     }
-    if (t.press2 === pl && own && own.ti !== t.i) { this._press(pl, t, own, false); return; }
+    if (t.press2 === pl && own && own.ti !== t.i) {
+      if ((t.ai.mark ?? 1) >= .85) {
+        let tg = null, bv = -1e9;
+        for (const q of this.opp(t).pl) {
+          if (q === own || q.sent || q.role === 'G') continue;
+          const d = hyp(q.x - own.x, q.y - own.y); if (d > 28) continue;
+          const v = -this.N(t, q.x) * 30 - d * .3; // le plus avancé vers notre but
+          if (v > bv) { bv = v; tg = q; }
+        }
+        if (tg) { const k = .38; this._goTo(pl, own.x + (tg.x - own.x) * k, own.y + (tg.y - own.y) * k, .92); return; }
+      }
+      this._press(pl, t, own, false); return;
+    }
     if (b.passTo === pl && !own) {
       const it = this.intercept(pl);
       this._goTo(pl, it.x, it.y, 1); return;
@@ -514,9 +532,10 @@ export class Match {
     if (!t.att && pl.ai.mark && !pl.ai.mark.sent) {
       const m = pl.ai.mark, gx = -t.dir * P.HL;
       const dg = hyp(gx - m.x, -m.y) || 1;
-      const tight = this.N(t, m.x) < .33 ? 1.4 : 2.6;
+      const mk = t.ai.mark ?? 1;
+      const tight = (this.N(t, m.x) < .33 ? 1.4 : 2.6) / Math.max(.5, mk);
       const mx = m.x + (gx - m.x) / dg * tight, my = m.y + (-m.y) / dg * tight;
-      const w = this.N(t, m.x) < .36 ? .85 : .55;
+      const w = clamp((this.N(t, m.x) < .36 ? .85 : .55) * mk, .15, .95);
       tx = tx * (1 - w) + mx * w; ty = ty * (1 - w) + my * w;
       urg = .85;
     } else if (t.att && pl.ai.sup && own && own.ti === t.i) {
@@ -604,6 +623,7 @@ export class Match {
     let thr = .062 - ment * .012 - pressure * .025 - (n > .88 ? .02 : 0) + (pl.A.fin < 55 ? .02 : 0) - (pl.A.fin + pl.A.pui > 150 ? .015 : 0);
     if (pl.role === 'G' || LINE[pl.role] === 1) thr += .04;
     thr -= .024 * oF - .01 * oK;
+    thr += ai.shoot || 0;
     let best = { kind: 'hold', u: V0 * .9 - .05 };
     let shootU = -9;
     if (xg >= clamp(thr, .025, .14)) shootU = .6 + xg * 4 + .2 * oF + noise();
@@ -745,7 +765,8 @@ export class Match {
     const gk = this.opp(t).pl.find(p => p.role === 'G' && !p.sent);
     const gy = gk ? gk.y : 0;
     const side = gy > pl.y * .15 ? -1 : 1;
-    const aimY = side * (P.GW / 2 - .45 - this.r() * .8);
+    const place = clamp(1.05 - t.ai.noise * .8, .5, 1); // les IA faibles tirent plus près du gardien
+    const aimY = side * (P.GW / 2 - .45 - this.r() * .8) * place;
     const d = hyp(t.dir * P.HL - pl.x, pl.y);
     const fin = d > 18 && pl.A.fin > 70 && this.r() < (tv(pl, 'finesse', .6, .3));
     const aimZ = fin ? .5 + this.r() * 1.3 : .2 + this.r() * 1.6;
@@ -896,7 +917,7 @@ export class Match {
         }
       }
     }
-    const [sx, sy, sm] = this.stickWorld();
+    let [sx, sy, sm] = this.stickWorld();
     const hasBall = own === c;
     const spTaker = this.phase === 'setpiece' && this.sp && this.sp.taker === c && this.sp.ti === this.hs;
     if (this.phase === 'setpiece' && !spTaker) { if (c.tx !== undefined) this._goTo(c, c.tx, c.ty, .8); return; }
@@ -914,8 +935,8 @@ export class Match {
       if (!own && !(b.passTo && b.passTo.ti === c.ti && b.passTo !== c)) {
         const it = this.intercept(c);
         // en carrière joueur, on n'y va que si on est (presque) le plus rapide de l'équipe sur le ballon
-        let mine = !pro || it.t < 1.5;
-        if (!mine) { let best = 1e9; for (const p of this.teams[c.ti].pl) if (p !== c && !p.sent && p.role !== 'G') best = Math.min(best, this.intercept(p).t); mine = it.t <= best + .3; }
+        let mine = !pro || it.t < (this.chase > 1 ? 2.5 : 1.5);
+        if (!mine) { let best = 1e9; for (const p of this.teams[c.ti].pl) if (p !== c && !p.sent && p.role !== 'G') best = Math.min(best, this.intercept(p).t); mine = it.t <= best + (this.chase > 1 ? .6 : .3); }
         if (mine) { const d = hyp(it.x - c.x, it.y - c.y); this._goTo(c, it.x, it.y, d > 6 ? 1 : .85); chased = true; }
       } else if (own && own.ti !== c.ti) {
         const d = hyp(own.x - c.x, own.y - c.y);
@@ -926,6 +947,24 @@ export class Match {
           this._goTo(c, tx, ty, d > 5 ? .95 : .7);
           if (d < 4) { c.jockey = true; c.faceTo = Math.atan2(own.y - c.y, own.x - c.x); }
           chased = true;
+        }
+      }
+    }
+    // joystick poussé vers un ballon libre : on corrige la trajectoire vers le point où on peut le prendre
+    if (!autoRecv && !chased && this.chase && free && sm >= .2 && !hasBall && !own && this.phase === 'play' && !b.hands && !(b.passTo && b.passTo.ti === c.ti && b.passTo !== c)) {
+      const it = this.intercept(c), dx = it.x - c.x, dy = it.y - c.y, d = hyp(dx, dy);
+      if (d > .3) {
+        const cos = (sx * dx + sy * dy) / d, strong = this.chase > 1;
+        const cmin = strong ? .34 : .74, k = strong ? .92 : .65;
+        const w = k * clamp((cos - cmin) / .2, 0, 1);
+        if (w > 0) {
+          const nx = sx * (1 - w) + dx / d * w, ny = sy * (1 - w) + dy / d * w, nl = hyp(nx, ny) || 1;
+          sx = nx / nl; sy = ny / nl;
+          // aide forte : on accélère tout seul si un adversaire peut arriver avant nous
+          if (strong && d > 2.5 && cos > .6 && !c.sprint) {
+            let ot = 1e9; for (const p of this.teams[1 - c.ti].pl) if (!p.sent) ot = Math.min(ot, this.intercept(p).t);
+            if (ot < it.t + .7) c.sprint = true;
+          }
         }
       }
     }
@@ -1109,7 +1148,7 @@ export class Match {
     const [, nd] = this.nearestOpp(pl);
     const pres = nd < 1.2 ? 1.6 : nd < 2.5 ? 1.25 : 1;
     const fat = 1 + (1 - pl.st) * .6;
-    return pres * fat * (t.hasUser ? 1 : t.ai.err);
+    return pres * fat * (t.hasUser ? this.diff.hErr ?? 1 : t.ai.err);
   }
   // mauvais pied : un ballon pris du côté faible part moins juste (5 étoiles = aucune différence)
   _wf(pl, a) {
@@ -1157,6 +1196,12 @@ export class Match {
     b.lk = { pl, type: kind, t: this.time, recv };
     pl.s.pa++; this.teams[pl.ti].st.pa++;
     this._release(pl, 'pass');
+    // une-deux : après une passe courte dans le camp adverse, le passeur IA file vers l'avant pour se proposer
+    const tm = this.teams[pl.ti];
+    if (!pl.ctrl && recv && kind === 'pass' && d < 20 && this.N(tm, pl.x) > .42 && pl.role !== 'G' && this.phase === 'play' && this.r() < .22 * (tm.ai.runs ?? 1)) {
+      const lane = clamp(pl.y + (recv.y - pl.y) * -.3, -P.HW + 4, P.HW - 4);
+      pl.ai.run = this.time + 1.5 + this.r() * .6; pl.ai.rx = clamp(pl.x + tm.dir * (10 + this.r() * 5), -P.HL + 3, P.HL - 3); pl.ai.ry = lane;
+    }
   }
   _lobTo(pl, tx, ty, recv, power, clear = false, cross = false) {
     const b = this.ball;
@@ -1243,7 +1288,7 @@ export class Match {
     const onTarget = Math.abs(ly) < P.GW / 2 && lz < P.GH;
     if (onTarget) { shooter.s.sot++; this.teams[shooter.ti].st.sot++; }
     const tHit = hit * .05;
-    const react = clamp(.24 - gk.A.gb * .0012, .09, .25) * (this.teams[gk.ti].human ? 1 : this.teams[gk.ti].ai.err);
+    const react = clamp(.24 - gk.A.gb * .0012, .09, .25) * (this.teams[gk.ti].hasUser ? 1 : this.teams[gk.ti].ai.gk ?? this.teams[gk.ti].ai.err);
     const dist = hyp(iy - gk.y, Math.max(0, iz - 1.2) * .8);
     const dive = 3.6 + gk.A.gb * .05 + (tv(gk, 'chat', .6, 0));
     const reach = .9 + dive * Math.max(0, tHit - react);
@@ -1274,7 +1319,7 @@ export class Match {
     return Math.abs(angDiff(dirO, Math.atan2(own.y - pl.y, own.x - pl.x)));
   }
   _standHit(pl) {
-    const b = this.ball, own = b.owner, R = this.refMul;
+    const b = this.ball, own = b.owner, hum = !!pl.ctrl, R = this.refMul * (hum ? this.diff.hFoul ?? 1 : 1);
     const reach = .95 + tv(pl, 'mur', .15, 0) + (pl.A.tac - 60) / 400;
     const fx = pl.x + Math.cos(pl.face) * .55, fy = pl.y + Math.sin(pl.face) * .55; // pied tendu
     const db = hyp(b.x - fx, b.y - fy);
@@ -1309,7 +1354,7 @@ export class Match {
     if (db <= reach) {
       const p = .6 + (pl.A.tac - own.A.dri) / 110 + tv(pl, 'mur', .12, 0) + (pl.jockey ? .08 : 0)
         - (own.evade > 0 ? .35 + own.p.sm * .04 : 0) - tv(own, 'technique', .06, 0)
-        - (behind ? .22 : side ? .06 : 0) - (shield ? .2 : 0);
+        - (behind ? .22 : side ? .06 : 0) - (shield ? .2 : 0) + (hum ? this.diff.hTk || 0 : 0);
       if (this.r() < p) {
         pl.s.tk++; this.teams[pl.ti].st.tk++;
         if (this.r() < .35 + pl.A.ctl / 300) this._gainBall(pl);
@@ -1518,10 +1563,10 @@ export class Match {
           pl.slideHit = true;
           const rel = this._tkRel(pl, own), behind = rel < 1, side = !behind && rel < 1.9;
           const ballFirst = db < 1 && db < dp + .25;
-          const clean = (1.25 - pl.A.tac / 200) * tv(pl, 'glissade', .7, 1) * this.refMul;
+          const hum = !!pl.ctrl, clean = (1.25 - pl.A.tac / 200) * tv(pl, 'glissade', .7, 1) * this.refMul * (hum ? this.diff.hFoul ?? 1 : 1);
           if (ballFirst) {
             // le pied touche d'abord le ballon : tacle propre, même si le porteur tombe
-            const ok = this.r() < .74 + (pl.A.tac - own.A.dri) / 120 + tv(pl, 'glissade', .12, 0) - (own.evade > 0 ? .3 : 0) - (behind ? .15 : 0);
+            const ok = this.r() < .74 + (pl.A.tac - own.A.dri) / 120 + tv(pl, 'glissade', .12, 0) - (own.evade > 0 ? .3 : 0) - (behind ? .15 : 0) + (hum ? this.diff.hTk || 0 : 0);
             if (ok) {
               const a = pl.face + this.r.gauss() * .5;
               b.owner = null; b.vx = Math.cos(a) * 7; b.vy = Math.sin(a) * 7; b.vz = .8; b.last = pl; b.passTo = null; b.lk = null;

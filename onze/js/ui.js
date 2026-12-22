@@ -2,7 +2,7 @@
 import { LEAGUES, NAT, POS, POS_NAME, bestEleven, buildWorld, ovr, R } from './data.js';
 import { DIFFS } from './engine.js';
 import * as K from './career.js';
-import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality, UI_SIZES, applyUiScale, canFullscreen, isFullscreen, toggleFullscreen, isIOS, isStandalone } from './ui-kit.js';
+import { S, $, esc, modal, closeModal, toast, badge, stars, seg, saveSettings, quickWorld, setActs, confirmBox, isTouch, autoQuality, UI_SIZES, applyUiScale, canFullscreen, isFullscreen, toggleFullscreen, isIOS, isStandalone, chaseLevel } from './ui-kit.js';
 import { startAttract, stopAttract, startMatch, getRenderer, disposeRenderer, helpModal, audio, input, playIntro } from './match-ui.js';
 import { USER_COLORS } from './input.js';
 import { canListen as canListenNow } from './voice.js';
@@ -94,11 +94,13 @@ function settingsScreen() {
       </div></div>
     <div class="card"><h3>Match</h3>
       <div class="col">
-       <div><div class="mut sm">Difficulté</div>${seg('diff', DIFFS.map((d, i) => [i, d.n]), S.diff)}</div>
+       <div><div class="mut sm">Difficulté</div>${seg('diff', DIFFS.map((d, i) => [i, d.n]), S.diff)}
+         <p class="xs mut">Découverte, Débutant, Amateur : l'adversaire est lent et maladroit, et ton équipe reçoit un coup de pouce (tacles, précision, fautes). Pro : un vrai match. Classe mondiale et Légende : l'IA presse, coupe les passes, fait des une-deux et punit chaque erreur.</p></div>
        <div><div class="mut sm">Durée d'une mi-temps</div>${seg('half', HALVES, S.half)}</div>
        <div><div class="mut sm">Aide aux passes</div>${seg('assist', [[0, 'Manuelle'], [.5, 'Semi'], [1, 'Assistée']], S.assist)}</div>
        <div><div class="mut sm">Changement de joueur auto</div>${seg('autoSwitch', [['1', 'Oui'], ['0', 'Non']], S.autoSwitch ? '1' : '0')}</div>
-       <div><div class="mut sm">Course auto vers le ballon (joystick lâché)</div>${seg('chase', [['1', 'Oui'], ['0', 'Non']], S.chase !== false ? '1' : '0')}</div>
+       <div><div class="mut sm">Aide pour aller au ballon</div>${seg('chase', [['0', 'Aucune'], ['1', 'Normale'], ['2', 'Forte']], String(chaseLevel(S.chase)))}
+         <p class="xs mut">Normale : joystick lâché, ton joueur part seul sur le ballon libre, et sa course est corrigée quand tu vas vers lui. Forte : la correction est plus large et il accélère tout seul si un adversaire arrive.</p></div>
        <div><div class="mut sm">Boutons de la manette</div>${seg('padSwap', [['0', 'Classique (par position)'], ['1', 'A/B et X/Y inversés']], S.padSwap ? '1' : '0')}</div>
        <div><div class="mut sm">Arbitre</div>${seg('ref', [[0, 'Permissif'], [1, 'Normal'], [2, 'Strict']], S.ref ?? 1)}</div>
        <div><div class="mut sm">Scènes de cartons (l'arbitre, les contestations)</div>${seg('scenes', [['1', 'Oui'], ['0', 'Non']], S.scenes !== false ? '1' : '0')}</div>
@@ -134,7 +136,7 @@ function settingsScreen() {
     home,
     gfx: v => setS('gfx', v), quality: v => setS('quality', v), amb: v => setS('amb', v), meteo: v => setS('meteo', v), cam: v => setS('cam', v),
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
-    autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), scenes: v => setS('scenes', v === '1'), brawls: v => setS('brawls', +v), refTalk: v => setS('refTalk', v === '1'), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', v === '1'), replays: v => setS('replays', v === '1'),
+    autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), scenes: v => setS('scenes', v === '1'), brawls: v => setS('brawls', +v), refTalk: v => setS('refTalk', v === '1'), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', +v), replays: v => setS('replays', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
     shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'),
     locker: v => setS('locker', v), htTalk: v => setS('htTalk', +v),

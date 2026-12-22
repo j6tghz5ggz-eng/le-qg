@@ -9,7 +9,7 @@ import { Renderer2D } from './render2d.js';
 import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
 import { FORMATION_LIST, POS_NAME, bestEleven, hexLum, ovr as ovrOf } from './data.js';
-import { S, $, $$, esc, fr1, modal, closeModal, modalOpen, toast, isTouch, autoQuality, seg, saveSettings, confirmBox, setActs, canFullscreen, isFullscreen, toggleFullscreen, isStandalone } from './ui-kit.js';
+import { S, $, $$, esc, fr1, modal, closeModal, modalOpen, toast, isTouch, autoQuality, seg, saveSettings, confirmBox, setActs, canFullscreen, isFullscreen, toggleFullscreen, isStandalone, chaseLevel } from './ui-kit.js';
 
 export const audio = new Audio();
 export const input = new Input();
@@ -152,7 +152,7 @@ export async function startMatch(cfg, ctx) {
   cfg.assist = cfg.assist ?? S.assist;
   cfg.autoSwitch = cfg.autoSwitch ?? S.autoSwitch;
   cfg.referee = cfg.referee ?? S.ref ?? 1;
-  cfg.chase = cfg.chase ?? S.chase !== false;
+  cfg.chase = cfg.chase ?? chaseLevel(S.chase);
   cfg.scenes = cfg.scenes ?? S.scenes !== false;
   cfg.brawls = cfg.brawls ?? S.brawls ?? 1;
   input.padSwap = !!S.padSwap;
@@ -538,7 +538,8 @@ function pauseMenu() {
       <button class="btn pri" data-act="resume" autofocus>Reprendre</button>
       ${sides.map(i => `<div class="row"><button class="btn sp" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn sp" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button></div>`).join('')}
       <div class="card"><h3>Caméra</h3>${seg('cam', [['auto', 'Auto'], ['tv', 'Télé'], ['proche', 'Proche'], ['large', 'Large'], ['derriere', 'Derrière'], ['pro', 'Joueur']], S.cam)}
-        <div class="row w" style="margin-top:10px"><span class="mut sm">Son</span>${seg('snd', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div></div>
+        <div class="row w" style="margin-top:10px"><span class="mut sm">Son</span>${seg('snd', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div>
+        <div class="row w" style="margin-top:10px"><span class="mut sm">Aide pour aller au ballon</span>${seg('chase', [['0', 'Aucune'], ['1', 'Normale'], ['2', 'Forte']], String(m.chase))}</div></div>
       <div class="row"><button class="btn sp" data-act="help">Commandes</button>${canFullscreen() && !isStandalone() ? `<button class="btn sp" data-act="fs">${isFullscreen() ? 'Quitter le plein écran' : 'Plein écran'}</button>` : ''}</div>
       <button class="btn ghost" data-act="quit">${G.ctx.kind === 'career' ? 'Abandonner (le reste du match est simulé)' : 'Quitter le match'}</button>
     </div>`, {
@@ -549,6 +550,7 @@ function pauseMenu() {
       subs: v => subsModal(pauseMenu, +v),
       cam: v => { S.cam = v; saveSettings(); G.r.setCamera(camFor(m)); pauseMenu(); },
       snd: v => { S.sound = v === '1'; saveSettings(); audio.setOn(S.sound); pauseMenu(); },
+      chase: v => { S.chase = +v; saveSettings(); m.chase = +v; pauseMenu(); },
       help: () => helpModal(pauseMenu),
       fs: async () => { await toggleFullscreen(); setTimeout(pauseMenu, 300); },
       quit: async () => {
