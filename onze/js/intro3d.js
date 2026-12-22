@@ -267,6 +267,7 @@ export class IntroScene {
     else { const k = 1 - Math.exp(-dt * 7); this.camPos.lerp(P3, k); this.camLook.lerp(L3, Math.min(1, k * 1.4)); this.cam.fov += (fov - this.cam.fov) * k; }
     this.cam.position.copy(this.camPos); this.cam.lookAt(this.camLook);
     this.cam.aspect = this.R.cam.aspect; this.cam.updateProjectionMatrix();
+    if (this.R.post) this.R.post.dof(this.camPos.distanceTo(this.camLook), this.camPos.y < 4 ? .9 : .25);
     this.fill.position.set(this.camPos.x, this.camPos.y + 3, this.camPos.z); this.fill.target.position.copy(this.camLook);
   }
   _draw(dt, withPlayers) {

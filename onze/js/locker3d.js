@@ -181,6 +181,7 @@ export class LockerScene {
     const k = Math.min(1, dt * (this.mode === 'walk' ? 5 : 2.2));
     this.camPos.lerp(pos, k); this.camLook.lerp(look, k);
     this.cam.position.copy(this.camPos); this.cam.lookAt(this.camLook);
+    if (this.R.post) this.R.post.dof(this.camPos.distanceTo(this.camLook), .55);
     if (this.cam.aspect !== this.R.cam.aspect) { this.cam.aspect = this.R.cam.aspect; this.cam.updateProjectionMatrix(); }
   }
   render(dt) {

@@ -92,6 +92,9 @@ export class FX {
     const grade = R.gradeBase;
     if (R.post && grade) R.post.grade(grade);
     R.setBallWinter(w === 'neige');
+    // ciel couvert et faisceaux des projecteurs plus visibles quand il pleut ou neige
+    if (R.skyU) { const su = R.skyU; su.uCover0 = su.uCover0 ?? su.uCover.value; su.uGrey.value = w === 'pluie' ? .8 : w === 'neige' ? .62 : 0; su.uCover.value = su.uCover0 + (w === 'clair' ? 0 : .32); }
+    if (R.beams) R.beams.userData.U.uI.value = w === 'pluie' ? .13 : w === 'neige' ? .1 : .05;
     if (w === 'clair') return;
     const lo = this.q === 'bas', n = lo ? 500 : this.q === 'moyen' ? 1400 : 2600;
     const box = this.box = { w: 70, h: 34 };

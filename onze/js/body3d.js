@@ -51,17 +51,37 @@ export function mergeGeos(list) {
   const geos = list.map(g => g.index ? g.toNonIndexed() : g);
   let n = 0; for (const g of geos) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  const hasEdge = geos.some(g => g.attributes.aEdge), edge = hasEdge ? new Float32Array(n).fill(1) : null;
   let o = 0;
   for (const g of geos) {
     pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
     if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+    if (edge && g.attributes.aEdge) edge.set(g.attributes.aEdge.array, o);
     o += g.attributes.position.count;
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (edge) out.setAttribute('aEdge', new THREE.BufferAttribute(edge, 1));
   return out;
+}
+// cheveux : bord de la coupe effilé (mèches clairsemées, cuir chevelu qui apparaît)
+export function hairMaterial(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEdge; varying float vEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vEdge = aEdge;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  #ifdef USE_MAP
+  float hs = fract(sin(dot(floor(vMapUv * vec2(520.0, 30.0)), vec2(12.9898, 78.233))) * 43758.5453);
+  #else
+  float hs = 0.5;
+  #endif
+  if (vEdge < hs * 0.75) discard;
+  diffuseColor.rgb *= mix(0.7, 1.0, smoothstep(0.0, 0.6, vEdge));`);
+  };
+  mat.customProgramCacheKey = () => 'onze-hair';
+  return mat;
 }
 
 // ---------- géométries ----------
@@ -80,8 +100,16 @@ export function bodyGeos(detail = 1) {
   G.sleeve = lathe(curve([[.066, -.17], [.068, -.12], [.07, -.05], [.064, .0], [.045, .03], [.015, .04]], 8), S - 4, .92);
   G.uarm = lathe(curve([[.047, -.31], [.052, -.24], [.057, -.14], [.058, -.09], [.045, -.06]], 7), S - 6);
   G.farm = lathe(curve([[.034, -.29], [.036, -.24], [.046, -.12], [.05, -.04], [.046, .02]], 7), S - 6);
-  const hand = new THREE.SphereGeometry(.043, 10, 8); hand.scale(.72, 1.25, 1); hand.translate(0, -.045, .004); G.hand = hand;
-  const glove = new THREE.SphereGeometry(.05, 10, 8); glove.scale(.8, 1.35, 1.12); glove.translate(0, -.05, .006); G.glove = glove;
+  // main : paume aplatie, doigts légèrement repliés, pouce vers l'avant (symétrique : sert aux deux côtés)
+  const handOf = (k) => {
+    const sg = detail ? 10 : 7;
+    const palm = new THREE.SphereGeometry(.04 * k, sg, sg - 2); palm.scale(.62, 1.05, 1.08); palm.translate(0, -.036 * k, .002);
+    const fing = new THREE.CapsuleGeometry(.021 * k, .045 * k, 3, sg - 2); fing.scale(.68, 1, 1.75); fing.rotateX(-.35); fing.translate(0, -.083 * k, .012 * k);
+    const thumb = new THREE.CapsuleGeometry(.011 * k, .03 * k, 2, sg - 3); thumb.rotateX(.75); thumb.translate(0, -.04 * k, .036 * k);
+    const g = mergeGeos([palm, fing, thumb]); smoothSeams(g); return g;
+  };
+  G.hand = handOf(1);
+  G.glove = handOf(1.22);
   G.neck = lathe([[.058, -.06], [.054, 0], [.052, .06]], S - 6);
   // chaussure : profil de côté extrudé, bout arrondi, cheville
   const sh = new THREE.Shape();
@@ -103,20 +131,24 @@ function headGeo(detail) {
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const d = v.clone().normalize();
-    let x = v.x, y = v.y * 1.13, z = v.z * 1.06;
-    // mâchoire plus étroite, menton en avant
-    const low = sstep(-.15, -.95, d.y);
-    x *= 1 - .2 * low;
-    if (d.z > 0) z += .016 * low * d.z; else z *= 1 - .12 * low;
+    let x = v.x * .96, y = v.y * 1.15, z = v.z * 1.07;
+    // mâchoire plus étroite et en V, menton marqué, tempes un peu creusées
+    const low = sstep(-.1, -.95, d.y);
+    x *= 1 - .27 * low - .05 * Math.exp(-(((d.y - .18) / .12) ** 2)) * Math.max(0, d.z);
+    if (d.z > 0) z += .014 * low * d.z; else z *= 1 - .16 * low;
+    z += .01 * Math.exp(-((d.x / .2) ** 2 + ((d.y + .8) / .12) ** 2)) * Math.max(0, d.z); // menton
     // arrière du crâne plus rond, front un peu plat
     if (d.z < -.2 && d.y > -.3) z *= 1.04;
     // nez
     const nb = Math.exp(-((d.x / .11) ** 2 + ((d.y + .1) / .19) ** 2)) * Math.max(0, d.z);
-    z += .026 * nb; y -= .004 * nb;
+    z += .032 * nb; y -= .005 * nb;
+    // ailes du nez, lèvres, creux sous la lèvre
+    z += .006 * Math.exp(-((d.x / .2) ** 2 + ((d.y + .47) / .06) ** 2)) * Math.max(0, d.z);
+    z -= .004 * Math.exp(-((d.x / .16) ** 2 + ((d.y + .6) / .05) ** 2)) * Math.max(0, d.z);
     // arcades sourcilières et pommettes
     z += .006 * Math.exp(-((d.x / .32) ** 2 + ((d.y - .13) / .07) ** 2)) * Math.max(0, d.z);
     for (const s of [-1, 1]) {
-      z -= .007 * Math.exp(-(((d.x - s * .33) / .12) ** 2 + ((d.y - .04) / .08) ** 2)) * Math.max(0, d.z); // orbites
+      z -= .011 * Math.exp(-(((d.x - s * .32) / .12) ** 2 + ((d.y - .04) / .08) ** 2)) * Math.max(0, d.z); // orbites
       x += s * .004 * Math.exp(-(((d.x - s * .62) / .2) ** 2 + ((d.y + .12) / .15) ** 2));
     }
     p.setXYZ(i, x, y, z);
@@ -139,7 +171,7 @@ export function hairGeo(style) {
   const g = new THREE.SphereGeometry(.118, det[0], det[1]);
   const p = g.attributes.position, v = new THREE.Vector3();
   const line = { court: [.3, .02, -.38], rase: [.27, .04, -.3], houppe: [.22, .03, -.36], afro: [.2, -.06, -.5], chignon: [.22, .02, -.42], long: [.22, -.08, -.92] }[style];
-  const keep = new Uint8Array(p.count);
+  const keep = new Uint8Array(p.count), edgeA = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const d = v.clone().normalize();
@@ -154,6 +186,7 @@ export function hairGeo(style) {
     if (style === 'long') t += .008 * sstep(.2, -.8, d.y);
     // au bord de la ligne de cheveux, la calotte rentre dans la tête (pas de marche)
     const edge = sstep(h - .05, h + .08, d.y);
+    edgeA[i] = sstep(h - .05, h + .12, d.y);
     const r = .118 * (1 + .0) + t * edge - .004 * (1 - edge);
     let x = d.x * r, y = d.y * r * 1.13, z = d.z * r * 1.06;
     if (style === 'long' && d.z < 0) { y -= .05 * sstep(-.1, -.9, d.y); z -= .01 * sstep(-.1, -.9, d.y); }
@@ -163,6 +196,7 @@ export function hairGeo(style) {
   const idx = g.index.array, out = [];
   for (let i = 0; i < idx.length; i += 3) if (keep[idx[i]] && keep[idx[i + 1]] && keep[idx[i + 2]]) out.push(idx[i], idx[i + 1], idx[i + 2]);
   g.setIndex(out);
+  g.setAttribute('aEdge', new THREE.BufferAttribute(edgeA, 1));
   smoothSeams(g);
   if (style === 'chignon') {
     const bun = new THREE.SphereGeometry(.042, 12, 10); bun.translate(0, .1, -.1);
@@ -175,39 +209,71 @@ export function hairGeo(style) {
 // visage : texture de données (R = teinte de la peau, G = blanc des yeux, B = iris et pupille). La couleur de peau vient
 // de l'instance : un seul visage peint convient à toutes les carnations. Variante barbe.
 export function faceTexture(beard) {
-  const W = 512, H = 256, [c, g] = canvas(W, H);
-  g.fillStyle = 'rgb(255,0,0)'; g.fillRect(0, 0, W, H);
+  // R : modelé de la peau (multiplie la couleur), G : blanc des yeux, B : iris, A : rougeur (lèvres, joues)
+  const W = 1024, H = 512, [c, g] = canvas(W, H);
+  g.scale(2, 2);
+  g.fillStyle = 'rgb(255,0,0)'; g.fillRect(0, 0, 512, 256);
   const fx = 128; // u = 0,25 : le devant de la tête
   const ey = 124, ex = 22;
-  const ell = (x, y, rx, ry, col, blur = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); g.filter = 'none'; };
-  // modelé : creux des yeux, ombre sous le nez, joues, cou
-  for (const s of [-1, 1]) ell(fx + s * ex, ey - 1, 15, 9, 'rgb(214,0,0)', 4);
-  ell(fx, ey + 30, 9, 4, 'rgb(175,0,0)', 2.5);
-  for (const s of [-1, 1]) ell(fx + s * 6, ey + 27, 3.2, 2, 'rgb(90,0,0)', 1);
-  ell(fx, ey + 58, 30, 8, 'rgb(228,0,0)', 5); // sous la lèvre
+  const ell = (x, y, rx, ry, col, blur = 0, rot = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); g.filter = 'none'; };
+  // grain de peau
+  for (let i = 0; i < 9000; i++) { const v = 236 + Math.random() * 19; g.fillStyle = `rgb(${v | 0},0,0)`; g.fillRect(Math.random() * 512, Math.random() * 256, 1, 1); }
+  // modelé : orbites, côtés du nez, sillons, sous le nez, sous la lèvre, sous le menton, tempes
+  for (const s of [-1, 1]) {
+    ell(fx + s * ex, ey - 2, 17, 11, 'rgb(200,0,0)', 5);
+    ell(fx + s * 9, ey + 18, 5, 12, 'rgb(212,0,0)', 4, s * .2);
+    g.filter = 'blur(2.5px)'; g.strokeStyle = 'rgb(205,0,0)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(fx + s * 12, ey + 27); g.quadraticCurveTo(fx + s * 22, ey + 40, fx + s * 20, ey + 52); g.stroke(); g.filter = 'none';
+    ell(fx + s * 46, ey - 18, 12, 22, 'rgb(225,0,0)', 8);
+    ell(fx + s * 30, ey + 18, 13, 9, 'rgb(255,0,0)', 6); // pommettes éclairées
+  }
+  ell(fx, ey + 31, 10, 4.5, 'rgb(170,0,0)', 2.5);
+  for (const s of [-1, 1]) ell(fx + s * 6.5, ey + 28, 3.4, 2.1, 'rgb(80,0,0)', 1);
+  ell(fx, ey + 38, 3, 5, 'rgb(225,0,0)', 1.5); // philtrum
+  ell(fx, ey + 56, 18, 5, 'rgb(212,0,0)', 4);
+  ell(fx, ey + 86, 46, 9, 'rgb(190,0,0)', 7);
+  ell(fx, ey - 22, 26, 6, 'rgb(255,0,0)', 6); // arête du front
   // barbe
   if (beard) {
     g.filter = 'blur(3px)'; g.fillStyle = 'rgb(150,0,0)';
     g.beginPath(); g.moveTo(fx - 58, ey + 20); g.quadraticCurveTo(fx - 56, ey + 92, fx, ey + 100); g.quadraticCurveTo(fx + 56, ey + 92, fx + 58, ey + 20);
     g.lineTo(fx + 40, ey + 40); g.quadraticCurveTo(fx, ey + 30, fx - 40, ey + 40); g.closePath(); g.fill();
     g.filter = 'none';
-    for (let i = 0; i < 900; i++) { const a = Math.random(), x = fx + (Math.random() - .5) * 110, y = ey + 30 + Math.random() * 68; if (Math.abs(x - fx) < 50 - (y - ey - 30) * .1) { g.fillStyle = `rgb(${60 + a * 60},0,0)`; g.fillRect(x, y, 1, 1.6); } }
+    for (let i = 0; i < 2600; i++) { const a = Math.random(), x = fx + (Math.random() - .5) * 112, y = ey + 28 + Math.random() * 72; if (Math.abs(x - fx) < 52 - (y - ey - 30) * .1) { g.fillStyle = `rgb(${50 + a * 70},0,0)`; g.fillRect(x, y, .8, 1.5); } }
+    ell(fx, ey + 36, 16, 3, 'rgb(120,0,0)', 1.5); // moustache
   }
-  // yeux : blanc, iris, paupière
+  // yeux : blanc, iris, reflet, paupières et cils
   for (const s of [-1, 1]) {
     const x = fx + s * ex;
-    ell(x, ey, 8.5, 3.6, 'rgb(255,215,0)');
-    ell(x + s * .5, ey, 3.6, 3.4, 'rgb(255,0,255)');
-    g.strokeStyle = 'rgb(70,0,0)'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(x, ey + .4, 9, 4.2, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
-    // sourcils
-    g.lineWidth = 3.4; g.lineCap = 'round'; g.strokeStyle = 'rgb(55,0,0)';
-    g.beginPath(); g.moveTo(x - s * 9, ey - 9); g.quadraticCurveTo(x + s * 1, ey - 13.5, x + s * 11, ey - 10); g.stroke();
+    ell(x, ey, 9, 3.9, 'rgb(255,215,0)');
+    ell(x + s * .4, ey + .2, 3.9, 3.7, 'rgb(255,0,255)');
+    ell(x + s * .4 - 1.2, ey - 1.1, 1.1, 1.1, 'rgb(255,255,0)'); // reflet
+    g.strokeStyle = 'rgb(40,0,0)'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(x, ey + .6, 9.6, 4.6, 0, Math.PI * 1.03, Math.PI * 1.97); g.stroke();
+    g.strokeStyle = 'rgb(150,0,0)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(x, ey - 1.5, 10, 5.5, 0, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); // pli de la paupière
+    g.strokeStyle = 'rgb(175,0,0)'; g.lineWidth = 1; g.beginPath(); g.ellipse(x, ey + 1.5, 8.5, 4.2, 0, Math.PI * .15, Math.PI * .85); g.stroke(); // paupière basse
+    // sourcils : poils serrés
+    g.lineCap = 'round';
+    for (let k = 0; k < 26; k++) {
+      const tt = k / 25, bx = x - s * 10 + s * tt * 22, by = ey - 10.5 - Math.sin(tt * Math.PI) * 3.2 + tt * 1.2;
+      g.strokeStyle = `rgb(${35 + Math.random() * 30},0,0)`; g.lineWidth = 1.6 - tt * .6;
+      g.beginPath(); g.moveTo(bx, by + 1.6); g.lineTo(bx + s * 2.6, by - 1.2); g.stroke();
+    }
   }
-  // bouche
-  ell(fx, ey + 45, 15, 3.6, 'rgb(170,0,0)', 1);
-  g.strokeStyle = 'rgb(95,0,0)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(fx - 14, ey + 44.5); g.quadraticCurveTo(fx, ey + 46.5, fx + 14, ey + 44.5); g.stroke();
+  // bouche : lèvres
+  ell(fx, ey + 44, 15, 4.2, 'rgb(185,0,0)', 1);
+  g.strokeStyle = 'rgb(85,0,0)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(fx - 14.5, ey + 44); g.quadraticCurveTo(fx, ey + 46.5, fx + 14.5, ey + 44); g.stroke();
+  // canal alpha : rougeur des lèvres et des joues (255 = aucune)
+  const [mc, mg] = canvas(512, 256);
+  const mell = (x, y, rx, ry, a, blur) => { mg.filter = `blur(${blur}px)`; mg.fillStyle = `rgba(255,255,255,${a})`; mg.beginPath(); mg.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); mg.fill(); };
+  mell(fx, ey + 44.5, 14, 4.6, 1, 1.2);
+  for (const s of [-1, 1]) mell(fx + s * 30, ey + 24, 14, 9, .35, 7);
+  mell(fx, ey + 29, 7, 4, .3, 3);
+  const m = mg.getImageData(0, 0, 512, 256).data;
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4, mk = m[(((y >> 1) * 512) + (x >> 1)) * 4 + 3]; d[k + 3] = 255 - mk * .75; }
+  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+  t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.premultiplyAlpha = false;
   return t;
 }
 // cheveux : mèches (multiplie la couleur de l'instance)
@@ -226,7 +292,7 @@ export function faceMaterial(mat) {
   mat.onBeforeCompile = sh => {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 fT = texture2D(map, vMapUv);\n#else\n vec4 fT = vec4(1.0, 0.0, 0.0, 1.0);\n#endif')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.25, 1.0, fT.r);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.74), fT.g * (1.0 - fT.b));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.022, 0.018), fT.b);');
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.25, 1.0, fT.r);\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.6, 0.58), (1.0 - fT.a) * 0.85);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.74), fT.g * (1.0 - fT.b));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.022, 0.018), fT.b);');
   };
   mat.customProgramCacheKey = () => 'onze-face';
   return mat;

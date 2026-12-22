@@ -254,6 +254,7 @@ export function buildStadium(R) {
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(.45, .32, 4, 1), lam({ color: '#ffcc00', side: THREE.DoubleSide }));
     flag.position.set(sx * P.HL + .23, 1.33, -sy * P.HW); grp.add(flag); R.flags.push(flag);
   }
+  R.lampGlows = glows;
   return proxies;
 }
 

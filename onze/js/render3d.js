@@ -8,7 +8,9 @@ import { crestSvg, crestOf } from './edits.js';
 import { Post, postSupported, makeEnv } from './post3d.js';
 import { buildStadium, drawScreen, dressBench } from './stadium3d.js';
 import { FX, ballTexture } from './fx3d.js';
-import { bodyGeos, hairGeo, HAIR_STYLES, faceTexture, faceMaterial, hairTexture, bootColor, hairStyle, hasBeard, mergeGeos } from './body3d.js';
+import { fabricNormal, patchLook, addTrim } from './look3d.js';
+import { WEAR_GLSL, GrassShells, CLOUD_GLSL, lightBeams } from './turf3d.js';
+import { bodyGeos, hairGeo, hairMaterial, HAIR_STYLES, faceTexture, faceMaterial, hairTexture, bootColor, hairStyle, hasBeard, mergeGeos } from './body3d.js';
 
 // blason sur la poitrine (côté gauche du joueur) : dessiné à part pour ne jamais salir la texture
 function chestCrest(cl, g, tx) {
@@ -42,7 +44,7 @@ const AMB = {
 const GRADE = {
   jour: { lift: [0, .002, .004], gain: [1.02, 1.01, .98], sat: 1.1, contrast: 1.04, vig: .2, bloom: .32, thr: 1.15 },
   soir: { lift: [.006, .003, .009], gain: [1.06, .99, .92], sat: 1.12, contrast: 1.05, vig: .3, bloom: .5, thr: 1.0 },
-  nuit: { lift: [.003, .005, .012], gain: [1.02, 1.0, .97], sat: 1.07, contrast: 1.07, vig: .32, bloom: .62, thr: 1.0 }
+  nuit: { lift: [.003, .005, .012], gain: [1.02, 1.0, .97], sat: 1.07, contrast: 1.07, vig: .32, bloom: .62, thr: 1.0, streak: .5 }
 };
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -105,7 +107,7 @@ export class Renderer3D {
     // rendu HDR + halo des lumières + étalonnage (qualité moyenne et haute)
     this.post = null; this.gradeBase = GRADE[opts.ambiance] || GRADE.nuit;
     if (this.q.post && postSupported(r)) {
-      try { this.post = new Post(r, { msaa: this.q.msaa, levels: this.q.levels }); this.post.grade(this.gradeBase); }
+      try { this.post = new Post(r, { msaa: this.q.msaa, levels: this.q.levels, sharp: this.q.aa ? .32 : .2, ca: this.q.aa ? .008 : 0 }); this.post.grade(this.gradeBase); }
       catch (e) { console.warn('post-traitement indisponible', e); this.post = null; }
     }
     this.hdr = this.post ? 1 : 0; // multiplicateur des sources lumineuses quand le halo est actif
@@ -155,9 +157,26 @@ export class Renderer3D {
     const g = new THREE.SphereGeometry(600, 32, 16);
     const m = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(a.sky[0]) }, hor: { value: new THREE.Color(a.sky[1]) }, sun: { value: new THREE.Vector3(...a.sunPos).normalize() }, glow: { value: a.night ? 0 : .6 } },
+      uniforms: this.skyU = { top: { value: new THREE.Color(a.sky[0]) }, hor: { value: new THREE.Color(a.sky[1]) }, sun: { value: new THREE.Vector3(...a.sunPos).normalize() }, glow: { value: a.night ? 0 : .6 },
+        uTime: { value: 0 }, uCover: { value: a.night ? .38 : .46 }, uCloudLit: { value: new THREE.Color(a.night ? '#1c2436' : a.glow ? '#ffb27e' : '#ffffff') }, uCloudDark: { value: new THREE.Color(a.night ? '#070a12' : a.glow ? '#5b4a72' : '#9fb2c8') }, uGrey: { value: 0 } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 sun; uniform float glow; varying vec3 vP; void main(){ float h = clamp(vP.y*1.6, 0.0, 1.0); vec3 c = mix(hor, top, pow(h, 0.6)); float s = max(dot(vP, sun), 0.0); c += vec3(1.0,0.8,0.55) * pow(s, 24.0) * glow; gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}'
+      fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sun; uniform float glow; uniform float uTime; uniform float uCover; uniform vec3 uCloudLit; uniform vec3 uCloudDark; uniform float uGrey; varying vec3 vP;
+      ${CLOUD_GLSL}
+      void main(){ float h = clamp(vP.y*1.6, 0.0, 1.0); vec3 c = mix(hor, top, pow(h, 0.6)); float s = max(dot(vP, sun), 0.0);
+        c = mix(c, vec3(dot(c, vec3(0.33))) * 0.9 + uCloudDark * 0.25, uGrey);
+        c += vec3(1.0,0.8,0.55) * pow(s, 24.0) * glow * (1.0 - uGrey * 0.8);
+        if (vP.y > 0.0) {
+          vec2 cp = vP.xz / (vP.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.004);
+          float n = cF(cp), n2 = cF(cp + vec2(0.06, 0.03) * 3.0);
+          float cov = smoothstep(1.0 - uCover - uGrey * 0.35, 1.0 - uCover + 0.32, n) * smoothstep(0.0, 0.18, vP.y);
+          float lit = clamp(0.55 + (n - n2) * 4.0 + pow(s, 3.0) * 0.6, 0.0, 1.3);
+          vec3 cc = mix(uCloudDark, uCloudLit, lit) * (1.0 - uGrey * 0.45);
+          cc += vec3(1.0, 0.85, 0.6) * pow(s, 8.0) * glow * 0.8 * (1.0 - cov * 0.5);
+          c = mix(c, cc, cov * 0.92);
+        }
+        gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+      }`
     });
     const sky = new THREE.Mesh(g, m); sky.renderOrder = -1; this.scene.add(sky);
     if (a.night) {
@@ -243,6 +262,7 @@ export class Renderer3D {
   diffuseColor.rgb *= 1.0 + gPar * 0.07 * gV.x;
   float gShade = uShadeOn > 0.5 ? texture2D(tShade, (gw - uShadeBox.xy) / uShadeBox.zw).r : 1.0;
   float gLine = smoothstep(0.55, 0.8, min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b) / max(0.001, max(diffuseColor.g, 0.001)));
+${WEAR_GLSL}
   diffuseColor.rgb *= 1.0 - uWet * 0.22 * (1.0 - gLine);
   float gSnow = uSnow * smoothstep(0.5, 0.78, gMac * 0.6 + gDet * 0.4) * (1.0 - gLine);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.77, 0.84), gSnow * 0.75);`)
@@ -254,6 +274,7 @@ export class Renderer3D {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(ext.x * 2, ext.y * 2), mat);
     m.rotation.x = -Math.PI / 2; m.receiveShadow = true;
     this.scene.add(m);
+    if (this.q.aa) this.shells = new GrassShells(this, mat, 6); // brins en relief : qualité élevée, plans rapprochés seulement
     // sol autour (piste)
     const ring = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), new THREE.MeshLambertMaterial({ color: this.amb.night ? '#1d3a1f' : '#2f5d2a' }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = -.02; this.scene.add(ring);
@@ -263,6 +284,7 @@ export class Renderer3D {
   _stadium() {
     const proxies = buildStadium(this);
     if (!this.amb.night) this._bakeShade(proxies);
+    if (this.amb.night && this.q.std) this.beams = lightBeams(this, this.lampGlows || []);
   }
   // ombre portée des tribunes sur la pelouse (jour et soir) : rayons vers le soleil contre des volumes simples
   _bakeShade(proxies) {
@@ -541,7 +563,7 @@ export class Renderer3D {
     const headM = faceMaterial(M({ roughness: .5, map: faceTexture(false) }));
     const headBM = faceMaterial(M({ roughness: .5, map: faceTexture(true) }));
     const hairT = hairTexture();
-    const hairM = M({ roughness: .85, map: hairT });
+    const hairM = hairMaterial(M({ roughness: .62, map: hairT }));
     const kitM = o => M({ roughness: .66, ...o });
     this.parts = {
       torso0: mk(G.torso, kitM({ color: '#fff' }), 26), torso1: mk(G.torso, kitM({ color: '#fff' }), 26), torsoG: mk(G.torso, kitM({ color: '#fff' }), 8),
@@ -554,6 +576,17 @@ export class Renderer3D {
       name0: mk(nameG, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .35 }), 26, false), name1: mk(nameG, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .35 }), 26, false)
     };
     HAIR_STYLES.forEach((st, i) => { this.parts['hair' + i] = mk(hairGeo(st), hairM, N); });
+    // tissu, liserés, contour lumineux et peau
+    const P_ = this.parts, fab = std ? fabricNormal() : null;
+    const fabric = (m, rx, ry) => { if (!fab) return; const t = fab.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); m.normalMap = t; m.normalScale = new THREE.Vector2(.55, .55); };
+    for (const k of ['torso0', 'torso1', 'torsoG']) { fabric(P_[k].material, 7, 3); patchLook(P_[k].material, this); }
+    this.trimA = {};
+    for (const [k, rx, ry] of [['sleeve', 3, 1.2], ['shorts', 5, 1], ['sleg', 3, 1.5], ['shin', 2, 3]]) {
+      fabric(P_[k].material, rx, ry); patchLook(P_[k].material, this, { trim: k }); this.trimA[k] = addTrim(P_[k], P_[k].instanceMatrix.count);
+    }
+    patchLook(skinM, this, { skin: true }); patchLook(headM, this, { skin: true, key: 'h' }); patchLook(headBM, this, { skin: true, key: 'hb' });
+    for (const k of ['boot', 'glove', 'sole']) patchLook(P_[k].material, this);
+    patchLook(hairM, this);
     const white = new THREE.Color('#ffffff');
     for (const k in this.parts) if (!/^(num|name|torso[01])/.test(k)) this.parts[k].setColorAt(0, white);
     // gabarit articulé (une seule structure réutilisée pour chaque joueur)
@@ -590,36 +623,45 @@ export class Renderer3D {
     const P_ = this.parts, c = this._cnt;
     for (const k in P_) { P_[k].count = c[k]; P_[k].instanceMatrix.needsUpdate = true; if (P_[k].instanceColor) P_[k].instanceColor.needsUpdate = true; }
     for (const a of [...(this._numA || []), ...(this._nameA || [])]) if (a) a.needsUpdate = true;
+    if (this.trimA) for (const k in this.trimA) this.trimA[k].needsUpdate = true;
   }
-  _put(key, obj, c) {
+  _put(key, obj, c, trim) {
     const im = this.parts[key], i = this._cnt[key]++;
     if (i >= im.instanceMatrix.count) return i;
     im.setMatrixAt(i, obj.matrixWorld);
-    if (c) { const col = this._col || (this._col = new THREE.Color()); col.set(c); im.setColorAt(i, col); }
+    const col = this._col || (this._col = new THREE.Color());
+    if (c) { col.set(c); im.setColorAt(i, col); }
+    const ta = this.trimA && this.trimA[key];
+    if (ta) { col.set(trim || c || '#ffffff'); ta.setXYZ(i, col.r, col.g, col.b); }
     return i;
   }
   // tenue d'un joueur d'après le maillot de son équipe
   lookOf(pl, kit, ti) {
     const gk = pl.role === 'G';
-    return { torso: gk ? 'torsoG' : 'torso' + ti, shirt: gk ? kit.gk : kit.s, shorts: gk ? kit.gk2 || '#222' : kit.sh, socks: gk ? kit.gk : kit.so || kit.s, long: gk, gloves: gk ? (hexLum(kit.gk) > .6 ? '#2b2f38' : '#f2f2f2') : null, num: gk ? null : pl.num, ti };
+    const shirt = gk ? kit.gk : kit.s, shorts = gk ? kit.gk2 || '#222' : kit.sh, socks = gk ? kit.gk : kit.so || kit.s;
+    // liserés : couleur secondaire du club, ou contraste si elle se confond avec le maillot
+    const alt = (c, o) => o && o.toLowerCase() !== String(c).toLowerCase() ? o : hexLum(c) > .55 ? '#16181d' : '#f4f4f4';
+    const sec = gk ? alt(shirt, kit.gk2) : alt(shirt, kit.s2 || kit.sh);
+    return { torso: gk ? 'torsoG' : 'torso' + ti, shirt, shorts, socks, long: gk, gloves: gk ? (hexLum(kit.gk) > .6 ? '#2b2f38' : '#f2f2f2') : null, num: gk ? null : pl.num, ti,
+      trim: sec, shortsTrim: alt(shorts, gk ? shirt : kit.s2 || kit.s), sockTrim: alt(socks, gk ? kit.gk2 : kit.sh) };
   }
   putPerson(pl, L) {
-    const r = this.rig, put = (k, o, c) => this._put(k, o, c);
+    const r = this.rig, put = (k, o, c, t) => this._put(k, o, c, t);
     const skin = SKINS[pl.skin] || SKINS[1];
     put(L.torso, r.torso, L.torso === 'torsoG' ? L.shirt : null);
     if (L.num != null && L.ti != null) {
       const ni = put('num' + L.ti, r.num); if (this._numA[L.ti]) this._numA[L.ti].array[ni] = L.num % 100;
       if (pl.name && this.nameTex) { const nj = put('name' + L.ti, r.name); if (this._nameA[L.ti]) this._nameA[L.ti].array[nj] = this._nameSlot(L.ti, pl); }
     }
-    put('shorts', r.shorts, L.shorts); put('sleg', r.hipL, L.trousers || L.shorts); put('sleg', r.hipR, L.trousers || L.shorts);
+    put('shorts', r.shorts, L.shorts, L.shortsTrim || L.shorts); put('sleg', r.hipL, L.trousers || L.shorts, L.trousers || L.shortsTrim); put('sleg', r.hipR, L.trousers || L.shorts, L.trousers || L.shortsTrim);
     const legC = L.trousers || skin;
     put('thigh', r.hipL, legC); put('thigh', r.hipR, legC);
-    put('shin', r.knL, L.trousers || L.socks); put('shin', r.knR, L.trousers || L.socks);
+    put('shin', r.knL, L.trousers || L.socks, L.trousers || L.sockTrim); put('shin', r.knR, L.trousers || L.socks, L.trousers || L.sockTrim);
     const bc = L.boots || bootColor(pl);
     put('boot', r.anL, bc); put('boot', r.anR, bc);
     const sc = L.boots ? '#222' : hexLum(bc) > .6 ? '#d0d0d0' : '#f0f0f0';
     put('sole', r.anL, sc); put('sole', r.anR, sc);
-    put('sleeve', r.shL, L.shirt); put('sleeve', r.shR, L.shirt);
+    put('sleeve', r.shL, L.shirt, L.long ? L.shirt : L.trim); put('sleeve', r.shR, L.shirt, L.long ? L.shirt : L.trim);
     const armC = L.long ? L.shirt : skin;
     put('uarm', r.shL, armC); put('uarm', r.shR, armC);
     put('farm', r.elL, armC); put('farm', r.elR, armC);
@@ -653,16 +695,26 @@ export class Renderer3D {
     this.anim = [];
     // maillots
     const shirtTex = (t, k) => {
-      const [c, g] = canvas(512, 256);
+      const [c, g] = canvas(1024, 512);
+      g.scale(2, 2);
       g.fillStyle = t.kit.s; g.fillRect(0, 0, 512, 256);
+      // trame tonale discrète (maillot moderne)
+      g.save(); g.globalAlpha = .07; g.strokeStyle = hexLum(t.kit.s) > .5 ? '#000' : '#fff'; g.lineWidth = 1;
+      for (let x = -256; x < 512; x += 6) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 256, 256); g.stroke(); }
+      g.restore();
       const pat = t.kit.pat || 0;
       g.fillStyle = t.kit.s2 || t.kit.sh;
       if (pat === 1) for (let x = 0; x < 512; x += 64) g.fillRect(x + 20, 0, 24, 256);
       else if (pat === 2) for (let y = 30; y < 256; y += 60) g.fillRect(0, y, 512, 26);
       else if (pat === 3) { g.save(); g.translate(256, 128); g.rotate(-.5); g.fillRect(-300, -24, 600, 48); g.restore(); }
       else if (pat === 4) g.fillRect(256, 0, 256, 256);
-      // col et bas de manche
-      g.fillStyle = t.kit.s2 || t.kit.sh; g.fillRect(0, 0, 512, 12);
+      // panneaux latéraux plus sombres, liseré d'épaule, col en V
+      const sec = (t.kit.s2 || t.kit.sh).toLowerCase() !== t.kit.s.toLowerCase() ? (t.kit.s2 || t.kit.sh) : hexLum(t.kit.s) > .55 ? '#16181d' : '#f4f4f4';
+      for (const u of [128, 384]) { const gr = g.createLinearGradient(u - 34, 0, u + 34, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.5, 'rgba(0,0,0,.2)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(u - 34, 40, 68, 216); }
+      g.fillStyle = sec; for (const u of [128, 384]) g.fillRect(u - 2, 22, 4, 30);
+      g.fillStyle = sec; g.fillRect(0, 0, 512, 12);
+      g.beginPath(); g.moveTo(232, 10); g.lineTo(280, 10); g.lineTo(256, 40); g.closePath(); g.fill();
+      g.fillStyle = t.kit.s; g.beginPath(); g.moveTo(240, 10); g.lineTo(272, 10); g.lineTo(256, 31); g.closePath(); g.fill();
       // sponsor sur le devant (u = 0,5)
       const lum = hexLum(t.kit.s);
       g.fillStyle = lum > .55 ? '#111' : '#fff';
@@ -1057,7 +1109,11 @@ export class Renderer3D {
     this.t += dt;
     const V = m.viewState();
     this._camera(dt, V);
-    if (this._camOverride) { const o = typeof this._camOverride === 'function' ? this._camOverride(m) : this._camOverride; this.cam.position.set(...o.pos); this.cam.lookAt(...o.look); if (o.fov) { this.cam.fov = o.fov; this.cam.updateProjectionMatrix(); } }
+    // profondeur de champ pour les ralentis et les scènes rapprochées (mise au point sur le sujet filmé)
+    let focus = this.camPos.distanceTo(this.camLook);
+    this._cinematic = /^(replay|celeb|incC|incG|penalty)$/.test(this._lastMode) || !!this._camOverride;
+    if (this._camOverride) { const o = typeof this._camOverride === 'function' ? this._camOverride(m) : this._camOverride; this.cam.position.set(...o.pos); this.cam.lookAt(...o.look); focus = Math.hypot(o.pos[0] - o.look[0], o.pos[1] - o.look[1], o.pos[2] - o.look[2]); if (o.fov) { this.cam.fov = o.fov; this.cam.updateProjectionMatrix(); } }
+    if (this.post) this.post.dof(focus, this._dofForce ?? ({ replay: 1, celeb: .85, incC: 1, incG: .7, penalty: .4 }[this._lastMode] || 0));
     // public
     if (this.crowdU) { this.crowdU.uTime.value = this.t; this.crowdExcite = Math.max(0, this.crowdExcite - dt * .12); this.crowdU.uAmp.value = .04 + this.crowdExcite * .35; }
     if (this.adTex) this.adTex.offset.x = (this.t * .02) % 1;
@@ -1136,6 +1192,9 @@ export class Renderer3D {
   }
   // dessin final (avec ou sans post-traitement) : utilisé aussi par l'intro et le vestiaire
   draw(scene, cam) {
+    const now = performance.now() / 1000, ddt = Math.min(.1, now - (this._drawT || now)); this._drawT = now;
+    if (this.skyU) this.skyU.uTime.value = now % 10000;
+    if (this.shells) { if (scene === this.scene && (this.cine || this._cinematic)) this.shells.update(cam, ddt); else this.shells.mesh.visible = false; }
     if (this.post) this.post.render(scene, cam, this.t);
     else { this.renderer.setRenderTarget(null); this.renderer.render(scene, cam); }
   }
@@ -1175,6 +1234,6 @@ export class Renderer3D {
     if (this.post) this.post.dispose();
     if (this.envRT) this.envRT.dispose();
     this.renderer.dispose();
-    this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(mm => { if (mm.map) mm.map.dispose(); mm.dispose(); }); });
+    this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(mm => { for (const k of ['map', 'normalMap', 'emissiveMap']) if (mm[k]) mm[k].dispose(); mm.dispose(); }); });
   }
 }

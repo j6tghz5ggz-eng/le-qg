@@ -30,13 +30,64 @@ void main(){
   s += (texture2D(tSrc, vUv + uTexel * vec2(-1.0,-1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0,-1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(-1.0,1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0,1.0)).rgb) * 2.0;
   gl_FragColor = vec4(s / 12.0 * uW, 1.0);
 }`;
+// traînées horizontales des projecteurs (effet d'objectif anamorphique), sur une image très réduite
+const STREAK = `uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+void main(){
+  vec3 s = vec3(0.0);
+  for (int i = -14; i <= 14; i++) { float fi = float(i); vec3 c = texture2D(tSrc, vUv + vec2(uTexel.x * fi * 2.2, 0.0)).rgb; s += max(c - 0.5, 0.0) * exp(-abs(fi) * 0.14); }
+  gl_FragColor = vec4(s * 0.2, 1.0);
+}`;
+// profondeur de champ : on réduit l'image en pondérant chaque point par son flou (le sujet net ne bave pas
+// sur l'arrière-plan), puis disque de 12 points ; alpha = poids
+const COC = `float cocOf(float dz){ float vz = uNear * uFar / (uFar - dz * (uFar - uNear)); return clamp(abs(vz - uFocus) / (uFocus * 0.55 + 1.5) - 0.12, 0.0, 1.0); }`;
+const DOFDOWN = `uniform sampler2D tSrc; uniform sampler2D tDepth; uniform vec2 uTexel; uniform float uNear; uniform float uFar; uniform float uFocus; varying vec2 vUv;
+${COC}
+void main(){
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 0 || i == 2 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0) * uTexel; float w = cocOf(texture2D(tDepth, vUv + o).r) + 0.002; s += vec4(texture2D(tSrc, vUv + o).rgb * w, w); }
+  gl_FragColor = s * 0.25;
+}`;
+const DOWN4 = `uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+void main(){
+  vec4 s = texture2D(tSrc, vUv) * 4.0;
+  s += texture2D(tSrc, vUv + uTexel * vec2(-1.0,-1.0)); s += texture2D(tSrc, vUv + uTexel * vec2(1.0,-1.0));
+  s += texture2D(tSrc, vUv + uTexel * vec2(-1.0,1.0)); s += texture2D(tSrc, vUv + uTexel * vec2(1.0,1.0));
+  gl_FragColor = s / 8.0;
+}`;
+const DISC = `uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uRot; varying vec2 vUv;
+void main(){
+  vec4 s = texture2D(tSrc, vUv); float n = 1.0;
+  for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236 + uRot, r = mod(float(i), 2.0) < 0.5 ? 2.2 : 1.2; s += texture2D(tSrc, vUv + vec2(cos(a), sin(a)) * r * uTexel); n += 1.0; }
+  gl_FragColor = s / n;
+}`;
 const COMPOSITE = `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloom; uniform float uSat; uniform float uContrast;
 uniform vec3 uLift; uniform vec3 uGain; uniform float uVig; uniform float uTime; uniform float uGrain; uniform vec2 uRes; uniform float uFlash;
+uniform float uSharp; uniform float uCA; uniform sampler2D tStreak; uniform float uStreak; uniform vec3 uStreakCol;
+uniform sampler2D tDepth; uniform sampler2D tBlur; uniform float uDof; uniform float uFocus; uniform float uNear; uniform float uFar;
 varying vec2 vUv;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+${COC}
 void main(){
+  vec2 tx = 1.0 / uRes;
   vec3 c = texture2D(tScene, vUv).rgb;
+  // aberration chromatique sur les bords de l'image (objectif de caméra)
+  vec2 dq = vUv - 0.5; float r2 = dot(dq, dq);
+  if (uCA > 0.0) { vec2 o = dq * r2 * uCA; c.r = texture2D(tScene, vUv + o).r; c.b = texture2D(tScene, vUv - o).b; }
+  // netteté (masque flou sur les 4 voisins), bornée pour éviter les halos
+  if (uSharp > 0.0) {
+    vec3 nb = texture2D(tScene, vUv + vec2(tx.x, 0.0)).rgb + texture2D(tScene, vUv - vec2(tx.x, 0.0)).rgb + texture2D(tScene, vUv + vec2(0.0, tx.y)).rgb + texture2D(tScene, vUv - vec2(0.0, tx.y)).rgb;
+    vec3 d = c - nb * 0.25; float lc = dot(c, vec3(0.33)) + 0.05;
+    c = max(c + clamp(d, -lc * 0.35, lc * 0.35) * uSharp, 0.0);
+  }
+  // profondeur de champ (ralentis, scènes) : flou selon l'écart à la distance de mise au point
+  if (uDof > 0.0) {
+    float coc = cocOf(texture2D(tDepth, vUv).r);
+    vec2 bt = tx * 2.5;
+    vec4 bb = (texture2D(tBlur, vUv + vec2(-bt.x, -bt.y)) + texture2D(tBlur, vUv + vec2(bt.x, -bt.y)) + texture2D(tBlur, vUv + vec2(-bt.x, bt.y)) + texture2D(tBlur, vUv + vec2(bt.x, bt.y))) * 0.25;
+    c = mix(c, bb.rgb / max(bb.a, 1e-4), coc * uDof * smoothstep(0.0, 0.08, bb.a));
+  }
   c += texture2D(tBloom, vUv).rgb * uBloom;
+  if (uStreak > 0.0) c += texture2D(tStreak, vUv).rgb * uStreak * uStreakCol;
   // étalonnage (en linéaire, avant la conversion de tons)
   c = c * uGain + uLift * (1.0 - clamp(c, 0.0, 1.0));
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -64,6 +115,10 @@ export class Post {
     this.levels = o.levels || 5;
     const rtO = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.rt = new THREE.WebGLRenderTarget(4, 4, { ...rtO, depthBuffer: true, samples: o.msaa || 0 });
+    // profondeur lisible (mise au point des ralentis)
+    if (o.depth !== false) { this.rt.depthTexture = new THREE.DepthTexture(4, 4); this.rt.depthTexture.type = THREE.UnsignedIntType; }
+    this.dofA = new THREE.WebGLRenderTarget(4, 4, rtO); this.dofB = new THREE.WebGLRenderTarget(4, 4, rtO); this.dofC = new THREE.WebGLRenderTarget(4, 4, rtO);
+    this.streakRT = new THREE.WebGLRenderTarget(4, 4, rtO);
     this.mips = [];
     for (let i = 0; i < this.levels; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, rtO));
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -73,11 +128,19 @@ export class Post {
     this.mPre = mat(PREFILTER, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThr: { value: o.threshold ?? 1.0 }, uKnee: { value: .5 } });
     this.mDown = mat(DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.mUp = mat(UP, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uW: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
+    this.mStreak = mat(STREAK, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
+    this.mDisc = mat(DISC, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uRot: { value: 0 } });
+    this.mDown4 = mat(DOWN4, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.uC = {
       tScene: { value: this.rt.texture }, tBloom: { value: this.mips[0].texture }, uBloom: { value: o.bloom ?? .6 }, uSat: { value: 1.08 }, uContrast: { value: 1.04 },
-      uLift: { value: new THREE.Vector3(0, 0, 0) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uVig: { value: .28 }, uTime: { value: 0 }, uGrain: { value: .012 }, uRes: { value: new THREE.Vector2(1, 1) }, uFlash: { value: 0 }
+      uLift: { value: new THREE.Vector3(0, 0, 0) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uVig: { value: .28 }, uTime: { value: 0 }, uGrain: { value: .012 }, uRes: { value: new THREE.Vector2(1, 1) }, uFlash: { value: 0 },
+      uSharp: { value: o.sharp ?? .3 }, uCA: { value: o.ca ?? .012 }, tStreak: { value: this.streakRT.texture }, uStreak: { value: 0 }, uStreakCol: { value: new THREE.Color('#9fc2ff') },
+      tDepth: { value: this.rt.depthTexture || null }, tBlur: { value: this.dofB.texture }, uDof: { value: 0 }, uFocus: { value: 10 }, uNear: { value: .5 }, uFar: { value: 1000 }
     };
+    this.dofAmt = 0;
     this.mComp = mat(COMPOSITE, this.uC, { toneMapped: true });
+    const U = this.uC;
+    this.mDofDown = mat(DOFDOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, tDepth: U.tDepth, uNear: U.uNear, uFar: U.uFar, uFocus: U.uFocus });
     this.quad = new THREE.Mesh(tri, this.mPre); this.quad.frustumCulled = false;
     this.scene = new THREE.Scene(); this.scene.add(this.quad);
     this.w = this.h = 0;
@@ -91,7 +154,10 @@ export class Post {
     if (g.vig !== undefined) u.uVig.value = g.vig;
     if (g.bloom !== undefined) u.uBloom.value = g.bloom;
     if (g.thr !== undefined) this.mPre.uniforms.uThr.value = g.thr;
+    if (g.streak !== undefined) this.uC.uStreak.value = g.streak;
   }
+  // mise au point (distance en mètres) et force du flou ; 0 = pas de profondeur de champ
+  dof(focus, amount) { this.uC.uFocus.value = focus; this.dofAmt = this.rt.depthTexture ? amount : 0; }
   setSize(w, h) {
     w = Math.max(4, Math.floor(w)); h = Math.max(4, Math.floor(h));
     if (w === this.w && h === this.h) return;
@@ -99,6 +165,10 @@ export class Post {
     this.rt.setSize(w, h);
     let mw = w, mh = h;
     for (const m of this.mips) { mw = Math.max(2, mw >> 1); mh = Math.max(2, mh >> 1); m.setSize(mw, mh); }
+    if (this.rt.depthTexture) { this.rt.depthTexture.image.width = w; this.rt.depthTexture.image.height = h; }
+    this.dofA.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1));
+    this.dofB.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); this.dofC.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2));
+    this.streakRT.setSize(Math.max(2, w >> 3), Math.max(2, h >> 3));
     this.uC.uRes.value.set(w, h);
   }
   _pass(mat, src, dst) {
@@ -117,7 +187,18 @@ export class Post {
     r.setRenderTarget(this.mips[0]); r.clear(true, false, false);
     this._pass(this.mPre, this.rt, this.mips[0]);
     for (let i = 1; i < this.mips.length; i++) { r.setRenderTarget(this.mips[i]); r.clear(true, false, false); this._pass(this.mDown, this.mips[i - 1], this.mips[i]); }
+    // traînées : à partir du niveau 1/8 avant la remontée
+    if (this.uC.uStreak.value > 0 && this.mips.length > 2) this._pass(this.mStreak, this.mips[2], this.streakRT);
     for (let i = this.mips.length - 1; i > 0; i--) { this.mUp.uniforms.uW.value = i === this.mips.length - 1 ? 1 : .9; this._pass(this.mUp, this.mips[i], this.mips[i - 1]); }
+    // profondeur de champ : image réduite puis floutée
+    const u = this.uC;
+    u.uDof.value += (this.dofAmt - u.uDof.value) * .12; if (u.uDof.value < .01 && this.dofAmt === 0) u.uDof.value = 0;
+    if (u.uDof.value > 0) {
+      u.uNear.value = cam.near; u.uFar.value = cam.far;
+      this._pass(this.mDofDown, this.rt, this.dofA); this._pass(this.mDown4, this.dofA, this.dofB);
+      this.mDisc.uniforms.uRot.value = .26; this._pass(this.mDisc, this.dofB, this.dofC);
+      this.mDisc.uniforms.uRot.value = 0; this._pass(this.mDisc, this.dofC, this.dofB);
+    }
     // image finale
     this.uC.uTime.value = t;
     this.quad.material = this.mComp;
@@ -127,7 +208,9 @@ export class Post {
   }
   dispose() {
     this.rt.dispose(); for (const m of this.mips) m.dispose();
-    for (const m of [this.mPre, this.mDown, this.mUp, this.mComp]) m.dispose();
+    if (this.rt.depthTexture) this.rt.depthTexture.dispose();
+    for (const t of [this.dofA, this.dofB, this.dofC, this.streakRT]) t.dispose();
+    for (const m of [this.mPre, this.mDown, this.mUp, this.mComp, this.mStreak, this.mDisc, this.mDown4, this.mDofDown]) m.dispose();
     this.quad.geometry.dispose();
   }
 }
