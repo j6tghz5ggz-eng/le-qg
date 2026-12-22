@@ -19,7 +19,7 @@ export const DIFFS = [
 const MATE_AI = DIFFS[4];
 // effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
-const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey'];
+const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump'];
 
 // consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
 export const SHOUTS = {
@@ -49,6 +49,8 @@ export class Match {
     this.diff = DIFFS[clamp(cfg.difficulty ?? 4, 0, DIFFS.length - 1)];
     this.assist = cfg.assist ?? 1; // aide aux passes 0..1
     this.autoSwitch = cfg.autoSwitch ?? true;
+    this.chase = cfg.chase ?? true; // sans joystick, le joueur contrôlé part de lui-même sur le ballon
+    this.refMul = [.5, 1, 1.5][clamp(cfg.referee ?? 1, 0, 2)]; // arbitre permissif, normal ou strict
     this.knockout = !!cfg.knockout;
     this.events = [];
     this.log = [];
@@ -549,10 +551,12 @@ export class Match {
     // décision de tacle
     if (this.time < pl.ai.next) return;
     pl.ai.next = this.time + ai.react * (1 + this.r() * .8);
+    const rel = this._tkRel(pl, own);
     if (d < 1.6) {
-      const chance = .35 * ai.tackle * (pl.A.tac / 80) * ((t.tac.pressing + 50 + 35 * this._oh(pl, 'presse')) / 100);
+      // un défenseur sensé évite de tacler dans le dos : il se replace d'abord
+      const chance = .35 * ai.tackle * (pl.A.tac / 80) * ((t.tac.pressing + 50 + 35 * this._oh(pl, 'presse')) / 100) * (rel < 1 ? .25 : 1);
       if (this.r() < chance) this._tackle(pl);
-    } else if (d < 3.2 && own.spd > 4 && this.r() < .07 * ai.tackle * (pl.A.tac / 80)) {
+    } else if (d < 3.2 && own.spd > 4 && rel > 1.1 && this.r() < .07 * ai.tackle * (pl.A.tac / 80)) {
       const ang = Math.atan2(own.y + own.vy * .3 - pl.y, own.x + own.vx * .3 - pl.x);
       pl.face = ang; this._slide(pl);
     }
@@ -896,8 +900,32 @@ export class Match {
     c.sprint = B.sprint.held && sm > 0;
     c.jockey = !att && B.skill.held;
     const autoRecv = !hasBall && b.passTo === c && !own && sm < .2;
+    const free = c.act !== 'slide' && c.act !== 'fall' && c.act !== 'dive';
+    // aide à la course : joystick lâché, le joueur reste prêt et part sur le ballon
+    let chased = false;
+    if (!autoRecv && this.chase && free && sm < .2 && !hasBall && this.phase === 'play' && !b.hands) {
+      const pro = this.mode === 'pro';
+      if (!own && !(b.passTo && b.passTo.ti === c.ti && b.passTo !== c)) {
+        const it = this.intercept(c);
+        // en carrière joueur, on n'y va que si on est (presque) le plus rapide de l'équipe sur le ballon
+        let mine = !pro || it.t < 1.5;
+        if (!mine) { let best = 1e9; for (const p of this.teams[c.ti].pl) if (p !== c && !p.sent && p.role !== 'G') best = Math.min(best, this.intercept(p).t); mine = it.t <= best + .3; }
+        if (mine) { const d = hyp(it.x - c.x, it.y - c.y); this._goTo(c, it.x, it.y, d > 6 ? 1 : .85); chased = true; }
+      } else if (own && own.ti !== c.ti) {
+        const d = hyp(own.x - c.x, own.y - c.y);
+        if (!pro || d < 12) {
+          // on se place entre le porteur et notre but, puis on le contient
+          const gx = -this.teams[c.ti].dir * P.HL, dg = hyp(gx - own.x, -own.y) || 1;
+          const tx = own.x + (gx - own.x) / dg * 1.3 + own.vx * .25, ty = own.y + (-own.y) / dg * 1.3 + own.vy * .25;
+          this._goTo(c, tx, ty, d > 5 ? .95 : .7);
+          if (d < 4) { c.jockey = true; c.faceTo = Math.atan2(own.y - c.y, own.x - c.x); }
+          chased = true;
+        }
+      }
+    }
     if (autoRecv) { const it = this.intercept(c); this._goTo(c, it.x, it.y, 1); }
-    else if (c.act !== 'slide' && c.act !== 'fall' && c.act !== 'dive') {
+    else if (chased) { /* déplacement déjà réglé par l'aide à la course */ }
+    else if (free) {
       let v = c.sprint ? c.maxSpd : c.maxSpd * (c.jockey ? .5 : .72);
       c.dvx = sx * v * sm; c.dvy = sy * v * sm;
       if (c.jockey && own) c.faceTo = Math.atan2(own.y - c.y, own.x - c.x);
@@ -922,7 +950,12 @@ export class Match {
       return;
     }
     if (!own && !att && this.mode === 'team' && (B.pass.down || B.switch.down)) { this._setCtrl(this._bestSwitch(sx, sy)); return; }
-    if (!own && !att && (B.shoot.down) && !c.act && c.cd <= 0 && hyp(c.x - b.x, c.y - b.y) < 2.5) { this._slide(c); return; }
+    // ballon disputé : tir = tacle debout (on pique le ballon), centre = tacle glissé
+    if (!own && !att && !c.act && c.cd <= 0) {
+      const db = hyp(c.x - b.x, c.y - b.y);
+      if (B.shoot.down && db < 2.5) { this._tackle(c); return; }
+      if (B.lob.down && db < 3.5) { c.face = sm ? Math.atan2(sy, sx) : Math.atan2(b.y - c.y, b.x - c.x); this._slide(c); return; }
+    }
     // attaque : charge puis frappe
     if (hasBall && B.skill.down && sm > 0 && !B.shoot.held) {
       const rel = angDiff(c.face, Math.atan2(sy, sx));
@@ -1217,28 +1250,82 @@ export class Match {
     const will = this.r() < p;
     this.save = { gk, t0: this.time, react, ix, iy, iz, tHit, will, onTarget, done: false, shooter };
   }
+  // tacle debout : le défenseur tend la jambe vers le ballon ; le contact se règle un instant plus tard (_standHit)
   _tackle(pl) {
-    const b = this.ball, own = b.owner;
-    pl.act = 'tackle'; pl.actT = 0; pl.actDur = .45; pl.cd = .5;
-    if (!own || own.ti === pl.ti) { return; }
-    const d = hyp(own.x - pl.x, own.y - pl.y);
+    const b = this.ball;
+    pl.act = 'tackle'; pl.actT = 0; pl.actDur = .42; pl.cd = .45; pl.tkDone = false; pl.tkStart = this.time;
+    const tx = b.x - pl.x, ty = b.y - pl.y, d = hyp(tx, ty);
+    if (d < 4) {
+      pl.face = Math.atan2(ty, tx);
+      // petite fente vers le ballon
+      const lv = Math.min(2.6, d * 1.6);
+      pl.vx = pl.vx * .6 + Math.cos(pl.face) * lv; pl.vy = pl.vy * .6 + Math.sin(pl.face) * lv;
+    }
+  }
+  // position du défenseur par rapport au porteur : 0 = dans son dos, π = face à face
+  _tkRel(pl, own) {
+    const dirO = own.spd > 1.5 ? Math.atan2(own.vy, own.vx) : own.face;
+    return Math.abs(angDiff(dirO, Math.atan2(own.y - pl.y, own.x - pl.x)));
+  }
+  _standHit(pl) {
+    const b = this.ball, own = b.owner, R = this.refMul;
+    const reach = .95 + tv(pl, 'mur', .15, 0) + (pl.A.tac - 60) / 400;
+    const fx = pl.x + Math.cos(pl.face) * .55, fy = pl.y + Math.sin(pl.face) * .55; // pied tendu
+    const db = hyp(b.x - fx, b.y - fy);
+    const clean = 1.25 - pl.A.tac / 200; // un bon défenseur fait moins de fautes
+    if (!own) {
+      if (b.hands) return;
+      // ballon libre : on le touche du bout du pied
+      if (db < reach && b.z < .7) {
+        const bs = hyp(b.vx, b.vy);
+        if (bs < 7 && this.r() < .55 + pl.A.ctl / 250) { if (b.lk && b.lk.pl.ti !== pl.ti) pl.s.ic++; this._gainBall(pl); }
+        else {
+          const a = pl.face + this.r.gauss() * .5;
+          b.vx = Math.cos(a) * 4; b.vy = Math.sin(a) * 4; b.vz = .3; b.last = pl; b.passTo = null;
+          if (b.lk && b.lk.pl.ti !== pl.ti) pl.s.ic++;
+          b.lk = null;
+        }
+        return;
+      }
+      // tacle en retard : le ballon était déjà parti quand le défenseur s'est lancé
+      const lk = b.lk, ex = lk && lk.pl;
+      if (ex && ex.ti !== pl.ti && !ex.sent && lk.t < pl.tkStart - .05 && this.time - lk.t < .4 && hyp(ex.x - fx, ex.y - fy) < .7 && this.r() < .3 * clean * R) this._foul(pl, ex, false, 'retard');
+      else pl.stun = .3;
+      return;
+    }
+    if (own.ti === pl.ti || b.hands) return;
+    const rel = this._tkRel(pl, own);
+    const behind = rel < 1, side = !behind && rel < 1.9;
+    // le porteur protège le ballon : son corps est entre le défenseur et le ballon
+    const shield = hyp(b.x - pl.x, b.y - pl.y) > hyp(own.x - pl.x, own.y - pl.y) + .2;
+    const dp = hyp(own.x - fx, own.y - fy);
     pl.face = Math.atan2(own.y - pl.y, own.x - pl.x);
-    if (d > 2.1 || b.hands) { pl.stun = .3; return; }
-    const behind = Math.abs(angDiff(own.face, pl.face)) < 1.1; // on arrive dans le dos
-    let p = .42 + (pl.A.tac - own.A.dri) / 110 + (tv(pl, 'mur', .12, 0)) + (pl.jockey ? .08 : 0) - (own.evade > 0 ? .35 + own.p.sm * .04 : 0) - (tv(own, 'technique', .06, 0));
-    p -= Math.max(0, d - 1.2) * .25;
-    const foulP = behind ? .5 : .08 + Math.max(0, -p) * .2;
-    if (this.r() < foulP * (pl.A.tac > 80 ? .6 : 1)) { this._foul(pl, own, false); return; }
-    if (this.r() < p) {
-      pl.s.tk++; this.teams[pl.ti].st.tk++;
-      if (this.r() < .35 + pl.A.ctl / 300) this._gainBall(pl);
-      else { const a = pl.face + this.r.gauss() * .6; b.owner = null; b.vx = Math.cos(a) * 4.5; b.vy = Math.sin(a) * 4.5; b.vz = .5; b.last = pl; b.passTo = null; own.cd = .45; }
-      own.stun = .25;
-      this.emit('tackle');
-    } else { pl.stun = .55; own.s.drb++; }
+    if (db <= reach) {
+      const p = .6 + (pl.A.tac - own.A.dri) / 110 + tv(pl, 'mur', .12, 0) + (pl.jockey ? .08 : 0)
+        - (own.evade > 0 ? .35 + own.p.sm * .04 : 0) - tv(own, 'technique', .06, 0)
+        - (behind ? .22 : side ? .06 : 0) - (shield ? .2 : 0);
+      if (this.r() < p) {
+        pl.s.tk++; this.teams[pl.ti].st.tk++;
+        if (this.r() < .35 + pl.A.ctl / 300) this._gainBall(pl);
+        else { const a = pl.face + this.r.gauss() * .6; b.owner = null; b.vx = Math.cos(a) * 4.5; b.vy = Math.sin(a) * 4.5; b.vz = .5; b.last = pl; b.passTo = null; b.lk = null; own.cd = .45; }
+        // petit contact : le porteur est déséquilibré, sans faute
+        own.stun = .3; own.vx *= .5; own.vy *= .5;
+        if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .35; }
+        this.emit('tackle');
+        return;
+      }
+      // tacle raté : la faute n'arrive que si le défenseur était mal placé
+      if (dp < .9 && this.r() < (behind ? .2 : shield ? .1 : .015) * clean * R) { this._foul(pl, own, false, behind ? 'dos' : shield ? 'masque' : ''); return; }
+      pl.stun = .4; own.s.drb++;
+    } else if (dp < .85) {
+      // la jambe arrive sur l'homme et pas sur le ballon
+      if (this.r() < (behind ? .3 : shield ? .2 : side ? .08 : .04) * clean * R) { this._foul(pl, own, false, behind ? 'dos' : shield ? 'masque' : 'homme'); return; }
+      pl.stun = .35; own.vx *= .8; own.vy *= .8;
+      if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .3; }
+    } else pl.stun = .3; // dans le vide
   }
   _slide(pl) {
-    pl.act = 'slide'; pl.actT = 0; pl.actDur = .75; pl.cd = .9;
+    pl.act = 'slide'; pl.actT = 0; pl.actDur = .75; pl.cd = .9; pl.tkStart = this.time;
     const v = Math.max(pl.spd, 6.5) * (tv(pl, 'glissade', 1.15, 1));
     pl.slideV = { x: Math.cos(pl.face) * v, y: Math.sin(pl.face) * v };
     pl.slideHit = false;
@@ -1405,6 +1492,13 @@ export class Match {
   }
   _contacts() {
     const b = this.ball;
+    // tacle debout : la jambe arrive au milieu du geste
+    for (const pl of this.players) {
+      if (pl.sent || pl.act !== 'tackle' || pl.tkDone || pl.actT < .1) continue;
+      pl.tkDone = true;
+      this._standHit(pl);
+      if (this.phase !== 'play') return;
+    }
     // tacle glissé : contact
     for (const pl of this.players) {
       if (pl.sent || pl.act !== 'slide' || pl.slideHit || pl.actT > .6) continue;
@@ -1415,15 +1509,26 @@ export class Match {
         const dp = hyp(own.x - fx, own.y - fy);
         if (db < 1 || dp < .8) {
           pl.slideHit = true;
-          const behind = Math.abs(angDiff(own.face, pl.face)) < 1;
-          const ballFirst = db < dp + .25;
-          let ok = ballFirst && this.r() < .55 + (pl.A.tac - own.A.dri) / 120 + (tv(pl, 'glissade', .15, 0)) - (own.evade > 0 ? .3 : 0);
-          if (!ok && (dp < .8) && (behind || this.r() < .55)) { this._foul(pl, own, true); return; }
-          if (ok) {
-            const a = pl.face + this.r.gauss() * .5;
-            b.owner = null; b.vx = Math.cos(a) * 7; b.vy = Math.sin(a) * 7; b.vz = .8; b.last = pl; b.passTo = null; b.lk = null;
-            own.act = 'fall'; own.actT = 0; own.actDur = .7; own.cd = .6;
-            pl.s.tk++; this.teams[pl.ti].st.tk++; this.emit('tackle');
+          const rel = this._tkRel(pl, own), behind = rel < 1, side = !behind && rel < 1.9;
+          const ballFirst = db < 1 && db < dp + .25;
+          const clean = (1.25 - pl.A.tac / 200) * tv(pl, 'glissade', .7, 1) * this.refMul;
+          if (ballFirst) {
+            // le pied touche d'abord le ballon : tacle propre, même si le porteur tombe
+            const ok = this.r() < .74 + (pl.A.tac - own.A.dri) / 120 + tv(pl, 'glissade', .12, 0) - (own.evade > 0 ? .3 : 0) - (behind ? .15 : 0);
+            if (ok) {
+              const a = pl.face + this.r.gauss() * .5;
+              b.owner = null; b.vx = Math.cos(a) * 7; b.vy = Math.sin(a) * 7; b.vz = .8; b.last = pl; b.passTo = null; b.lk = null;
+              own.act = 'fall'; own.actT = 0; own.actDur = .7; own.cd = .6;
+              pl.s.tk++; this.teams[pl.ti].st.tk++; this.emit('tackle');
+            } else if (dp < .7 && this.r() < (behind ? .35 : .08) * clean) { this._foul(pl, own, true, behind ? 'dos' : ''); return; }
+            else own.s.drb++;
+          } else if (dp < .8) {
+            // le porteur saute par-dessus la jambe
+            if (own.evade > 0 || this.r() < .1 + own.A.dri / 500) { own.s.drb++; continue; }
+            if (this.r() < (behind ? .75 : side ? .4 : .25) * clean) { this._foul(pl, own, true, behind ? 'dos' : 'homme'); return; }
+            // contact léger : il trébuche mais garde le ballon
+            own.vx *= .6; own.vy *= .6;
+            if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .35; }
           }
         }
       } else if (!own && db < .9 && b.z < .6 && pl.cd <= .5) {
@@ -1433,6 +1538,13 @@ export class Match {
         b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.vz = .4; b.last = pl; b.passTo = null;
         if (b.lk && b.lk.pl.ti !== pl.ti) pl.s.ic++;
         b.lk = null;
+      } else if (!own && !pl.slideHit && b.lk && b.lk.pl.ti !== pl.ti && b.lk.t < pl.tkStart - .05 && this.time - b.lk.t < .5) {
+        // glissé en retard sur le joueur qui vient de passer ou tirer
+        const ex = b.lk.pl;
+        if (!ex.sent && hyp(ex.x - fx, ex.y - fy) < .75) {
+          pl.slideHit = true;
+          if (this.r() < .55 * (1.25 - pl.A.tac / 200) * tv(pl, 'glissade', .7, 1) * this.refMul) { this._foul(pl, ex, true, 'retard'); return; }
+        }
       }
     }
     if (b.owner) {
@@ -1625,7 +1737,7 @@ export class Match {
     this.phase = 'setpiece';
     this._setPiece(type, ti, x, y);
   }
-  _foul(off, vic, slide) {
+  _foul(off, vic, slide, why = '') {
     const b = this.ball;
     const t = this.teams[off.ti];
     off.s.fo++; t.st.fo++;
@@ -1639,12 +1751,19 @@ export class Match {
     const dGoal = hyp(gx - vic.x, vic.y);
     const lastMan = this.active(t).filter(p => p.role !== 'G' && this.N(vt, p.x) > this.N(vt, vic.x)).length === 0;
     let card = null;
-    const behind = Math.abs(angDiff(vic.face, off.face)) < 1;
-    if (lastMan && dGoal < 30 && this.r() < .7) card = 'red';
-    else if (this.r() < (slide ? (behind ? .55 : .25) : (behind ? .25 : .08))) card = 'yellow';
-    else if (slide && behind && this.r() < .05) card = 'red';
+    const behind = why === 'dos' || Math.abs(angDiff(vic.face, off.face)) < 1;
+    const R = this.refMul;
+    // occasion nette annulée : dernier défenseur, attaquant lancé vers le but
+    const dogso = lastMan && dGoal < 30 && Math.cos(Math.atan2(-vic.y, gx - vic.x) - vic.face) > .3;
+    if (dogso && this.r() < (slide ? .55 : .3) * Math.min(1, R)) card = 'red';
+    else if (dogso || this.r() < Math.min(.9, (slide ? (behind ? .45 : why === 'retard' ? .3 : .14) : (behind ? .18 : why === 'retard' ? .15 : .03)) * R)) card = 'yellow';
+    else if (slide && behind && this.r() < .03 * R) card = 'red';
     this.emit('foul', { off: off.name });
-    this.say('Faute de ' + off.name + ' sur ' + vic.name + '.');
+    this.say(why === 'dos' ? off.name + ' arrive dans le dos de ' + vic.name + ' : faute.'
+      : why === 'retard' ? off.name + ' arrive en retard sur ' + vic.name + ' : faute.'
+      : why === 'masque' ? off.name + ' passe à travers ' + vic.name + ' pour chercher le ballon : faute.'
+      : why === 'homme' ? off.name + ' prend l\'homme sans toucher le ballon : faute.'
+      : 'Faute de ' + off.name + ' sur ' + vic.name + '.');
     if (card === 'yellow') {
       off.yc++; off.s.yc++; t.st.yc++;
       if (off.yc >= 2) { card = 'red'; this.say('Deuxième jaune pour ' + off.name + ' : expulsé !', 'card'); }
@@ -1657,7 +1776,7 @@ export class Match {
       this._sendOff(off);
     }
     // blessure
-    if (this.r() < (slide ? .05 : .02)) {
+    if (this.r() < (slide ? (behind ? .04 : .015) : .005)) {
       vic.inj = true; vic.injW = this.r.int(1, 5);
       this.say(vic.name + ' se tient la cheville, il semble touché.', 'inj');
       this.emit('injury', { name: vic.name, ti: vic.ti, id: vic.id });

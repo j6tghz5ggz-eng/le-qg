@@ -566,6 +566,88 @@ export class Renderer3D {
 
   // ---------- caméra ----------
   setCamera(mode) { this.camMode = mode; }
+  // géométrie de chaque caméra : centre (cx, cy) sur le terrain et recul z (1 = cadrage normal)
+  _rig(mode, cx, cy, z, asp) {
+    const m = this.m;
+    // au-delà du cadrage normal (z > 1), on recule un peu et on ouvre surtout l'objectif, comme un plan large à la télé
+    const ex = Math.max(0, z - 1), zr = Math.min(1, z) + ex * .45, wide = 1 + ex * .6;
+    if (mode === 'large') {
+      let fov = 34; if (asp < 1) fov *= 1.5;
+      return { look: W(cx * .55, cy * .25, 0), pos: W(cx * .42, -P.HW - 62 * zr, 42 * zr), fov: Math.min(70, fov * wide) };
+    }
+    if (mode === 'vert') {
+      // portrait à plusieurs : caméra haute derrière notre but, la longueur du terrain suit la hauteur de l'écran
+      const d = m.teams[m.hs]?.dir || 1;
+      return { look: W(cx - d * 2, cy * .9, 0), pos: W(cx - d * 30 * zr, cy * .8, 30 * zr), fov: Math.min(95, 52 * wide) };
+    }
+    if (mode === 'derriere') {
+      const d = m.teams[m.hs]?.dir || 1;
+      return { look: W(cx + d * 12, cy * .9, 0), pos: W(cx - d * 26 * zr, cy * .85, 15 * zr), fov: Math.min(80, 46 * wide) };
+    }
+    // télé et proche : recul et hauteur proportionnels au zoom
+    const dist = 21 * zr, h = 7 + 10.5 * zr;
+    const lim = P.HL - 10 - 6 * Math.min(1, z);
+    const tx = Math.max(-lim, Math.min(lim, cx));
+    let fov = 25; if (asp < 1.5) fov *= Math.min(1.7, 1.5 / Math.max(.5, asp));
+    return { look: W(tx, cy * .78 - 1, 0), pos: W(tx * .9, cy * .55 - P.HW - dist, h), fov: Math.min(asp < 1 ? 100 : 75, fov * wide) };
+  }
+  _fitCam(dt, mode, V, asp) {
+    const m = this.m, b = V.ball, mb = m.ball;
+    // zoom voulu selon le ballon
+    const close = mode === 'proche';
+    let zb = close ? .45 : 1;
+    if (mode === 'tv' || mode === 'proche') {
+      const ax = Math.abs(b.x);
+      const att = Math.max(0, Math.min(1, (ax - 22) / 18)); // près des surfaces : plus serré
+      zb *= 1.08 - att * .22;
+      const sp = Math.hypot(mb.vx || 0, mb.vy || 0);
+      if ((b.z || 0) > 2.5 || sp > 17) zb *= 1.18; // ballon long ou aérien : on élargit
+      const st = m.phase === 'setpiece' && m.sp ? m.sp.type : '';
+      if (st === 'corner') zb = (close ? .5 : .82);
+      else if (st === 'goalkick' || st === 'kickoff') zb *= 1.12;
+      if (m.phase === 'goal' || m.phase === 'half' || m.phase === 'end') zb *= 1.1;
+    }
+    // points à garder dans le cadre : ballon et joueurs contrôlés par des humains
+    const pts = [[b.x, b.y, Math.max(.2, b.z || 0)]];
+    let sx = b.x * 1.4, sy = b.y * 1.4, n = 1.4;
+    if (!V.replay) for (const u of m.users || []) {
+      const c = u.ctrl; if (!c || c.sent) continue;
+      pts.push([c.x, c.y, 0], [c.x, c.y, 2]);
+      sx += c.x; sy += c.y; n++;
+    }
+    let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+    for (const p of pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); }
+    // centre : milieu du groupe, tiré vers le ballon
+    let cx = n > 1.4 ? (minx + maxx) * .3 + sx / n * .7 : b.x, cy = n > 1.4 ? (miny + maxy) * .3 + sy / n * .7 : b.y;
+    // centre lissé pour éviter les à-coups quand on change de joueur
+    if (this._fc === undefined || this._fcMode !== mode) { this._fcx = cx; this._fcy = cy; this._fz = zb; this._fcMode = mode; this._fc = 1; }
+    const kc = 1 - Math.pow(.05, dt);
+    this._fcx += (cx - this._fcx) * kc; this._fcy += (cy - this._fcy) * kc;
+    cx = this._fcx; cy = this._fcy;
+    // plus petit recul (≥ zoom voulu) qui garde tous les points dans le cadre
+    const fc = this._fcam || (this._fcam = new THREE.PerspectiveCamera(25, 1, .5, 900));
+    const v = this._fv || (this._fv = new THREE.Vector3());
+    const fits = z => {
+      const r = this._rig(mode, cx, cy, z, asp);
+      fc.fov = r.fov; fc.aspect = asp; fc.position.copy(r.pos); fc.lookAt(r.look); fc.updateProjectionMatrix(); fc.updateMatrixWorld();
+      for (const p of pts) {
+        v.copy(W(p[0], p[1], p[2])).project(fc);
+        if (v.z > 1 || Math.abs(v.x) > .84 || v.y > .7 || v.y < -.86) return false;
+      }
+      return true;
+    };
+    let z = zb;
+    if (pts.length > 1 && !fits(zb)) {
+      let lo = zb, hi = Math.max(zb * 2, asp < 1 ? 12 : 5);
+      for (let it = 0; it < 7; it++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+      z = hi;
+    }
+    // on recule vite pour ne perdre personne, on revient doucement
+    const kz = 1 - Math.pow(z > this._fz ? .08 : .5, dt);
+    this._fz += (z - this._fz) * kz;
+    if (mode === 'derriere' || mode === 'vert') { const d = m.teams[m.hs]?.dir || 1; this.camYaw = d > 0 ? -Math.PI / 2 : Math.PI / 2; }
+    return this._rig(mode, cx, cy, this._fz, asp);
+  }
   _camera(dt, V) {
     const m = this.m, b = V.ball;
     const asp = this.cv.clientWidth / Math.max(1, this.cv.clientHeight);
@@ -579,20 +661,10 @@ export class Renderer3D {
     let pos, look, fov = 30;
     const bx = b.x, by = b.y;
     this.camYaw = 0;
-    if (mode === 'tv' || mode === 'proche') {
-      const close = mode === 'proche';
-      const tx = Math.max(-P.HL + (close ? 14 : 18), Math.min(P.HL - (close ? 14 : 18), bx));
-      const h = close ? 12 : 17, dist = close ? 9 : 21;
-      look = W(tx, by * .78 - 1, 0);
-      pos = W(tx * .9, by * .55 - P.HW - dist, h);
-      fov = close ? 25 : 25;
-      if (asp < 1.5) fov *= Math.min(1.7, 1.5 / Math.max(.5, asp));
-    } else if (mode === 'large') {
-      look = W(bx * .55, by * .25, 0); pos = W(bx * .42, -P.HW - 62, 42); fov = 34; if (portrait) fov *= 1.5;
-    } else if (mode === 'derriere') {
-      const d = m.teams[m.hs]?.dir || 1;
-      look = W(bx + d * 12, by * .9, 0); pos = W(bx - d * 26, by * .85, 15); fov = 46;
-      this.camYaw = d > 0 ? -Math.PI / 2 : Math.PI / 2;
+    if ((mode === 'tv' || mode === 'large') && asp < .8 && (m.users?.filter(u => u.ctrl).length || 0) > 1) mode = 'vert';
+    if (mode === 'tv' || mode === 'proche' || mode === 'large' || mode === 'derriere' || mode === 'vert') {
+      // caméra qui zoome selon le ballon et garde tous les joueurs humains à l'écran
+      ({ pos, look, fov } = this._fitCam(dt, mode, V, asp));
     } else if (mode === 'pro') {
       const c = m.ctrl, d = m.teams[m.hs].dir;
       const ax = c.x * .6 + bx * .4, ay = c.y * .6 + by * .4;
@@ -658,7 +730,14 @@ export class Renderer3D {
       if (leftFoot) { thL = swing; knL = back > 0 ? 1.3 * back : .1; thR = -.15; knR = .2; } else { thR = swing; knR = back > 0 ? 1.3 * back : .1; thL = -.15; knL = .2; }
       armOut = .6; shL = -.3; shR = -.3; lean = -.05;
     } else if (act === 'tackle') {
-      thR = -1.0; knR = .1; thL = .3; knL = .8; hipsDrop = .15; lean = .35; armOut = .5;
+      // la jambe se tend vers le ballon puis revient
+      const e = k < .28 ? k / .28 : k < .7 ? 1 : (1 - k) / .3;
+      if (leftFoot) { thL = -1.05 * e; knL = .1; thR = .3 * e; knR = .8 * e; } else { thR = -1.05 * e; knR = .1; thL = .3 * e; knL = .8 * e; }
+      hipsDrop = .17 * e; lean = .1 + .28 * e; armOut = .3 + .35 * e; shL = .4 * e; shR = .4 * e;
+    } else if (act === 'bump') {
+      // petit contact : déséquilibre, bras écartés
+      const j = Math.sin(k * Math.PI);
+      lean = -.22 * j; roll = (pl.id & 1 ? .18 : -.18) * j; armOut = .3 + .6 * j; elb = -.25;
     } else if (act === 'slide') {
       const e = Math.min(1, pl.actT / .12);
       hipsDrop = .68 * e; lean = -1.15 * e; thR = -1.45 * e; knR = 0; thL = -.5 * e; knL = 1.7 * e; armOut = .9; shL = -1; shR = .4;

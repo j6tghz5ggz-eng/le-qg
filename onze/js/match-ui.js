@@ -143,6 +143,9 @@ export async function startMatch(cfg, ctx) {
   cfg.difficulty = cfg.difficulty ?? S.diff;
   cfg.assist = cfg.assist ?? S.assist;
   cfg.autoSwitch = cfg.autoSwitch ?? S.autoSwitch;
+  cfg.referee = cfg.referee ?? S.ref ?? 1;
+  cfg.chase = cfg.chase ?? S.chase !== false;
+  input.padSwap = !!S.padSwap;
   cfg.replays = cfg.replays ?? S.replays;
   const m = new Match(cfg);
   input.setPlayers(cfg.devs || m.users.map((_, i) => i === 0 ? 'auto' : ['kbR', 'pad1', 'pad2', 'pad3'][i - 1]));
@@ -471,6 +474,23 @@ function resumeGame() {
 }
 $('#pauseBtn').addEventListener('click', () => { if (G && !G.paused && !G.overlay) pauseMenu(); });
 
+// noms des boutons selon la manette : Xbox, Switch, PlayStation
+const PAD_ROWS = [
+  ['A', 'B', '✕', 'Passe', 'Changer de joueur'],
+  ['B', 'A', '○', 'Tir', 'Tacle debout : il pique le ballon avec de petits contacts'],
+  ['X', 'Y', '□', 'Centre / lob', 'Tacle glissé : plus loin, plus risqué'],
+  ['Y', 'X', '△', 'Passe en profondeur', 'Pressing d\'un coéquipier'],
+  ['RT', 'ZR', 'R2', 'Sprint', 'Sprint'],
+  ['LT · RB', 'ZL · R', 'L2 · R1', 'Geste technique', 'Contenir (rester face au porteur)'],
+  ['LB', 'L', 'L1', 'Changer de joueur', 'Changer de joueur'],
+  ['Start', '+', 'Options', 'Pause', 'Pause']
+];
+function padTable() {
+  const k = input.padKind();
+  const col = (i, n) => `<th${k === ['xbox', 'nin', 'ps'][i] ? ' class="on"' : ''}>${n}</th>`;
+  return `<table class="sm pad"><thead><tr>${col(0, 'Xbox')}${col(1, 'Switch')}${col(2, 'PS')}<th>Attaque</th><th>Défense</th></tr></thead><tbody>
+    ${PAD_ROWS.map(r => `<tr><td><span class="kbd">${r[0]}</span></td><td><span class="kbd">${r[1]}</span></td><td><span class="kbd">${r[2]}</span></td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('')}</tbody></table>`;
+}
 export function helpModal(back) {
   modal(`<h2>Commandes</h2>
   <div class="grid">
@@ -478,7 +498,7 @@ export function helpModal(back) {
    <div class="card"><h3>Clavier</h3><table class="sm"><tbody>
     <tr><td><span class="kbd">← ↑ → ↓</span></td><td>Bouger</td></tr>
     <tr><td><span class="kbd">S</span> / <span class="kbd">X</span></td><td>Passe · en défense : changer de joueur</td></tr>
-    <tr><td><span class="kbd">D</span> / <span class="kbd">Espace</span></td><td>Tir · en défense : tacle</td></tr>
+    <tr><td><span class="kbd">D</span> / <span class="kbd">Espace</span></td><td>Tir · en défense : tacle debout</td></tr>
     <tr><td><span class="kbd">W</span></td><td>Passe en profondeur · en défense : pressing</td></tr>
     <tr><td><span class="kbd">A</span></td><td>Centre / lob · en défense : tacle glissé</td></tr>
     <tr><td><span class="kbd">E</span> / <span class="kbd">Maj</span></td><td>Sprint</td></tr>
@@ -486,7 +506,8 @@ export function helpModal(back) {
     <tr><td><span class="kbd">Q</span></td><td>Changer de joueur</td></tr>
     <tr><td><span class="kbd">Échap</span> / <span class="kbd">P</span></td><td>Pause</td></tr></tbody></table>
     <p class="xs mut">Les touches suivent leur position physique : même placement sur AZERTY et QWERTY (Z, Q, A selon ton clavier).</p></div>
-   <div class="card"><h3>Manette</h3><p class="sm">A passe · B tir · X centre · Y profondeur · RT sprint · LT/RB geste · LB changer · Start pause. Une manette par joueur, jusqu'à 4.</p></div>
+   <div class="card"><h3>Manette (disposition classique)</h3>${padTable()}
+    <p class="xs mut">Une manette par joueur, jusqu'à 4. Si A et B sont inversés sur ta manette, change « Boutons de la manette » dans les réglages.</p></div>
    <div class="card"><h3>Clavier à deux</h3><table class="sm"><tbody>
     <tr><td>Joueur de gauche</td><td><span class="kbd">Z Q S D</span> bouger · <span class="kbd">C</span> passe · <span class="kbd">V</span> tir · <span class="kbd">F</span> profondeur · <span class="kbd">R</span> centre · <span class="kbd">Maj</span> sprint · <span class="kbd">E</span> geste · <span class="kbd">A</span> changer</td></tr>
     <tr><td>Joueur de droite</td><td><span class="kbd">Flèches</span> bouger · <span class="kbd">K</span> passe · <span class="kbd">L</span> tir · <span class="kbd">O</span> profondeur · <span class="kbd">I</span> centre · <span class="kbd">Maj droite</span> sprint · <span class="kbd">J</span> geste · <span class="kbd">U</span> changer (ou pavé numérique)</td></tr></tbody></table></div>

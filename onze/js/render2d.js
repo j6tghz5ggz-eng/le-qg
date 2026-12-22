@@ -58,14 +58,30 @@ export class Renderer2D {
     this.t += dt;
     const V = m.viewState(), g = this.g, w = this.cv.clientWidth, h = this.cv.clientHeight;
     const b = V.ball;
-    const view = w < h ? 40 : 58;
-    const scale = this.scale = Math.max(w, h) / view * (V.replay ? 1.4 : 1);
-    const tx = m.mode === 'pro' && m.ctrl ? m.ctrl.x * .5 + b.x * .5 : b.x, ty = m.mode === 'pro' && m.ctrl ? m.ctrl.y * .5 + b.y * .5 : b.y;
+    // zoom selon le ballon : plus serré près des surfaces
+    const att = Math.max(0, Math.min(1, (Math.abs(b.x) - 22) / 18));
+    const view = (w < h ? 40 : 58) * (1.06 - att * .14);
+    let want = Math.max(w, h) / view * (V.replay ? 1.4 : 1);
+    // centre et cadrage : le ballon et tous les joueurs humains restent à l'écran
+    let tx = b.x, ty = b.y;
+    const us = V.replay ? [] : (m.users || []).map(u => u.ctrl).filter(c => c && !c.sent);
+    if (us.length) {
+      let minx = b.x, maxx = b.x, miny = b.y, maxy = b.y, sx = b.x * 1.4, sy = b.y * 1.4;
+      for (const c of us) { minx = Math.min(minx, c.x); maxx = Math.max(maxx, c.x); miny = Math.min(miny, c.y); maxy = Math.max(maxy, c.y); sx += c.x; sy += c.y; }
+      const n = us.length + 1.4;
+      tx = (minx + maxx) * .3 + sx / n * .7; ty = (miny + maxy) * .3 + sy / n * .7;
+      const ex = Math.max(maxx - tx, tx - minx) + 3, ey = Math.max(maxy - ty, ty - miny) + 3;
+      want = Math.min(want, (w / 2 - 30) / ex, (h / 2 - 40) / ey);
+    }
+    want = Math.max(want, Math.min(w / (P.HL * 2 + 16), h / (P.HW * 2 + 12)) * .9);
+    this._sc = this._sc || want;
+    this._sc += (want - this._sc) * (1 - Math.pow(want < this._sc ? .05 : .5, dt));
+    const scale = this.scale = this._sc;
     const k = 1 - Math.pow(.01, dt);
     this.cx += (tx - this.cx) * k; this.cy += (ty - this.cy) * k;
     const hw = w / 2 / scale, hh = h / 2 / scale;
-    this.cx = Math.max(-P.HL - 8 + hw, Math.min(P.HL + 8 - hw, this.cx));
-    this.cy = Math.max(-P.HW - 6 + hh, Math.min(P.HW + 6 - hh, this.cy));
+    this.cx = hw >= P.HL + 8 ? 0 : Math.max(-P.HL - 8 + hw, Math.min(P.HL + 8 - hw, this.cx));
+    this.cy = hh >= P.HW + 6 ? 0 : Math.max(-P.HW - 6 + hh, Math.min(P.HW + 6 - hh, this.cy));
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.fillStyle = '#1b3d1c'; g.fillRect(0, 0, w, h);
     const ps = this.ps, [mx, my] = this.pm;

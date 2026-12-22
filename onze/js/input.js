@@ -17,7 +17,10 @@ const RIGHT = {
   }
 };
 export const LAYOUTS = { kb: SOLO, auto: SOLO, kbL: LEFT, kbR: RIGHT };
+// disposition « classique » par position : bas passe, droite tir / tacle debout, gauche centre / tacle glissé, haut profondeur
 const PADMAP = { 0: 'pass', 1: 'shoot', 2: 'lob', 3: 'through', 7: 'sprint', 6: 'skill', 5: 'skill', 4: 'switch' };
+// certaines manettes Nintendo sont lues par étiquette (A en bas) : on peut inverser A/B et X/Y
+const PADSWAP = { 0: 1, 1: 0, 2: 3, 3: 2 };
 export const USER_COLORS = ['#3da5ff', '#ff4d5e', '#ffd23d', '#45e08a'];
 const blank = () => ({ mx: 0, my: 0, held: {}, taps: {} });
 
@@ -111,6 +114,12 @@ export class Input {
       el.addEventListener('contextmenu', e => e.preventDefault());
     }
   }
+  // type de la première manette branchée, pour afficher les bons noms de boutons
+  padKind() {
+    const p = this.pads()[0]; if (!p) return null;
+    const id = (p.id || '').toLowerCase();
+    return /057e|nintendo|pro controller|joy-con/.test(id) ? 'nin' : /054c|playstation|dualsense|dualshock|wireless controller/.test(id) ? 'ps' : 'xbox';
+  }
   _pad(pad, key, s, held) {
     let mx = 0, my = 0;
     const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
@@ -119,7 +128,7 @@ export class Input {
     const ph = this.padHeld[key] || (this.padHeld[key] = {});
     for (const i in PADMAP) {
       const on = !!pad.buttons[i]?.pressed || (pad.buttons[i]?.value || 0) > .4;
-      const b = PADMAP[i];
+      const b = PADMAP[this.padSwap && PADSWAP[i] !== undefined ? PADSWAP[i] : i];
       if (on && !ph[i]) s.taps[b] = (s.taps[b] || 0) + 1;
       ph[i] = on; if (on) held[b] = true;
     }

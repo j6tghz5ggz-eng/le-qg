@@ -96,6 +96,9 @@ function settingsScreen() {
        <div><div class="mut sm">Durée d'une mi-temps</div>${seg('half', HALVES, S.half)}</div>
        <div><div class="mut sm">Aide aux passes</div>${seg('assist', [[0, 'Manuelle'], [.5, 'Semi'], [1, 'Assistée']], S.assist)}</div>
        <div><div class="mut sm">Changement de joueur auto</div>${seg('autoSwitch', [['1', 'Oui'], ['0', 'Non']], S.autoSwitch ? '1' : '0')}</div>
+       <div><div class="mut sm">Course auto vers le ballon (joystick lâché)</div>${seg('chase', [['1', 'Oui'], ['0', 'Non']], S.chase !== false ? '1' : '0')}</div>
+       <div><div class="mut sm">Boutons de la manette</div>${seg('padSwap', [['0', 'Classique (par position)'], ['1', 'A/B et X/Y inversés']], S.padSwap ? '1' : '0')}</div>
+       <div><div class="mut sm">Arbitre</div>${seg('ref', [[0, 'Permissif'], [1, 'Normal'], [2, 'Strict']], S.ref ?? 1)}</div>
        <div><div class="mut sm">Ralentis après les buts</div>${seg('replays', [['1', 'Oui'], ['0', 'Non']], S.replays ? '1' : '0')}</div>
       </div></div>
     <div class="card"><h3>Mi-temps</h3>
@@ -126,7 +129,7 @@ function settingsScreen() {
     home,
     gfx: v => setS('gfx', v), quality: v => setS('quality', v), amb: v => setS('amb', v), cam: v => setS('cam', v),
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
-    autoSwitch: v => setS('autoSwitch', v === '1'), replays: v => setS('replays', v === '1'),
+    autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', v === '1'), replays: v => setS('replays', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
     shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'),
     locker: v => setS('locker', v), htTalk: v => setS('htTalk', +v),
