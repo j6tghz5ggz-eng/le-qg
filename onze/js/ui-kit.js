@@ -11,12 +11,13 @@ export const fr1 = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR', { mini
 // ---------- réglages ----------
 // aide pour aller au ballon : anciens réglages oui/non -> niveaux 0, 1, 2
 export const chaseLevel = v => v === false ? 0 : v === true || v == null ? 1 : +v;
-const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', meteo: 'auto', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, chase: 1, ref: 1, scenes: true, brawls: 1, refTalk: true, replays: true, sound: true, touch: 'auto', ui: 'auto', shouts: 'on', coachVoice: true, locker: 'always', htTalk: 0, intro: true, seen: false };
+const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', meteo: 'auto', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, chase: 2, cv: 2, ref: 1, scenes: true, brawls: 1, refTalk: true, replays: true, sound: true, touch: 'auto', ui: 'auto', shouts: 'on', coachVoice: true, locker: 'always', htTalk: 0, intro: true, seen: false };
 export const S = (() => {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('onze.settings') || '{}') || {}; } catch (_) { }
   const r = { ...DEF, ...s };
   if (s.diff !== undefined && s.dv !== 2) { r.diff = Math.min(6, (+s.diff || 0) + 2); r.dv = 2; } // deux niveaux plus faciles ajoutés devant
+  if (s.cv !== 2) { r.chase = 2; r.cv = 2; } // l'aide forte pour aller au ballon devient le réglage par défaut (une seule fois)
   return r;
 })();
 export function saveSettings() { try { localStorage.setItem('onze.settings', JSON.stringify(S)); } catch (_) { } }

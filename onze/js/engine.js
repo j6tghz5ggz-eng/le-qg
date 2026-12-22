@@ -13,16 +13,16 @@ const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (
 // marquage (mark) et vitesse pour aller sur les ballons libres (chase).
 // Côté humain (débutants) : bonus de notes (hb), réussite des tacles (hTk), précision (hErr), fautes sifflées (hFoul).
 export const DIFFS = [
-  { n: 'Découverte', react: .78, noise: .62, err: 2.3, boost: -21, press: .18, tackle: .14, shoot: .055, gk: 1.75, runs: .25, mark: .3, chase: .74, hb: 7, hTk: .3, hErr: .6, hFoul: .45 },
-  { n: 'Débutant', react: .62, noise: .5, err: 2, boost: -15, press: .32, tackle: .28, shoot: .038, gk: 1.62, runs: .45, mark: .45, chase: .82, hb: 4, hTk: .2, hErr: .75, hFoul: .6 },
-  { n: 'Amateur', react: .54, noise: .42, err: 1.7, boost: -12, press: .4, tackle: .36, shoot: .03, gk: 1.38, runs: .6, mark: .52, chase: .86, hb: 3, hTk: .15, hErr: .84, hFoul: .72 },
-  { n: 'Semi-pro', react: .43, noise: .33, err: 1.45, boost: -8, press: .55, tackle: .5, shoot: .02, gk: 1.22, runs: .72, mark: .66, chase: .92, hb: 1, hTk: .08, hErr: .92, hFoul: .85 },
-  { n: 'Pro', react: .33, noise: .23, err: 1.22, boost: -4, press: .7, tackle: .66, shoot: .008, gk: 1.1, runs: .9, mark: .8, chase: .97, hb: 0, hTk: .03, hErr: .97, hFoul: .95 },
-  { n: 'Classe mondiale', react: .25, noise: .15, err: 1.05, boost: -1, press: .88, tackle: .84, shoot: 0, gk: 1, runs: 1.08, mark: .92, chase: 1, hb: 0, hTk: 0, hErr: 1, hFoul: 1 },
-  { n: 'Légende', react: .18, noise: .1, err: .92, boost: 2, press: 1.02, tackle: .98, shoot: -.006, gk: .9, runs: 1.25, mark: 1.02, chase: 1.02, hb: 0, hTk: 0, hErr: 1, hFoul: 1 }
+  { n: 'Découverte', react: .78, noise: .62, err: 2.3, boost: -21, press: .18, tackle: .14, shoot: .042, gk: 1.75, runs: .25, mark: .3, chase: .74, hb: 7, hTk: .3, hErr: .6, hFoul: .45, hReach: .26 },
+  { n: 'Débutant', react: .62, noise: .5, err: 2, boost: -15, press: .32, tackle: .28, shoot: .032, gk: 1.62, runs: .45, mark: .45, chase: .82, hb: 4, hTk: .2, hErr: .75, hFoul: .6, hReach: .22 },
+  { n: 'Amateur', react: .54, noise: .42, err: 1.7, boost: -12, press: .4, tackle: .36, shoot: .026, gk: 1.38, runs: .6, mark: .52, chase: .86, hb: 3, hTk: .15, hErr: .84, hFoul: .72, hReach: .16 },
+  { n: 'Semi-pro', react: .42, noise: .32, err: 1.42, boost: -6, press: .58, tackle: .53, shoot: .02, gk: 1.22, runs: .72, mark: .66, chase: .92, hb: 1, hTk: .08, hErr: .92, hFoul: .85, hReach: .1 },
+  { n: 'Pro', react: .3, noise: .21, err: 1.18, boost: -1, press: .77, tackle: .72, shoot: .008, gk: 1.1, runs: .9, mark: .8, chase: .97, hb: 0, hTk: .03, hErr: .97, hFoul: .95, hReach: .05 },
+  { n: 'Classe mondiale', react: .22, noise: .13, err: 1.02, boost: 2, press: .95, tackle: .9, shoot: 0, gk: .97, runs: 1.12, mark: .96, chase: 1.04, hb: 0, hTk: 0, hErr: 1, hFoul: 1, hReach: .02 },
+  { n: 'Légende', react: .15, noise: .085, err: .88, boost: 7, press: 1.08, tackle: 1.04, shoot: -.006, gk: .88, runs: 1.28, mark: 1.05, chase: 1.07, hb: 0, hTk: 0, hErr: 1, hFoul: 1, hReach: 0 }
 ];
 // coéquipiers IA du joueur humain (et matchs entre deux IA) : niveau pro solide, réglages neutres
-const MATE_AI = { n: 'Équipiers', react: .24, noise: .17, err: 1, boost: 0, press: .95, tackle: .9, shoot: 0, gk: 1, runs: 1, mark: 1, chase: 1 };
+const MATE_AI = { n: 'Équipiers', react: .17, noise: .12, err: .92, boost: 0, press: 1, tackle: .95, shoot: 0, gk: 1, runs: 1.2, mark: 1.05, chase: 1.05 };
 // effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
 const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff'];
@@ -434,7 +434,7 @@ export class Match {
       const ownThird = bn < .36;
       const pressing = (tac.pressing / 100) * t.ai.press;
       const ordP = second ? this._oh(second, 'presse') : 0;
-      if (own && own.ti !== t.i && second && (t.nu ? t.callPress || ordP > .5 : (pressing + ordP * .45 > .62 || ownThird || t.callPress))) t.press2 = second;
+      if (own && own.ti !== t.i && second && (t.nu ? t.callPress || ordP > .5 || ownThird || (bn < .5 && st2 < bt + 1.1) : (pressing + ordP * .45 > .62 || ownThird || t.callPress))) t.press2 = second;
     }
     // marquage
     if (!att) {
@@ -459,7 +459,7 @@ export class Match {
         const fwd = LINE[pos] === 3 || pos === 'MOC' || ((pos === 'MG' || pos === 'MD') && ment >= 0) || ((pos === 'DD' || pos === 'DG') && ment > 0 && this.r() < .3);
         if (!fwd) continue;
         const pn = this.N(t, pl.x), on = this.N(t, own.x);
-        if (on > .3 && pn > on - .05 && pn < offLine + .01 && this.r() < .02 * (t.ai.runs ?? 1) * (1 + tac.tempo / 100) * (1 + (tv(pl, 'renard', .5, 0)))) {
+        if (on > .3 && pn > on - .05 && pn < offLine + .01 && this.r() < .02 * (t.ai.runs ?? 1) * (own.ctrl ? 1.45 : 1) * (1 + tac.tempo / 100) * (1 + (tv(pl, 'renard', .5, 0)))) {
           pl.ai.run = this.time + 1.6 + this.r() * .8;
           const tn = clamp(offLine + .06 + this.r() * .06, 0, .95);
           pl.ai.rx = this.X(t, tn); pl.ai.ry = clamp(pl.y * .7 + this.r.gauss() * 6, -P.HW + 4, P.HW - 4);
@@ -645,6 +645,7 @@ export class Match {
     if (dribU > best.u) best = { kind: 'dribble', u: dribU, x: ax2, y: ay2, sprint: ahead > .7 && pressure < .6 };
     // passes
     const tempo = (t.tac.tempo - 50) / 500 + .035 * oV - .045 * oK;
+    const counter = this.time - (t.regainT || -9) < 4 && n < .62 ? 1 : 0; // on vient de récupérer : on joue vite vers l'avant
     for (const tm of t.pl) {
       if (tm === pl || tm.sent) continue;
       const d = hyp(tm.x - pl.x, tm.y - pl.y);
@@ -658,6 +659,8 @@ export class Match {
       const space = Math.min(od, 8) / 8;
       let val = this._posVal(t, tx, ty) * (.8 + space * .3) + tempo + (t.tac.direct / 100) * Math.max(0, this.N(t, tx) - n) * .4;
       if (tm.role === 'G') val -= .15;
+      if (counter) val += Math.max(0, this.N(t, tx) - n) * .35;
+      if (tm.ctrl && space > .45 && this.N(t, tx) > n - .08) val += .06; // le joueur humain démarqué
       if (tm === pl.lastPasser && this.N(t, tx) <= n) val -= .05;
       val += Math.max(0, held - 1.5) * .05;
       let u = succ * val - (1 - succ) * loss * (1 + .8 * oK) + noise();
@@ -673,6 +676,7 @@ export class Match {
         const s2 = clamp((1 - rk) * (.7 + pl.A.vis / 330) * (tv(pl, 'visionnaire', 1.1, 1)), 0, .95);
         let u2 = s2 * this._posVal(t, sx, sy) * 1.05 - (1 - s2) * loss + noise();
         if (req && req.pl === tm && req.through) u2 += .3;
+        if (counter) u2 += .05;
         if (u2 > best.u) best = { kind: 'through', u: u2, tm, tx: sx, ty: sy };
       }
     }
@@ -955,17 +959,29 @@ export class Match {
       const it = this.intercept(c), dx = it.x - c.x, dy = it.y - c.y, d = hyp(dx, dy);
       if (d > .3) {
         const cos = (sx * dx + sy * dy) / d, strong = this.chase > 1;
-        const cmin = strong ? .34 : .74, k = strong ? .92 : .65;
-        const w = k * clamp((cos - cmin) / .2, 0, 1);
+        // forte : il suffit de pousser à peu près vers le ballon ; normale : dans un cône plus étroit
+        const cmin = strong ? .05 : .42, k = strong ? 1 : .85;
+        const w = k * clamp((cos - cmin) / .25, 0, 1);
         if (w > 0) {
           const nx = sx * (1 - w) + dx / d * w, ny = sy * (1 - w) + dy / d * w, nl = hyp(nx, ny) || 1;
-          sx = nx / nl; sy = ny / nl;
-          // aide forte : on accélère tout seul si un adversaire peut arriver avant nous
-          if (strong && d > 2.5 && cos > .6 && !c.sprint) {
+          sx = nx / nl; sy = ny / nl; sm = Math.max(sm, w * .9);
+          // on accélère tout seul si un adversaire peut arriver avant nous
+          if (d > (strong ? 2 : 4) && w > .5 && !c.sprint) {
             let ot = 1e9; for (const p of this.teams[1 - c.ti].pl) if (!p.sent) ot = Math.min(ot, this.intercept(p).t);
-            if (ot < it.t + .7) c.sprint = true;
+            if (ot < it.t + (strong ? 1.2 : .35)) c.sprint = true;
           }
         }
+      }
+    }
+    // joystick poussé vers le porteur adverse : on vise le côté de notre but pour le contenir
+    if (!autoRecv && !chased && this.chase && free && sm >= .2 && !hasBall && own && own.ti !== c.ti && this.phase === 'play' && !b.hands) {
+      const gx = -this.teams[c.ti].dir * P.HL, dg = hyp(gx - own.x, -own.y) || 1, d0 = hyp(own.x - c.x, own.y - c.y);
+      const off = d0 > 3 ? 1.3 : .6, tx = own.x + (gx - own.x) / dg * off + own.vx * .3, ty = own.y + (-own.y) / dg * off + own.vy * .3;
+      const dx = tx - c.x, dy = ty - c.y, d = hyp(dx, dy);
+      if (d > .3 && d0 < 25) {
+        const strong = this.chase > 1, cos = (sx * dx + sy * dy) / d;
+        const w = (strong ? .85 : .6) * clamp((cos - (strong ? .35 : .6)) / .25, 0, 1);
+        if (w > 0) { const nx = sx * (1 - w) + dx / d * w, ny = sy * (1 - w) + dy / d * w, nl = hyp(nx, ny) || 1; sx = nx / nl; sy = ny / nl; }
       }
     }
     if (autoRecv) { const it = this.intercept(c); this._goTo(c, it.x, it.y, 1); }
@@ -1536,6 +1552,7 @@ export class Match {
       else { pl.s.ic++; }
     } else if (lk && lk.pl && lk.pl.ti !== pl.ti && !lk.shot) pl.s.ic++;
     if (!lk || lk.pl?.ti !== pl.ti) pl.lastPasser = null;
+    if (!b.last || b.last.ti !== pl.ti) this.teams[pl.ti].regainT = this.time;
     b.owner = pl; b.hands = hands; b.passTo = null; b.spin = 0; b.vz = 0; b.lk = null; b.last = pl;
     pl.hold = 0; pl.ai.plan = null;
     { const [, nd] = this.nearestOpp(pl); pl.ai.next = this.time + (nd < 2.2 ? .12 + this.r() * .15 : .35 + this.r() * .55) * (1.3 - this.teams[pl.ti].tac.tempo / 200); }
@@ -1655,7 +1672,7 @@ export class Match {
       const d = hyp(pl.x - b.x, pl.y - b.y);
       const isGk = pl.role === 'G' && this._inOwnBox(pl, b.x, b.y);
       const maxZ = isGk ? 2.7 : 2.4;
-      const reach = isGk && b.z > .5 ? 1.2 : .75;
+      const reach = isGk && b.z > .5 ? 1.2 : .75 + (pl.ctrl && this.chase ? (this.diff.hReach ?? .1) * (this.chase > 1 ? 1 : .55) : 0);
       if (d < reach && b.z < maxZ && d < bd) { bd = d; best = pl; }
     }
     if (!best) return;

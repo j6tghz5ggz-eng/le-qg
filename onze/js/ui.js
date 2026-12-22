@@ -100,7 +100,7 @@ function settingsScreen() {
        <div><div class="mut sm">Aide aux passes</div>${seg('assist', [[0, 'Manuelle'], [.5, 'Semi'], [1, 'Assistée']], S.assist)}</div>
        <div><div class="mut sm">Changement de joueur auto</div>${seg('autoSwitch', [['1', 'Oui'], ['0', 'Non']], S.autoSwitch ? '1' : '0')}</div>
        <div><div class="mut sm">Aide pour aller au ballon</div>${seg('chase', [['0', 'Aucune'], ['1', 'Normale'], ['2', 'Forte']], String(chaseLevel(S.chase)))}
-         <p class="xs mut">Normale : joystick lâché, ton joueur part seul sur le ballon libre, et sa course est corrigée quand tu vas vers lui. Forte : la correction est plus large et il accélère tout seul si un adversaire arrive.</p></div>
+         <p class="xs mut">Forte (conseillée) : joystick lâché, ton joueur part seul sur le ballon libre ; dès que tu pousses à peu près vers le ballon, sa course est dirigée dessus, il accélère tout seul si un adversaire arrive et il contrôle plus facilement. En défense, il se place entre le porteur et ton but. Normale : la même aide, plus discrète.</p></div>
        <div><div class="mut sm">Boutons de la manette</div>${seg('padSwap', [['0', 'Classique (par position)'], ['1', 'A/B et X/Y inversés']], S.padSwap ? '1' : '0')}</div>
        <div><div class="mut sm">Arbitre</div>${seg('ref', [[0, 'Permissif'], [1, 'Normal'], [2, 'Strict']], S.ref ?? 1)}</div>
        <div><div class="mut sm">Scènes de cartons (l'arbitre, les contestations)</div>${seg('scenes', [['1', 'Oui'], ['0', 'Non']], S.scenes !== false ? '1' : '0')}</div>
