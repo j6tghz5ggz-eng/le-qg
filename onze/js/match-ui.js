@@ -4,6 +4,7 @@ import { crestSvg, crestOf } from './edits.js';
 import { Match, P as PITCH, DIFFS, SHOUTS, SHOUT_KEYS } from './engine.js';
 import { speak, canListen, createListener, parseShout } from './voice.js';
 import { lockerPlan, openLocker, closeLocker } from './lockerroom.js';
+import { REPLIES } from './incident.js';
 import { Renderer2D } from './render2d.js';
 import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
@@ -145,6 +146,8 @@ export async function startMatch(cfg, ctx) {
   cfg.autoSwitch = cfg.autoSwitch ?? S.autoSwitch;
   cfg.referee = cfg.referee ?? S.ref ?? 1;
   cfg.chase = cfg.chase ?? S.chase !== false;
+  cfg.scenes = cfg.scenes ?? S.scenes !== false;
+  cfg.brawls = cfg.brawls ?? S.brawls ?? 1;
   input.padSwap = !!S.padSwap;
   cfg.replays = cfg.replays ?? S.replays;
   const m = new Match(cfg);
@@ -284,6 +287,7 @@ function tick(dt) {
   if (running) {
     const sts = input.pollAll();
     if (m.phase === 'replay') { if (input.anyTap()) m.skipReplay(); input.clearTaps(); }
+    else if (m.phase === 'incident') { refCheck(m); if (!G.overlay && input.anyTap() && m.inc && !m.inc.quick) m.skipIncident(); input.clearTaps(); }
     else if (!PLAY_PH.has(m.phase)) input.clearTaps();
     sts.forEach((st, k) => m.setInput(st, k));
     m.step(dt);
@@ -310,11 +314,91 @@ function benchEntries(m) {
     else if ((b.min += 3) > 88) b.done = true;
   }
 }
+// ---------- cartons : bandeau télé ----------
+let cardHide = 0;
+function showCard(e) {
+  const el = $('#cardfx'); if (!el || !G) return;
+  el.className = 'cardfx ' + (e.c === 'yellow' ? 'y' : e.c === 'second' ? 's' : 'r');
+  $('#cardT').textContent = e.c === 'yellow' ? 'CARTON JAUNE' : e.c === 'second' ? '2e JAUNE = ROUGE' : e.why === 'violent' ? 'ROUGE · GESTE VIOLENT' : 'CARTON ROUGE';
+  $('#cardN').textContent = e.name + ' · ' + G.m.teams[e.ti].short + (e.c !== 'yellow' ? ' · expulsé' : '');
+  el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  clearTimeout(cardHide); cardHide = setTimeout(() => { el.hidden = true; }, e.c === 'second' ? 3400 : 2800);
+}
+
+// ---------- répondre à l'arbitre (seul le joueur sanctionné, s'il est contrôlé par un humain) ----------
+function refCheck(m) {
+  const inc = m.inc;
+  if (!inc || inc.asked || inc.t < .7 || S.refTalk === false) return;
+  inc.asked = true;
+  const off = inc.off;
+  const ui = m.users.findIndex(u => u.ctrl === off || (u.mode === 'pro' && u.proId === off.id));
+  if (ui >= 0 && !off.sent && !inc.walk.includes(off)) askRef(m, off, ui);
+}
+const PADN = { pass: ['A', 'B', '✕'], shoot: ['B', 'A', '○'], lob: ['X', 'Y', '□'], through: ['Y', 'X', '△'], switch: ['LB', 'L', 'L1'] };
+function askRef(m, pl, ui) {
+  G.overlay = true; input.clear();
+  const multi = m.users.length > 1, col = multi ? USER_COLORS[ui] : '';
+  const dev = input.players[ui]?.dev || 'auto', pad = dev.startsWith('pad') || (dev === 'auto' && input.pads().length > 0), kb = !pad && dev !== 'touch' && !isTouch();
+  const pk = input.padKind();
+  const hint = (r, i) => pad ? PADN[r.k][pk === 'nin' ? 1 : pk === 'ps' ? 2 : 0] : kb ? String(i + 1) : '';
+  const k = m.inc.kind;
+  const head = k === 'red' ? 'l\'arbitre arrive, la main sur la poche' : k ? 'l\'arbitre vient vers toi' : 'l\'arbitre te parle';
+  const el = document.createElement('div'); el.className = 'refask'; el.id = 'refask';
+  el.innerHTML = `<div class="rq"><b${col ? ` style="color:${col}"` : ''}>${multi ? 'J' + (ui + 1) + ' · ' : ''}${esc(pl.name)} : ${head}</b><span>Que lui réponds-tu ?</span></div>
+   <div class="ra">${REPLIES.map((r, i) => `<button data-r="${i}"${r.tone === 'silence' ? ' class="sil"' : ''}>${hint(r, i) ? `<span class="kbd">${hint(r, i)}</span>` : ''}${esc(r.txt)}</button>`).join('')}</div>
+   <div class="rin"><input id="refIn" maxlength="140" placeholder="Ou écris ta propre réponse…" autocomplete="off" enterkeyhint="send" aria-label="Ta réponse à l'arbitre"><button data-r="send" class="pri">Dire</button>${canListen() ? '<button data-r="mic" aria-label="Répondre au micro">🎤</button>' : ''}</div>`;
+  document.body.appendChild(el);
+  const R = { open: true, done: false, listener: null };
+  const close = () => { if (!R.open) return; R.open = false; R.listener?.stop(); removeEventListener('keydown', onKey, true); el.remove(); if (G) { G.overlay = false; input.clear(); } };
+  const answer = (text, tone) => {
+    if (!R.open || R.done) return; R.done = true;
+    R.listener?.stop();
+    const res = m.refReply(pl, text, tone) || { ans: '', out: 'rien' };
+    if (!res.ans) { close(); return; }
+    const out = res.out === 'jaune' ? '<div class="out y">CARTON JAUNE POUR CONTESTATION</div>' : res.out === 'rouge' ? '<div class="out r">IL SORT LE ROUGE</div>' : res.out === 'gracie' ? '<div class="out g">PAS DE CARTON : SIMPLE AVERTISSEMENT</div>' : res.out === 'rapport' ? '<div class="out r">INSCRIT AU RAPPORT : SUSPENSION ALOURDIE</div>' : '';
+    el.innerHTML = `<div class="rx"><div class="rb"><i>${esc(pl.name.toUpperCase())}</i>« ${esc(text)} »</div><div class="rb ref"><i>L'ARBITRE</i>« ${esc(res.ans)} »</div>${out}</div>`;
+    if (S.coachVoice !== false) speak(res.ans, { pitch: .8, rate: 1.05, volume: .85 });
+    setTimeout(close, 2700);
+  };
+  const sendTyped = () => { const v = $('#refIn')?.value.trim(); if (v) answer(v); };
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    const k2 = b.dataset.r;
+    if (k2 === 'send') sendTyped();
+    else if (k2 === 'mic') {
+      if (!R.listener) R.listener = createListener({
+        onText: t => { if (t && t.trim()) answer(t.trim()); },
+        onPartial: t => { const i = $('#refIn'); if (i) i.value = t; },
+        onState: (st, msg) => { el.querySelector('[data-r=mic]')?.classList.toggle('on', st === 'on'); if (st === 'error' && msg) toast(msg, 3000); }
+      });
+      if (R.listener.on) R.listener.stop(); else R.listener.start();
+    } else { const r = REPLIES[+k2]; if (r) answer(r.txt, r.tone); }
+  });
+  $('#refIn').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); sendTyped(); } });
+  const onKey = e => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    const n = +e.key;
+    if (n >= 1 && n <= REPLIES.length) { e.preventDefault(); e.stopPropagation(); const r = REPLIES[n - 1]; answer(r.txt, r.tone); }
+  };
+  addEventListener('keydown', onKey, true);
+  // à la manette : les boutons de jeu choisissent la réponse
+  const loop = () => {
+    if (!R.open) return;
+    if (pad && !R.done && document.activeElement?.id !== 'refIn') {
+      const st = input.pollAll()[ui];
+      if (st) for (const r of REPLIES) if (st.taps[r.k]) { answer(r.txt, r.tone); break; }
+      input.clearTaps();
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
 function onEvent(e) {
   audio.event(e); G.r.onEvent(e);
   const m = G.m;
   switch (e.type) {
     case 'say': say(e.txt, e.kind); break;
+    case 'card': showCard(e); break;
     case 'goal': if (!e.so) { const fx = $('#goalfx'); fx.classList.remove('on'); void fx.offsetWidth; fx.classList.add('on'); } break;
     case 'injury': if (m.teams[e.ti].human || m.teams[e.ti].coach) toast(`${e.name} est blessé. Fais un changement depuis la pause.`, 3500); break;
     case 'call': say('Tu demandes le ballon !', ''); break;
@@ -356,7 +440,9 @@ function hud(dt) {
   setText('hS', t0.score + ' - ' + t1.score);
   setText('hT', m.shoot ? 'TAB ' + m.shoot.sc[0] + '-' + m.shoot.sc[1] : m.clockText());
   const rep = m.phase === 'replay';
-  if (hudCache.rep !== rep) { hudCache.rep = rep; $('#rep').hidden = !rep; $('#rep').textContent = isTouch() ? 'RALENTI · touche pour passer' : 'RALENTI · une touche pour passer'; }
+  const incS = m.phase === 'incident' && m.inc && !m.inc.quick && m.inc.t > .8 && !G.overlay;
+  const repK = rep ? 'r' : incS ? 'i' : '';
+  if (hudCache.rep !== repK) { hudCache.rep = repK; $('#rep').hidden = !repK; $('#rep').textContent = (rep ? 'RALENTI' : 'ARBITRAGE') + (isTouch() ? ' · touche pour passer' : ' · une touche pour passer'); }
   // repères des joueurs humains
   const multi = m.users.length > 1;
   m.users.forEach((u, i) => {
@@ -511,6 +597,9 @@ export function helpModal(back) {
    <div class="card"><h3>Clavier à deux</h3><table class="sm"><tbody>
     <tr><td>Joueur de gauche</td><td><span class="kbd">Z Q S D</span> bouger · <span class="kbd">C</span> passe · <span class="kbd">V</span> tir · <span class="kbd">F</span> profondeur · <span class="kbd">R</span> centre · <span class="kbd">Maj</span> sprint · <span class="kbd">E</span> geste · <span class="kbd">A</span> changer</td></tr>
     <tr><td>Joueur de droite</td><td><span class="kbd">Flèches</span> bouger · <span class="kbd">K</span> passe · <span class="kbd">L</span> tir · <span class="kbd">O</span> profondeur · <span class="kbd">I</span> centre · <span class="kbd">Maj droite</span> sprint · <span class="kbd">J</span> geste · <span class="kbd">U</span> changer (ou pavé numérique)</td></tr></tbody></table></div>
+   <div class="card"><h3>Arbitre et cartons</h3><p class="sm">Mêmes règles que dans le vrai foot : un jaune, puis un deuxième jaune dans le même match = rouge et expulsion. Rouge direct pour un tacle très dangereux ou une occasion nette annulée par une faute. Après une faute, il peut y avoir des contestations, des face-à-face ou une échauffourée, avec d'autres cartons à la clé. Une touche passe la scène.</p>
+    <p class="sm">Si c'est ton joueur qui est sanctionné, tu peux répondre à l'arbitre : une réponse toute prête (touches 1 à 5, ou les boutons de la manette), ta propre phrase écrite, ou au micro. Des excuses peuvent l'adoucir ; contester peut te coûter un jaune, l'insulter un rouge.</p>
+    <p class="xs mut">En carrière : 5 jaunes = 1 match de suspension ; rouge après deux jaunes = 1 match ; rouge direct = 1 ou 2 ; propos envers l'arbitre = 2 ; geste violent = 3. Tout se règle dans Réglages.</p></div>
    <div class="card"><h3>Consignes du coach</h3><p class="sm">Quand tu diriges l'équipe ou que tu es coach sur le banc : bouton 📣 ou touches 1 à 8 (Plus vite, Pressez, Centrez, Frappez, Calmez le jeu, Remontez, Repliez-vous, Allez). Avec le micro activé dans les réglages : touche H ou bouton 🎤, puis crie ta consigne (« Allez, plus vite ! », « Ryan, remonte ! »). Les joueurs loin du banc entendent moins bien, surtout quand le stade gronde, et si tu cries sans arrêt ils écoutent de moins en moins.</p></div>
    <div class="card"><h3>Astuces</h3><p class="sm">Tir + geste pendant la charge : frappe enroulée. Centre + geste : lob piqué. Geste vers l'avant : crochet long. Geste vers l'arrière : retrait. Geste sur le côté : crochet. Geste sans direction : roulette.</p></div>
   </div>

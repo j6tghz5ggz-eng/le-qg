@@ -104,7 +104,7 @@ export class Renderer2D {
         g.fillStyle = uc; g.beginPath(); g.moveTo(x + Math.cos(a) * r * 2.3, y + Math.sin(a) * r * 2.3); g.lineTo(x + Math.cos(a + .35) * r * 1.75, y + Math.sin(a + .35) * r * 1.75); g.lineTo(x + Math.cos(a - .35) * r * 1.75, y + Math.sin(a - .35) * r * 1.75); g.fill();
       }
       const a = -p.face;
-      let lie = p.act === 'slide' || p.act === 'dive' || p.act === 'fall';
+      let lie = p.act === 'slide' || p.act === 'dive' || p.act === 'fall' || p.act === 'down';
       g.save(); g.translate(x, y); g.rotate(a);
       if (lie) g.scale(1.5, .8);
       // épaules
@@ -120,6 +120,14 @@ export class Renderer2D {
         g.fillStyle = hexLum(col) > .55 ? '#111' : '#fff';
         g.fillText(p.num, x, y - r * 1.9);
       }
+    }
+    // l'arbitre (en noir) et son carton
+    const rf = m.refP;
+    if (rf && !V.replay) {
+      const x = sx(rf.x), y = sy(rf.y), r = .42 * scale;
+      g.fillStyle = '#16181c'; g.strokeStyle = '#ffd21f'; g.lineWidth = Math.max(1, .07 * scale);
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
+      if (rf.card) { g.fillStyle = rf.card === 'red' ? '#e3262b' : '#ffd21f'; g.fillRect(x - r * .6, y - r * 3.6, r * 1.2, r * 1.7); g.strokeStyle = '#000'; g.strokeRect(x - r * .6, y - r * 3.6, r * 1.2, r * 1.7); }
     }
     // ballon
     const bz = b.z || 0;

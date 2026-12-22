@@ -423,13 +423,27 @@ export function applyResult(c, m, res) {
     if (cup.alive.length === 1) { cup.winner = cup.alive[0]; }
   }
   // joueurs
-  const userClub = clubOf(c);
+  const userClub = clubOf(c), mgrC = c.kind === 'manager' || (c.profiles || []).some(u => u.kind === 'manager');
   for (const pr of res.players) {
     const p = P(c, pr.id); if (!p || pr.min <= 0) continue;
     const s = p.st;
     s.mj++; s.b += pr.g; s.pd += pr.a; s.nt += pr.r; s.min += pr.min;
-    if (pr.yc) { s.j++; p.yc = (p.yc || 0) + 1; if (p.yc >= 5) { p.sus = 1; p.yc = 0; p.susDay = c.day; } }
-    if (pr.rc) { s.r++; p.sus = 1 + Math.floor(R() * 2); p.susDay = c.day; }
+    // sanctions comme dans les vrais règlements : le deuxième jaune ne compte pas dans le cumul
+    const mine = (mgrC && p.club === userClub) || p.id === c.user?.pid || (c.profiles || []).some(u => u.pid === p.id);
+    if (pr.yc) {
+      s.j++;
+      if (pr.redK !== 'second') {
+        p.yc = (p.yc || 0) + 1;
+        if (p.yc >= 5) { p.sus = Math.max(p.sus || 0, 1); p.yc = 0; p.susDay = c.day; if (mine) mail(c, 'Commission de discipline', 'Suspension : ' + fullName(p), `${fullName(p)} a reçu son 5e carton jaune : il est suspendu pour le prochain match.`); }
+      }
+    }
+    if (pr.rc) {
+      s.r++;
+      const k = pr.redK || 'direct';
+      const n = k === 'violent' ? 3 : k === 'dissent' ? 2 : k === 'second' ? 1 : 1 + (R() < .3 ? 1 : 0);
+      p.sus = Math.max(p.sus || 0, n); p.susDay = c.day;
+      if (mine) mail(c, 'Commission de discipline', 'Suspension : ' + fullName(p), `${fullName(p)} est suspendu ${n} match${n > 1 ? 's' : ''} (${k === 'second' ? 'deux cartons jaunes dans le même match' : k === 'violent' ? 'geste violent' : k === 'dissent' ? 'propos envers l\'arbitre' : 'carton rouge direct'}).`);
+    }
     if ((pr.pos === 'G' || LINE[pr.pos] === 1) && pr.gc === 0 && pr.min >= 60) s.cs++;
     p.fit = clamp(p.fit - pr.min / 90 * (24 - p.a.end / 7), 30, 100);
     p.form = Math.round((p.form * .6 + pr.r * .4) * 10) / 10;

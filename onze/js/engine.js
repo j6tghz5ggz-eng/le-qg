@@ -1,6 +1,7 @@
 // Onze : moteur de match. Physique du ballon, déplacements, gestes, règles et intelligence des équipes.
 // Indépendant de l'affichage : les deux moteurs graphiques (2D et 3D) lisent le même état.
 import { clamp, rng, FORMATIONS, ovrAt, LINE } from './data.js';
+import { planIncident, startIncident, incidentTick, skipIncident, refReply } from './incident.js';
 
 export const P = { L: 105, W: 68, HL: 52.5, HW: 34, GW: 7.32, GH: 2.44, BOXD: 16.5, BOXW: 40.32, SIXD: 5.5, SIXW: 18.32, PEN: 11, BR: 0.11 };
 const G = 9.81, DT = 1 / 60, TAU = Math.PI * 2;
@@ -19,7 +20,7 @@ export const DIFFS = [
 const MATE_AI = DIFFS[4];
 // effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
-const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump'];
+const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff'];
 
 // consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
 export const SHOUTS = {
@@ -49,6 +50,9 @@ export class Match {
     this.diff = DIFFS[clamp(cfg.difficulty ?? 4, 0, DIFFS.length - 1)];
     this.assist = cfg.assist ?? 1; // aide aux passes 0..1
     this.autoSwitch = cfg.autoSwitch ?? true;
+    // l'arbitre (il n'intervient pas dans le jeu, il suit l'action et montre les cartons)
+    this.refP = { x: 0, y: -9, z: 0, vx: 0, vy: 0, face: Math.PI / 2, spd: 0, act: '', actT: 0, actDur: 0, h: 178, id: 97, card: null, skin: 2, hair: 1 };
+    this.inc = null;
     this.chase = cfg.chase ?? true; // sans joystick, le joueur contrôlé part de lui-même sur le ballon
     this.refMul = [.5, 1, 1.5][clamp(cfg.referee ?? 1, 0, 2)]; // arbitre permissif, normal ou strict
     this.knockout = !!cfg.knockout;
@@ -253,7 +257,8 @@ export class Match {
     if (ph === 'half' || ph === 'end') return;
     if (ph === 'replay') { this._replayTick(); return; }
     this.time += DT;
-    if (ph === 'goal') { this._celebrate(); this._move(); this._ballPhysics(); this._record(); this.stopTimer -= DT; if (this.stopTimer <= 0) this._afterGoal(); return; }
+    if (ph === 'incident') { incidentTick(this); this._move(); this._ballPhysics(); this._record(); return; }
+    if (ph === 'goal') { this._celebrate(); this._move(); this._ballPhysics(); this._refTick(); this._record(); this.stopTimer -= DT; if (this.stopTimer <= 0) this._afterGoal(); return; }
     if (ph === 'shootout') { this._shootoutTick(); return; }
     // horloge
     if (ph === 'play' || (ph === 'setpiece' && this.sp && this.sp.t < 1.5)) this._clock();
@@ -267,6 +272,7 @@ export class Match {
     if (this.phase === 'play' && !this.cfg.noAiCoach && (this.tick % 30) === 0) this._aiCoach();
     this._move();
     this._ballPhysics();
+    this._refTick();
     if (this.phase === 'play') { this._contacts(); this._rules(); }
     const o = this.ball.owner;
     if (o) this.teams[o.ti].st.poss++;
@@ -1371,7 +1377,7 @@ export class Match {
         const k = pl.actT < .45 ? 1 : 0;
         pl.vx = pl.diveV.x * k; pl.vy = pl.diveV.y * k;
         pl.z = pl.actT < .45 ? Math.sin(pl.actT / .45 * Math.PI) * pl.actH * 1.1 : 0;
-      } else if (pl.act === 'fall') { pl.vx *= .9; pl.vy *= .9; }
+      } else if (pl.act === 'fall' || pl.act === 'down') { pl.vx *= .9; pl.vy *= .9; }
       else if (pl.act === 'skill' && pl.skillKind === 'cut' && pl.actT < .2) { /* impulsion conservée */ }
       else {
         let dvx = pl.dvx, dvy = pl.dvy;
@@ -1390,6 +1396,7 @@ export class Match {
       // orientation
       let want = pl.face;
       if (pl.jockey && pl.faceTo !== undefined) want = pl.faceTo;
+      else if (pl.look && (pl.look[2] || pl.spd <= .6)) want = Math.atan2(pl.look[1] - pl.y, pl.look[0] - pl.x); // scène d'arbitrage
       else if (this.phase === 'goal' && pl === this.celebBy && pl.spd <= .6) want = -Math.PI / 2; // il se tourne vers la caméra
       else if (pl.spd > .6 && pl.act !== 'slide' && pl.act !== 'dive') want = Math.atan2(pl.vy, pl.vx);
       else if (!b.owner || b.owner !== pl) want = Math.atan2(b.y - pl.y, b.x - pl.x);
@@ -1755,8 +1762,9 @@ export class Match {
     const R = this.refMul;
     // occasion nette annulée : dernier défenseur, attaquant lancé vers le but
     const dogso = lastMan && dGoal < 30 && Math.cos(Math.atan2(-vic.y, gx - vic.x) - vic.face) > .3;
+    const cr = off.refCredit ?? 1; // un joueur qui s'est excusé auprès de l'arbitre est un peu plus épargné
     if (dogso && this.r() < (slide ? .55 : .3) * Math.min(1, R)) card = 'red';
-    else if (dogso || this.r() < Math.min(.9, (slide ? (behind ? .45 : why === 'retard' ? .3 : .14) : (behind ? .18 : why === 'retard' ? .15 : .03)) * R)) card = 'yellow';
+    else if (dogso || this.r() < Math.min(.9, (slide ? (behind ? .45 : why === 'retard' ? .3 : .14) : (behind ? .18 : why === 'retard' ? .15 : .03)) * R * cr)) card = 'yellow';
     else if (slide && behind && this.r() < .03 * R) card = 'red';
     this.emit('foul', { off: off.name });
     this.say(why === 'dos' ? off.name + ' arrive dans le dos de ' + vic.name + ' : faute.'
@@ -1764,17 +1772,9 @@ export class Match {
       : why === 'masque' ? off.name + ' passe à travers ' + vic.name + ' pour chercher le ballon : faute.'
       : why === 'homme' ? off.name + ' prend l\'homme sans toucher le ballon : faute.'
       : 'Faute de ' + off.name + ' sur ' + vic.name + '.');
-    if (card === 'yellow') {
-      off.yc++; off.s.yc++; t.st.yc++;
-      if (off.yc >= 2) { card = 'red'; this.say('Deuxième jaune pour ' + off.name + ' : expulsé !', 'card'); }
-      else { this.say('Carton jaune pour ' + off.name + '.', 'card'); this.emit('card', { c: 'yellow', name: off.name, ti: off.ti }); }
-    }
-    if (card === 'red') {
-      off.s.rc++; t.st.rc++;
-      this.say('Carton rouge ! ' + off.name + ' est exclu.', 'card');
-      this.emit('card', { c: 'red', name: off.name, ti: off.ti });
-      this._sendOff(off);
-    }
+    // scène d'arbitrage (cartons montrés par l'arbitre, contestations, échauffourées) ou sanction immédiate
+    const plan = this.phase === 'play' ? planIncident(this, off, vic, card, slide && behind) : null;
+    if (!plan && card) { const res = this._applyCard(off, card); if (res !== 'yellow') this._sendOff(off); }
     // blessure
     if (this.r() < (slide ? (behind ? .04 : .015) : .005)) {
       vic.inj = true; vic.injW = this.r.int(1, 5);
@@ -1782,8 +1782,49 @@ export class Match {
       this.emit('injury', { name: vic.name, ti: vic.ti, id: vic.id });
     }
     this.phase = 'play';
-    if (inBox) { this._stop('penalty', vic.ti, -t.dir * (P.HL - P.PEN), 0); this.say('Penalty !', 'big'); }
-    else this._stop('freekick', vic.ti, clamp(fx, -P.HL + 1, P.HL - 1), clamp(fy, -P.HW + 1, P.HW - 1));
+    const after = inBox ? { type: 'penalty', ti: vic.ti, x: -t.dir * (P.HL - P.PEN), y: 0 } : { type: 'freekick', ti: vic.ti, x: clamp(fx, -P.HL + 1, P.HL - 1), y: clamp(fy, -P.HW + 1, P.HW - 1) };
+    if (inBox) this.say('Penalty !', 'big');
+    if (plan) { b.vx *= .3; b.vy *= .3; startIncident(this, off, vic, plan, after); }
+    else this._stop(after.type, after.ti, after.x, after.y);
+  }
+  // un carton : jaune, deuxième jaune (donc rouge), rouge direct ou rouge pour geste violent
+  _applyCard(pl, c) {
+    const t = this.teams[pl.ti];
+    if (c === 'yellow') {
+      pl.yc++; pl.s.yc++; t.st.yc++;
+      if (pl.yc < 2) { this.say('Carton jaune pour ' + pl.name + '.', 'card'); this.emit('card', { c: 'yellow', name: pl.name, ti: pl.ti, id: pl.id }); return 'yellow'; }
+      pl.s.rc++; t.st.rc++; pl.s.redK = 'second';
+      this.say('Deuxième carton jaune pour ' + pl.name + ' : c\'est rouge, il est expulsé !', 'card');
+      this.emit('card', { c: 'second', name: pl.name, ti: pl.ti, id: pl.id });
+      return 'second';
+    }
+    pl.s.rc++; t.st.rc++; pl.s.redK = c === 'violent' ? 'violent' : c === 'dissent' ? 'dissent' : 'direct';
+    this.say(c === 'violent' ? 'Rouge direct pour ' + pl.name + ' après son geste violent !' : c === 'dissent' ? 'Rouge direct pour ' + pl.name + ' : on ne parle pas comme ça à l\'arbitre !' : 'Carton rouge direct ! ' + pl.name + ' est exclu.', 'card');
+    this.emit('card', { c: 'red', name: pl.name, ti: pl.ti, id: pl.id, why: c });
+    return 'red';
+  }
+  skipIncident() { return this.phase === 'incident' && skipIncident(this); }
+  refReply(pl, text, tone) { return this.phase === 'incident' ? refReply(this, pl, text, tone) : null; }
+  // déplacement de l'arbitre : il suit l'action en diagonale, sans gêner le jeu
+  _refTick() {
+    const b = this.ball;
+    let tx = b.x * .82, ty = clamp(b.y * .5 + (b.y >= 0 ? -10 : 10), -P.HW + 3, P.HW - 3);
+    if (this.phase === 'setpiece' && this.sp) { tx = clamp(b.x * .85 + (b.x > 0 ? -6 : 6), -P.HL + 8, P.HL - 8); }
+    const f = this.refP;
+    this._refMove(tx, ty, hyp(tx - f.x, ty - f.y) > 9 ? .9 : .5, b.x, b.y);
+  }
+  _refMove(tx, ty, u, lx, ly) {
+    const f = this.refP, dx = tx - f.x, dy = ty - f.y, d = hyp(dx, dy);
+    const v = d < .3 ? 0 : Math.min(7.4 * u, d * 1.5 + .3);
+    const dvx = d > 0 ? dx / d * v : 0, dvy = d > 0 ? dy / d * v : 0;
+    let ax = dvx - f.vx, ay = dvy - f.vy;
+    const al = hyp(ax, ay), lim = 7 * DT;
+    if (al > lim) { ax *= lim / al; ay *= lim / al; }
+    f.vx += ax; f.vy += ay; f.x += f.vx * DT; f.y += f.vy * DT; f.spd = hyp(f.vx, f.vy);
+    f.x = clamp(f.x, -P.HL - 2, P.HL + 2); f.y = clamp(f.y, -P.HW - 2, P.HW + 2);
+    const want = f.spd > .9 ? Math.atan2(f.vy, f.vx) : Math.atan2(ly - f.y, lx - f.x);
+    f.face += clamp(angDiff(f.face, want), -7 * DT, 7 * DT);
+    if (f.act) { f.actT += DT; if (f.actT >= f.actDur) { f.act = ''; } }
   }
   _sendOff(pl) {
     pl.sent = true;
@@ -2248,7 +2289,7 @@ export class Match {
       r += won ? .25 : lost ? -.2 : 0;
       r += (min < 20 ? -(r - 6) * .5 : 0);
       r = clamp(Math.round(r * 10) / 10, 3, 10);
-      return { id: pl.id, ti: pl.ti, name: pl.name, pos: pl.role, min, g: s.g, a: s.a, sh: s.sh, sot: s.sot, pa: s.pa, pc: s.pc, tk: s.tk, ic: s.ic, sv: s.sv, yc: s.yc, rc: s.rc, gc: s.gc, xg: Math.round(s.xg * 10) / 10, kp: s.kp, drb: s.drb, fo: s.fo, r, inj: pl.inj ? (pl.injW || 1) : 0, st: pl.st };
+      return { id: pl.id, ti: pl.ti, name: pl.name, pos: pl.role, min, g: s.g, a: s.a, sh: s.sh, sot: s.sot, pa: s.pa, pc: s.pc, tk: s.tk, ic: s.ic, sv: s.sv, yc: s.yc, rc: s.rc, gc: s.gc, xg: Math.round(s.xg * 10) / 10, kp: s.kp, drb: s.drb, fo: s.fo, redK: s.redK ? (s.report && s.redK !== 'violent' ? 'dissent' : s.redK) : null, r, inj: pl.inj ? (pl.injW || 1) : 0, st: pl.st };
     });
     const motm = players.filter(p => p.min > 0).sort((a, c) => c.r - a.r)[0];
     const pt = t0.st.poss + t1.st.poss || 1;

@@ -9,7 +9,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 export const fr1 = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 // ---------- réglages ----------
-const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, chase: true, ref: 1, replays: true, sound: true, touch: 'auto', ui: 'auto', shouts: 'on', coachVoice: true, locker: 'always', htTalk: 0, intro: true, seen: false };
+const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, chase: true, ref: 1, scenes: true, brawls: 1, refTalk: true, replays: true, sound: true, touch: 'auto', ui: 'auto', shouts: 'on', coachVoice: true, locker: 'always', htTalk: 0, intro: true, seen: false };
 export const S = (() => {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('onze.settings') || '{}') || {}; } catch (_) { }

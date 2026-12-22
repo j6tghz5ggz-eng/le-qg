@@ -444,7 +444,7 @@ export class Renderer3D {
     const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
     const per = this.amb.night ? 4 : 1;
     this.blobPer = per;
-    this.blobs = new THREE.InstancedMesh(geo, mat, 23 * per + 1);
+    this.blobs = new THREE.InstancedMesh(geo, mat, 24 * per + 1);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = 1;
     this.scene.add(this.blobs);
     // repère du joueur contrôlé
@@ -464,7 +464,7 @@ export class Renderer3D {
 
   // ---------- joueurs ----------
   _playersBuild() {
-    const N = 22;
+    const N = 23; // 22 joueurs et l'arbitre
     const std = this.q.std;
     const M = (o = {}) => { if (std) return new THREE.MeshStandardMaterial({ roughness: .78, metalness: 0, ...o }); const { roughness, metalness, ...rest } = o; return new THREE.MeshLambertMaterial(rest); };
     const flat = g => { g.scale(1, 1, .62); return g; };
@@ -481,7 +481,7 @@ export class Renderer3D {
     const numG = new THREE.PlaneGeometry(.24, .24); numG.rotateY(Math.PI);
     const mk = (g, m, n) => { const im = new THREE.InstancedMesh(g, m, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; this.scene.add(im); return im; };
     this.parts = {
-      torso0: mk(torsoG, M({ color: '#fff' }), 11), torso1: mk(torsoG, M({ color: '#fff' }), 11), torsoG: mk(torsoG, M({ color: '#fff' }), 4),
+      torso0: mk(torsoG, M({ color: '#fff' }), 11), torso1: mk(torsoG, M({ color: '#fff' }), 11), torsoG: mk(torsoG, M({ color: '#fff' }), 5),
       shorts: mk(shortsG, M(), N), thigh: mk(thighG, M(), N * 2), shin: mk(shinG, M(), N * 2), boot: mk(bootG, M({ roughness: .5 }), N * 2),
       uarm: mk(uArmG, M(), N * 2), farm: mk(fArmG, M(), N * 2), head: mk(headG, M({ roughness: .65 }), N), hair: mk(hairG, M({ roughness: .9 }), N), neck: mk(neckG, M(), N),
       num0: mk(numG, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .4 }), 11), num1: mk(numG, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .4 }), 11)
@@ -509,6 +509,10 @@ export class Renderer3D {
       hp.add(th); hp.add(kn); kn.position.y = -.46; kn.add(shn); kn.add(an); an.position.y = -.44; an.add(bt);
     }
     r.root.add(r.ball);
+    // main droite (l'arbitre y tient le carton)
+    r.hand = O(); r.elR.add(r.hand); r.hand.position.y = -.33;
+    this.cardM = new THREE.Mesh(new THREE.PlaneGeometry(.13, .18), new THREE.MeshBasicMaterial({ color: '#ffd21f', side: THREE.DoubleSide, toneMapped: false }));
+    this.cardM.matrixAutoUpdate = false; this.cardM.visible = false; this.scene.add(this.cardM);
   }
   setMatch(m) {
     this.m = m;
@@ -656,6 +660,7 @@ export class Renderer3D {
     if (V.replay) mode = 'replay';
     else if (m.phase === 'goal') mode = 'celeb';
     else if (m.phase === 'shootout' || (m.sp && m.sp.type === 'penalty' && m.phase === 'setpiece')) mode = 'penalty';
+    else if (m.phase === 'incident' && m.inc && !m.inc.quick) mode = m.inc.cur && m.refP.card ? 'incC' : 'incG';
     if (mode === 'pro' && !m.ctrl) mode = 'tv';
     if (mode === 'pro' && (m.users?.length || 0) > 1) mode = 'tv';
     let pos, look, fov = 30;
@@ -670,6 +675,23 @@ export class Renderer3D {
       const ax = c.x * .6 + bx * .4, ay = c.y * .6 + by * .4;
       look = W(ax + d * 8, ay, 0); pos = W(ax - d * 17, ay * .9, 8.5); fov = 50;
       this.camYaw = d > 0 ? -Math.PI / 2 : Math.PI / 2;
+    } else if (mode === 'incC') {
+      // gros plan : l'arbitre lève le carton devant le joueur
+      const f = m.refP, pl = m.inc.cur.pl, mx = (pl.x + f.x) / 2, my = (pl.y + f.y) / 2;
+      let nx = -(pl.y - f.y), ny = pl.x - f.x; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+      // on filme du côté où il y a le moins de monde pour ne pas être masqué
+      const crowd = s => { let n = 0; const cx2 = mx + nx * s * 4.4 + (pl.x - mx) * .9, cy2 = my + ny * s * 4.4 + (pl.y - my) * .9; for (const q of m.players) if (!q.sent && q !== pl && Math.hypot(q.x - (cx2 + mx) / 2, q.y - (cy2 + my) / 2) < 2.4) n++; return n + (ny * s > 0 ? .5 : 0); };
+      if (this._incSide === undefined || this._incFor !== m.inc.cur) { this._incSide = crowd(1) <= crowd(-1) ? 1 : -1; this._incFor = m.inc.cur; }
+      nx *= this._incSide; ny *= this._incSide;
+      look = W(f.x * .62 + pl.x * .38, f.y * .62 + pl.y * .38, 1.62);
+      pos = W(mx + nx * 4.4 + (pl.x - mx) * .9, my + ny * 4.4 + (pl.y - my) * .9, 1.75); fov = asp < 1 ? 52 : 40;
+    } else if (mode === 'incG') {
+      // plan de groupe qui tourne doucement autour de la scène
+      const inc = m.inc, f = m.refP, fight = inc.pairs.length && inc.t > (inc.tension === 3 ? .5 : 1.7) && !inc.walk.length, ps = (fight ? inc.pairs.flatMap(p => [p.a, p.b]) : inc.who).filter(p => !p.sent && Math.hypot(p.x - inc.x, p.y - inc.y) < 9);
+      let cx = f.x, cy = f.y; for (const p of ps) { cx += p.x; cy += p.y; } cx /= ps.length + 1; cy /= ps.length + 1;
+      let rad = 0; for (const p of ps) rad = Math.max(rad, Math.hypot(p.x - cx, p.y - cy));
+      const a = -Math.PI / 2 + Math.sin(inc.t * .35) * .45, dist = 7 + Math.min(10, rad * 1.2);
+      look = W(cx, cy, .9); pos = W(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, 3 + dist * .22); fov = asp < 1 ? 54 : 40;
     } else if (mode === 'replay') {
       const a = this.t * .18;
       look = W(bx, by, .8); pos = W(bx + Math.cos(a) * 14, by + Math.sin(a) * 14 - 4, 4.5); fov = 42;
@@ -734,6 +756,41 @@ export class Renderer3D {
       const e = k < .28 ? k / .28 : k < .7 ? 1 : (1 - k) / .3;
       if (leftFoot) { thL = -1.05 * e; knL = .1; thR = .3 * e; knR = .8 * e; } else { thR = -1.05 * e; knR = .1; thL = .3 * e; knL = .8 * e; }
       hipsDrop = .17 * e; lean = .1 + .28 * e; armOut = .3 + .35 * e; shL = .4 * e; shR = .4 * e;
+    } else if (act === 'card') {
+      // l'arbitre lève le carton bien haut, l'autre bras désigne le joueur
+      const e = Math.min(1, pl.actT / .22);
+      shR = -3.05 * e; elbR = -.05; armOutR = .1; shL = -1.1 * e; elb = -.1; armOut = .25; lean = -.06 * e; headNod = -.04;
+    } else if (act === 'separate') {
+      // il s'interpose, bras écartés
+      armOut = 1.35; shL = shR = -.25 + Math.sin(this.t * 7) * .12; elb = -.15; lean = .05;
+    } else if (act === 'protest') {
+      const w = pl.actT || 0, v = pl.actDir | 0, e = Math.min(1, w / .25);
+      if (v === 0) { armOut = 1.05 * e; shL = shR = -.55 * e; elb = -.75; lean = -.05 + Math.sin(w * 5) * .04; headNod = Math.sin(w * 5) * .08; } // bras écartés, paumes vers le ciel
+      else if (v === 1) { shL = shR = -2.55 * e; elb = -2.05 * e; armOut = .38; headNod = -.12 + Math.sin(w * 2.5) * .05; lean = -.04; } // mains sur la tête
+      else if (v === 2) { shR = -1.25 * e + Math.sin(w * 7) * .14; elbR = -.08; armOutR = .05; shL = -.2; armOut = .45; lean = .08; } // « j'ai touché le ballon ! »
+      else if (v === 3) { shL = shR = -1.05 * e; armOut = -.22; elb = -1.25; lean = .1 + Math.sin(w * 4) * .05; } // mains jointes, il plaide
+      else { shR = -2.85 * e + Math.sin(w * 9) * .18; elbR = -.15; armOutR = .25; shL = -.2; armOut = .2; lean = .04; } // il réclame un carton
+    } else if (act === 'argue') {
+      // front contre front, torse bombé
+      lean = -.14 + Math.sin((pl.actT || 0) * 6) * .04; armOut = .28; shL = shR = .32; elb = -.25; headNod = .16; bob += Math.abs(Math.sin((pl.actT || 0) * 6)) * .012;
+    } else if (act === 'shove') {
+      // il pousse des deux mains
+      const pz = Math.abs(Math.sin((pl.actT || 0) * 5.2));
+      shL = shR = -1.45; elb = -.2 - (1 - pz) * .7; armOut = .12; lean = .18 + pz * .14; thL = -.25 * pz; thR = .15 * pz; knL = .3;
+    } else if (act === 'pushed') {
+      // il recule sous la poussée, bras écartés
+      const pz = Math.abs(Math.sin((pl.actT || 0) * 5.2));
+      lean = -.22 - pz * .14; armOut = .75 + pz * .3; shL = shR = -.5; elb = -.35; thL = .2 * pz; knR = .35;
+    } else if (act === 'restrain') {
+      // il ceinture un coéquipier et le tire en arrière
+      shL = shR = -1.3; armOut = -.12; elb = -1.0; lean = -.16; thL = .15; thR = -.1; knL = knR = .3; hipsDrop = .06;
+    } else if (act === 'down') {
+      // au sol, il se tient la jambe
+      const wr = Math.sin((pl.actT || 0) * 3.2);
+      lean = 1.4; hipsDrop = .62; thL = -.9 + wr * .15; thR = -.3; knL = 1.2 + wr * .2; knR = .5; shL = shR = -1.9; elb = -1.1; armOut = .1; roll = .15 * wr;
+    } else if (act === 'walkoff') {
+      // il sort tête basse
+      headNod = .38; armOut = .05; shL = shR = Math.sin(A.ph) * .12; elb = -.15; lean = .1;
     } else if (act === 'bump') {
       // petit contact : déséquilibre, bras écartés
       const j = Math.sin(k * Math.PI);
@@ -890,6 +947,28 @@ export class Renderer3D {
         this.blobs.setMatrixAt(bi++, blobM);
       }
     });
+    // l'arbitre
+    const rf = m.refP;
+    this.cardM.visible = false;
+    if (rf && !V.replay) {
+      this._pose(rf, 22, dt);
+      const kitR = '#16181c', skinR = SKINS[rf.skin] || SKINS[1];
+      put('torsoG', r.torso, kitR); put('shorts', r.shorts, '#0e0f12');
+      put('thigh', r.hipL, skinR); put('thigh', r.hipR, skinR);
+      put('shin', r.knL, '#0e0f12'); put('shin', r.knR, '#0e0f12');
+      put('boot', r.anL, '#111'); put('boot', r.anR, '#111');
+      put('uarm', r.shL, kitR); put('uarm', r.shR, kitR); put('farm', r.elL, skinR); put('farm', r.elR, skinR);
+      put('head', r.head, skinR); put('hair', r.head, HAIRS[rf.hair] || HAIRS[0]); put('neck', r.neck, skinR);
+      blobM.makeScale(1.1, 1, 1.1); blobM.setPosition(rf.x, .015, -rf.y); this.blobs.setMatrixAt(bi++, blobM);
+      if (rf.card) {
+        // le carton, tenu bien haut au bout du bras
+        this.cardM.visible = true;
+        this.cardM.material.color.set(rf.card === 'red' ? '#e3262b' : '#ffd21f');
+        const cm = this._cm || (this._cm = new THREE.Matrix4());
+        cm.makeTranslation(0, -.1, .02);
+        this.cardM.matrix.multiplyMatrices(r.hand.matrixWorld, cm);
+      }
+    }
     for (const k in P_) { P_[k].count = cnt[k]; P_[k].instanceMatrix.needsUpdate = true; if (P_[k].instanceColor) P_[k].instanceColor.needsUpdate = true; }
     nums[0].needsUpdate = nums[1].needsUpdate = true;
     // ballon

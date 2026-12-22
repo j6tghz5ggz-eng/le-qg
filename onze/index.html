@@ -162,6 +162,26 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
 .goalfx.on b{animation:gol 2.2s ease-out forwards}
 @keyframes gol{0%{transform:scale(.5) skewX(-8deg);opacity:0}15%{transform:scale(1.08) skewX(-8deg);opacity:1}70%{transform:scale(1) skewX(-8deg);opacity:1}100%{transform:scale(1.15) skewX(-8deg);opacity:0}}
 @media (prefers-reduced-motion:reduce){.goalfx.on b{animation:none;opacity:1;transform:none}}
+.cardfx{position:absolute;top:calc(var(--sat) + 96px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:linear-gradient(90deg,rgba(6,12,9,.94),rgba(12,26,18,.9));border:1px solid rgba(255,255,255,.12);padding:9px 18px 9px 12px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);animation:cdIn .35s cubic-bezier(.2,1.4,.4,1)}
+.cardfx .cds{position:relative;width:46px;height:44px}
+.cardfx .cd{position:absolute;top:2px;width:28px;height:39px;border-radius:4px;box-shadow:0 3px 10px rgba(0,0,0,.5);display:none}
+.cardfx .cd.y{background:linear-gradient(160deg,#ffe46b,#f5c400);left:2px}.cardfx .cd.r{background:linear-gradient(160deg,#ff5b5b,#d0161d);left:14px}
+.cardfx.y .cd.y,.cardfx.r .cd.r,.cardfx.s .cd{display:block}.cardfx.y .cd.y{left:9px}.cardfx.r .cd.r{left:9px}.cardfx.s .cd.y{transform:rotate(-12deg)}.cardfx.s .cd.r{transform:rotate(8deg);animation:cdFlip .5s .45s both}
+.cardfx .ctx{display:flex;flex-direction:column;line-height:1.15}.cardfx .ctx b{font:800 19px var(--fc);letter-spacing:.06em;white-space:nowrap}
+@media (max-width:560px),(max-aspect-ratio:4/5){.rep{top:auto;bottom:calc(var(--sab) + 122px);left:50%;right:auto;transform:translateX(-50%);font-size:13px;white-space:nowrap}.cardfx{top:calc(var(--sat) + 104px)}}.cardfx .ctx span{font-weight:700;font-size:14px;opacity:.85}
+.cardfx.y .ctx b{color:#ffd21f}.cardfx.r .ctx b,.cardfx.s .ctx b{color:#ff4a4f}
+@keyframes cdIn{from{opacity:0;transform:translate(-50%,-14px) scale(.9)}}
+@keyframes cdFlip{from{opacity:0;transform:translateY(-14px) rotate(30deg)}}
+.refask{position:fixed;left:50%;bottom:calc(var(--sab) + 14px);transform:translateX(-50%);z-index:40;width:min(680px,calc(100vw - 20px));background:rgba(8,18,13,.95);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 18px 50px rgba(0,0,0,.55);animation:cdIn .3s ease-out}
+.refask .rq{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:9px}.refask .rq b{font:800 18px var(--fc);letter-spacing:.03em}.refask .rq span{color:var(--mut);font-size:14px}
+.refask .ra{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px}
+.refask .ra button{display:flex;align-items:center;gap:8px;text-align:left;padding:9px 10px;border-radius:9px;background:var(--card2);border:1px solid var(--line);color:var(--ink);font-weight:700;font-size:14px;cursor:pointer}
+.refask .ra button:hover,.refask .ra button:focus-visible{border-color:var(--acc);outline:none}
+.refask .ra .kbd{flex:none}.refask .ra button.sil{color:var(--mut)}
+.refask .rin{display:flex;gap:7px;margin-top:8px}.refask .rin input{flex:1;min-width:0;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font:600 15px var(--f)}
+.refask .rin button{padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font-weight:800;cursor:pointer}.refask .rin button.pri{background:var(--acc);color:#1a0703;border-color:transparent}.refask .rin button.on{background:var(--bad);color:#fff}
+.refask .rx{display:flex;flex-direction:column;gap:7px}.refask .rb{padding:9px 12px;border-radius:10px;background:var(--card2);font-weight:600;max-width:85%}.refask .rb.ref{align-self:flex-end;background:#1d1f24;border:1px solid #3a3d44}.refask .rb i{font-style:normal;color:var(--mut);font-size:12px;display:block;margin-bottom:2px;font-weight:800;letter-spacing:.05em}
+.refask .out{font:800 14px var(--fc);letter-spacing:.06em;margin-top:2px}.refask .out.y{color:#ffd21f}.refask .out.r{color:#ff4a4f}.refask .out.g{color:var(--ok)}
 .rep{position:absolute;top:calc(var(--sat) + 10px);right:calc(var(--sar) + 70px);background:var(--acc);color:#1a0703;font:800 16px var(--fc);padding:5px 10px;border-radius:6px;letter-spacing:.08em}
 .tagp{position:absolute;left:0;top:0;transform:translate(-50%,-100%);font:800 14px/1 var(--fc);background:rgba(10,20,15,.78);padding:4px 7px;border-radius:6px;white-space:nowrap;letter-spacing:.03em}
 .tagp .st{height:4px;margin-top:3px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden}
@@ -327,6 +347,7 @@ table.pad{width:100%;border-collapse:collapse}table.pad th{font:700 11px var(--f
     <div class="say" id="say"></div>
     <div class="goalfx" id="goalfx"><b>BUT !</b></div>
     <div class="rep" id="rep" hidden>RALENTI</div>
+    <div class="cardfx" id="cardfx" hidden><div class="cds"><i class="cd y"></i><i class="cd r"></i></div><div class="ctx"><b id="cardT"></b><span id="cardN"></span></div></div>
     <canvas id="radar" width="300" height="196"></canvas>
     <div class="hint" id="hint" hidden></div>
     <button class="pausebtn" id="pauseBtn" aria-label="Pause">II</button>

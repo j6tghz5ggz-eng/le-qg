@@ -118,6 +118,7 @@ export class Input {
   padKind() {
     const p = this.pads()[0]; if (!p) return null;
     const id = (p.id || '').toLowerCase();
+    if (/045e|xbox|xinput/.test(id)) return 'xbox';
     return /057e|nintendo|pro controller|joy-con/.test(id) ? 'nin' : /054c|playstation|dualsense|dualshock|wireless controller/.test(id) ? 'ps' : 'xbox';
   }
   _pad(pad, key, s, held) {
