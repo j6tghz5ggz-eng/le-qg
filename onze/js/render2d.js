@@ -43,6 +43,7 @@ export class Renderer2D {
     this.pitch = c; this.ps = s; this.pm = [mx, my];
   }
   setMatch(m) { this.m = m; }
+  setWeather() {}
   setCamera() {}
   onEvent(e) { if (e.type === 'goal') this.flash = 1; }
   resize() {

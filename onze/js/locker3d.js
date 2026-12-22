@@ -188,44 +188,24 @@ export class LockerScene {
     this.t += dt;
     this._walk(dt);
     this._camera(dt);
-    const P_ = R.parts, r = R.rig;
-    const cnt = {}; for (const k in P_) cnt[k] = 0;
-    const col = R._col || (R._col = new THREE.Color());
-    const put = (key, obj, c) => { const im = P_[key]; const i = cnt[key]++; im.setMatrixAt(i, obj.matrixWorld); if (c) { col.set(c); im.setColorAt(i, col); } return i; };
     const ti = this.spec.ti, kit = this.spec.team.kit;
-    const nums = P_['num' + ti].geometry.attributes.aNum;
     const blobM = R._bm || (R._bm = new THREE.Matrix4());
     let bi = 0;
+    R.beginParts();
     const all = [...this.people, this.coach];
     all.forEach((pl, i) => {
       if (pl.act === 'sit' && this.talkId === pl.id) pl.act = 'sitTalk';
       else if (pl.act === 'sitTalk' && this.talkId !== pl.id) pl.act = 'sit';
       R._pose(pl, 40 + i, dt);
-      const skin = SKINS[pl.skin] || SKINS[1];
       if (pl.coach) {
         const suit = '#1d222b';
-        put('torsoG', r.torso, suit); put('shorts', r.shorts, suit);
-        put('thigh', r.hipL, suit); put('thigh', r.hipR, suit); put('shin', r.knL, suit); put('shin', r.knR, suit);
-        put('boot', r.anL, '#0d0d0d'); put('boot', r.anR, '#0d0d0d');
-        put('uarm', r.shL, suit); put('uarm', r.shR, suit); put('farm', r.elL, suit); put('farm', r.elR, suit);
-      } else {
-        const gk = pl.role === 'G';
-        const shirt = gk ? kit.gk : kit.s, shortsC = gk ? kit.gk2 || '#222' : kit.sh, socks = gk ? kit.gk : kit.so || kit.s;
-        if (gk) put('torsoG', r.torso, shirt); else { put('torso' + ti, r.torso); const ni = put('num' + ti, r.num); nums.array[ni] = pl.num % 100; }
-        put('shorts', r.shorts, shortsC);
-        put('thigh', r.hipL, skin); put('thigh', r.hipR, skin);
-        put('shin', r.knL, socks); put('shin', r.knR, socks);
-        put('boot', r.anL, '#151515'); put('boot', r.anR, '#151515');
-        put('uarm', r.shL, shirt); put('uarm', r.shR, shirt);
-        put('farm', r.elL, gk ? shirt : skin); put('farm', r.elR, gk ? shirt : skin);
-      }
-      put('head', r.head, skin); put('hair', r.head, HAIRS[pl.hair] || HAIRS[0]); put('neck', r.neck, skin);
+        R.putPerson(pl, { torso: 'torsoG', shirt: suit, shorts: suit, trousers: suit, socks: suit, long: true, boots: '#0d0d0d' });
+      } else R.putPerson(pl, R.lookOf(pl, kit, ti));
       blobM.makeScale(1.1, 1, 1.1); blobM.setPosition(pl.x, .012, -pl.y); R.blobs.setMatrixAt(bi++, blobM);
     });
-    for (const k in P_) { P_[k].count = cnt[k]; P_[k].instanceMatrix.needsUpdate = true; if (P_[k].instanceColor) P_[k].instanceColor.needsUpdate = true; }
-    nums.needsUpdate = true;
+    R.endParts();
     R.blobs.count = bi; R.blobs.instanceMatrix.needsUpdate = true; R.blobs.material.opacity = .5;
-    R.renderer.render(this.scene, this.cam);
+    R.draw(this.scene, this.cam);
   }
   project(p) {
     const v = W(p.x, p.y, p.z ?? 1.4).project(this.cam);

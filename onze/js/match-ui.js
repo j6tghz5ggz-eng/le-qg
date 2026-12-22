@@ -57,6 +57,13 @@ function camFor(m) {
   return m.users.length === 1 && m.mode === 'pro' ? 'pro' : 'tv';
 }
 // équipes où un humain décide (joueurs à la manette ou manager sur le banc)
+// météo du match : réglage « Variable » = surtout sec, parfois la pluie, rarement la neige
+function pickWeather() {
+  const w = S.meteo || 'auto';
+  if (w !== 'auto') return w;
+  const r = Math.random();
+  return r < .2 ? 'pluie' : r < .27 ? 'neige' : 'clair';
+}
 export function humanSides(m) { return [0, 1].filter(i => m.teams[i].human || m.teams[i].coach); }
 
 // ---------- match de démonstration derrière le menu ----------
@@ -65,7 +72,7 @@ export async function startAttract(home, away) {
   const r = await getRenderer();
   const m = new Match({ home, away, halfLen: 200, control: { mode: 'none' }, replays: true, seed: (Math.random() * 1e9) | 0 });
   attract = { m, home, away };
-  r.setMatch(m); r.setCamera(r.kind === '3d' ? 'tv' : 'tv');
+  r.setWeather('clair'); r.setMatch(m); r.setCamera(r.kind === '3d' ? 'tv' : 'tv');
 }
 export function stopAttract() { attract = null; }
 
@@ -153,7 +160,7 @@ export async function startMatch(cfg, ctx) {
   const m = new Match(cfg);
   input.setPlayers(cfg.devs || m.users.map((_, i) => i === 0 ? 'auto' : ['kbR', 'pad1', 'pad2', 'pad3'][i - 1]));
   const r = await getRenderer();
-  r.setMatch(m); r.setCamera(camFor(m));
+  r.setWeather(cfg.weather || pickWeather()); r.setMatch(m); r.setCamera(camFor(m));
   $('#boot').hidden = true;
   G = { m, r, ctx, cfg, paused: false, overlay: false, subT: 0, sayT: 0, t: 0, ended: false };
   window.__onzeMatch = true;

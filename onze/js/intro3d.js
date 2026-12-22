@@ -280,27 +280,15 @@ export class IntroScene {
     const rate = .002 + this.excite * .03;
     for (let i = 0; i < fc.count; i++) { const on = Math.random() < rate ? 1 : fc.array[i * 3] * .55; fc.array[i * 3] = fc.array[i * 3 + 1] = fc.array[i * 3 + 2] = on < .04 ? 0 : on; }
     fc.needsUpdate = true;
-    const cnt = {}; for (const k in P_) cnt[k] = 0;
-    const col = R._col || (R._col = new THREE.Color());
-    const put = (key, obj, c) => { const im = P_[key]; const i = cnt[key]++; im.setMatrixAt(i, obj.matrixWorld); if (c) { col.set(c); im.setColorAt(i, col); } return i; };
-    const nums = [P_.num0.geometry.attributes.aNum, P_.num1.geometry.attributes.aNum];
+    R.beginParts();
     const blobM = R._bm || (R._bm = new THREE.Matrix4());
     let bi = 0;
     this.nameM.visible = false;
     if (withPlayers) {
       Object.values(this.A).forEach((pl, i) => {
         R._pose(pl, i, dt);
-        const kit = this.teams[pl.ti].kit, gk = pl.role === 'G';
-        const shirt = gk ? kit.gk : kit.s, shortsC = gk ? kit.gk2 || '#222' : kit.sh, socks = gk ? kit.gk : kit.so || kit.s;
-        const skin = SKINS[pl.skin] || SKINS[1];
-        if (gk) put('torsoG', r.torso, shirt); else { put('torso' + pl.ti, r.torso); const ni = put('num' + pl.ti, r.num); nums[pl.ti].array[ni] = pl.num % 100; }
-        put('shorts', r.shorts, shortsC);
-        put('thigh', r.hipL, skin); put('thigh', r.hipR, skin);
-        put('shin', r.knL, socks); put('shin', r.knR, socks);
-        put('boot', r.anL, pl.ti ? '#f2f2f2' : '#151515'); put('boot', r.anR, pl.ti ? '#f2f2f2' : '#151515');
-        put('uarm', r.shL, shirt); put('uarm', r.shR, shirt);
-        put('farm', r.elL, gk ? shirt : skin); put('farm', r.elR, gk ? shirt : skin);
-        put('head', r.head, skin); put('hair', r.head, HAIRS[pl.hair] || HAIRS[0]); put('neck', r.neck, skin);
+        const L = R.lookOf(pl, this.teams[pl.ti].kit, pl.ti);
+        R.putPerson(pl.star ? { ...pl, name: null } : pl, L);
         if (pl.star) { this.nameM.matrix.copy(r.num.matrixWorld).multiply(this.nameOff); this.nameM.matrixWorldNeedsUpdate = true; this.nameM.visible = true; }
         const sc = R.q.shadows ? .9 : 1.3;
         blobM.makeScale(sc, 1, sc); blobM.setPosition(pl.x, .015, -pl.y); R.blobs.setMatrixAt(bi++, blobM);
@@ -315,11 +303,10 @@ export class IntroScene {
       R.ballM.quaternion.copy(this.ballQ);
       blobM.makeScale(.55, 1, .55); blobM.setPosition(b[0], .02, -b[1]); R.blobs.setMatrixAt(bi++, blobM);
     } else R.ballM.visible = false;
-    for (const k in P_) { P_[k].count = cnt[k]; P_[k].instanceMatrix.needsUpdate = true; if (P_[k].instanceColor) P_[k].instanceColor.needsUpdate = true; }
-    nums[0].needsUpdate = nums[1].needsUpdate = true;
+    R.endParts();
     R.blobs.count = bi; R.blobs.instanceMatrix.needsUpdate = true;
     if (R.q.shadows) { const s = R.sun, c = this.camLook; s.target.position.copy(c); s.position.set(c.x + R.amb.sunPos[0] * .8, R.amb.sunPos[1] * .8, c.z + R.amb.sunPos[2] * .8); }
-    R.renderer.render(R.scene, this.cam);
+    R.draw(R.scene, this.cam);
   }
 }
 function hexLight(h) {

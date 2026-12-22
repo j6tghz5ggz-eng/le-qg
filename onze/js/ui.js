@@ -88,6 +88,8 @@ function settingsScreen() {
        <div><div class="mut sm">Qualité 3D</div>${seg('quality', [['auto', 'Auto (' + ({ bas: 'basse', moyen: 'moyenne', eleve: 'haute' }[autoQuality()]) + ')'], ['bas', 'Basse'], ['moyen', 'Moyenne'], ['eleve', 'Haute']], q)}
          <p class="xs mut">Basse : idéale pour les vieux téléphones. Haute : ombres fines, public dense, anticrénelage.</p></div>
        <div><div class="mut sm">Ambiance</div>${seg('amb', [['nuit', 'Nuit, projecteurs'], ['soir', 'Coucher de soleil'], ['jour', 'Plein jour']], S.amb)}</div>
+       <div><div class="mut sm">Météo des matchs</div>${seg('meteo', [['auto', 'Variable'], ['clair', 'Toujours sec'], ['pluie', 'Pluie'], ['neige', 'Neige']], S.meteo || 'auto')}
+         <p class="xs mut">Variable : parfois de la pluie, plus rarement de la neige.</p></div>
        <div><div class="mut sm">Caméra</div>${seg('cam', [['auto', 'Auto'], ['tv', 'Télé'], ['proche', 'Proche'], ['large', 'Large'], ['derriere', 'Derrière'], ['pro', 'Joueur']], S.cam)}</div>
       </div></div>
     <div class="card"><h3>Match</h3>
@@ -130,7 +132,7 @@ function settingsScreen() {
       </div></div>
    </div></div>`, {
     home,
-    gfx: v => setS('gfx', v), quality: v => setS('quality', v), amb: v => setS('amb', v), cam: v => setS('cam', v),
+    gfx: v => setS('gfx', v), quality: v => setS('quality', v), amb: v => setS('amb', v), meteo: v => setS('meteo', v), cam: v => setS('cam', v),
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
     autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), scenes: v => setS('scenes', v === '1'), brawls: v => setS('brawls', +v), refTalk: v => setS('refTalk', v === '1'), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', v === '1'), replays: v => setS('replays', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
