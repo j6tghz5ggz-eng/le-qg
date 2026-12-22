@@ -779,6 +779,181 @@ export function buyTrait(c, t) {
   if (c.user.sp < cost || p.traits.includes(t) || c.user.lvl < 3) return false;
   c.user.sp -= cost; p.traits.push(t); return true;
 }
+// styles de jeu « + » : la version renforcée d'un style déjà acquis
+export const PLUS_LVL = 8;
+export function plusCost(c) { return 10 + (me(c).traits2 || []).length * 3; }
+export function upgradeTrait(c, t) {
+  const p = me(c), cost = plusCost(c);
+  p.traits2 = p.traits2 || [];
+  if (c.user.sp < cost || !p.traits.includes(t) || p.traits2.includes(t) || c.user.lvl < PLUS_LVL) return false;
+  c.user.sp -= cost; p.traits2.push(t); return true;
+}
+// gestes techniques et mauvais pied : une étoile de plus
+export const starCost = v => v * 3;
+export function buyStar(c, k) {
+  const p = me(c), v = p[k] || 1, cost = starCost(v);
+  if (v >= 5 || c.user.sp < cost) return false;
+  c.user.sp -= cost; p[k] = v + 1; return true;
+}
+// célébrations de but : certaines se débloquent avec le niveau ou les buts marqués
+export const CELEBS = {
+  poing: { n: 'Poing rageur', d: 'Le bras qui cogne l\'air, le cri vers la tribune.', i: '✊' },
+  avion: { n: 'L\'avion', d: 'Bras écartés, il plane le long de la ligne.', i: '✈️' },
+  genoux: { n: 'Glissade à genoux', d: 'La glissade sur la pelouse, bras au ciel.', i: '🧎' },
+  saut: { n: 'Le saut de la star', d: 'Vrille en l\'air, réception jambes écartées, bras ouverts.', i: '🌟', lvl: 5 },
+  chut: { n: 'Chut !', d: 'Le doigt sur la bouche pour faire taire le stade adverse.', i: '🤫', lvl: 3 },
+  coeur: { n: 'Mains en cœur', d: 'Un cœur pour les supporters.', i: '🫶', goals: 5 },
+  salut: { n: 'Le salut', d: 'Droit comme un i, la main au front.', i: '🫡', lvl: 7 },
+  danse: { n: 'Petite danse', d: 'Quelques pas de danse avec les coéquipiers.', i: '🕺', goals: 15 }
+};
+export function careerGoals(c) { const u = c.user, p = me(c); return u.seasons.reduce((a, s) => a + (s.b || 0), 0) + (p?.st?.b || 0); }
+export function celebLock(c, k) {
+  const e = CELEBS[k]; if (!e) return 'Inconnue';
+  if (e.lvl && c.user.lvl < e.lvl) return 'Niveau ' + e.lvl;
+  if (e.goals && careerGoals(c) < e.goals) return e.goals + ' buts en carrière';
+  return '';
+}
+export function setCeleb(c, k) { if (celebLock(c, k)) return false; me(c).celeb = k; return true; }
+// numéro de maillot : s'il est pris, les deux joueurs échangent
+export function setNumber(c, n) {
+  n = Math.round(+n); if (!(n >= 1 && n <= 99)) return false;
+  const p = me(c); if (!p.club) return false;
+  if (n === 1 && p.pos !== 'G') return false;
+  const other = squad(c, p.club).find(q => q.id !== p.id && q.num === n);
+  if (other) other.num = p.num || 0;
+  p.num = n; return other ? other : true;
+}
+
+// ---------- décisions : la vie d'un joueur hors du terrain ----------
+const chAttr = (p, k, v) => { p.a[k] = clamp(p.a[k] + v, 1, 99); };
+const NEXT_POS = { BU: ['MOC', 'AG', 'AD'], AD: ['BU', 'MD'], AG: ['BU', 'MG'], MOC: ['MC', 'BU'], MC: ['MDC', 'MOC'], MD: ['AD', 'MC'], MG: ['AG', 'MC'], MDC: ['MC', 'DC'], DC: ['MDC', 'DD'], DD: ['MD', 'DC'], DG: ['MG', 'DC'] };
+export const EVENTS = {
+  interview: {
+    if: c => c.user.status !== 'Titulaire',
+    t: 'Micro tendu', d: 'Un journaliste te demande en zone mixte si tu mérites plus de temps de jeu.',
+    ch: [
+      ['« Je travaille, j\'attends ma chance. »', c => { c.user.trust += 4; c.user.fans += 1; return 'Le coach apprécie ta patience (confiance +4).'; }],
+      ['« Oui, je devrais jouer plus. »', c => { c.user.fans += 4; c.user.trust -= 6; me(c).morale += 4; return 'Les supporters adorent (popularité +4), le coach beaucoup moins (confiance −6).'; }],
+      ['« Pas de commentaire. »', c => { c.user.trust += 1; return 'Tu restes discret.'; }]
+    ]
+  },
+  extra: {
+    t: 'Séance en plus', d: 'Un coéquipier te propose de rester une heure de plus pour travailler après l\'entraînement.',
+    ch: [
+      ['On y va', c => { const p = me(c); p.fit -= 10; addXp(c, 25); const ks = posGroup(p.pos) === 'G' ? ['gb', 'pla'] : posGroup(p.pos) === 'D' ? ['tac', 'pla', 'tet'] : posGroup(p.pos) === 'M' ? ['pas', 'vis', 'ctl'] : ['fin', 'dri', 'acc']; const k = ks[Math.floor(R() * ks.length)]; chAttr(p, k, 1); c.user.trust += 2; return `+25 XP et ${ATTR_LABEL[k]} +1, mais forme −10.`; }],
+      ['Je préfère récupérer', c => { me(c).fit += 8; return 'Forme +8.'; }]
+    ]
+  },
+  party: {
+    t: 'Soirée d\'anniversaire', d: 'Un coéquipier fête son anniversaire la veille du prochain match. Tout le vestiaire y va.',
+    ch: [
+      ['J\'y vais, mais je rentre tôt', c => { const p = me(c); p.morale += 6; p.fit -= 4; return 'Moral +6, forme −4.'; }],
+      ['J\'y vais et je profite', c => { const p = me(c); p.morale += 12; p.fit -= 15; if (R() < .35) { c.user.trust -= 10; return 'Le coach l\'a su… (confiance −10). Moral +12, forme −15.'; } return 'Grosse soirée ! Moral +12, forme −15.'; }],
+      ['Je reste au calme', c => { me(c).fit += 5; c.user.trust += 2; return 'Forme +5, confiance +2.'; }]
+    ]
+  },
+  sponsor: {
+    if: c => c.user.fans >= 12,
+    t: 'Contrat d\'image', d: 'Une marque de crampons veut faire de toi son nouveau visage.',
+    ch: [
+      ['Signer', c => { const g = 60 + Math.round(c.user.fans * 4); c.user.money += g; c.user.fans += 3; me(c).fit -= 5; return `+${g} k€, popularité +3 (le tournage fatigue un peu).`; }],
+      ['Refuser pour rester concentré', c => { c.user.trust += 3; return 'Le coach note ton sérieux (confiance +3).'; }]
+    ]
+  },
+  position: {
+    if: c => !!NEXT_POS[me(c).pos],
+    t: 'Nouveau poste ?', d: c => `Le coach veut t'essayer ${POS_TXT[c.user.evArg] || 'à un autre poste'}.`,
+    arg: c => { const l = NEXT_POS[me(c).pos]; return l[Math.floor(R() * l.length)]; },
+    ch: [
+      [c => 'Accepter : ' + (POS_TXT[c.user.evArg] || c.user.evArg), c => { const p = me(c); p.pos = c.user.evArg; c.user.trust += 8; return `Tu joues désormais ${POS_TXT[p.pos] || p.pos} (confiance +8).`; }],
+      ['Je reste à mon poste', c => { c.user.trust -= 4; return 'Le coach respecte ton choix, sans plus (confiance −4).'; }]
+    ]
+  },
+  penalty: {
+    if: c => { const p = me(c); return !p.setPieces && p.pos !== 'G' && ovr(p) >= 64; },
+    t: 'Le tireur désigné', d: 'Le coach cherche quelqu\'un pour tirer les penaltys et les coups francs.',
+    ch: [
+      ['« Je veux les tirer. »', c => { me(c).setPieces = true; c.user.fans += 2; return 'C\'est toi qui frapperas les coups de pied arrêtés.'; }],
+      ['« Laisse-les au capitaine. »', c => { c.user.trust += 1; return 'Le capitaine garde la responsabilité.'; }]
+    ]
+  },
+  mentor: {
+    if: c => me(c).age <= 22,
+    t: 'Le vétéran', d: 'Le plus ancien du vestiaire propose de te prendre sous son aile.',
+    ch: [
+      ['Accepter', c => { const p = me(c); addXp(c, 40); chAttr(p, 'vis', 1); p.morale += 4; return '+40 XP, vision +1, moral +4.'; }],
+      ['Je me débrouille seul', c => { c.user.fans += 1; return 'Tu traces ta route.'; }]
+    ]
+  },
+  charity: {
+    t: 'Tournoi des enfants', d: 'Une association te demande de parrainer un tournoi pour les jeunes du quartier.',
+    ch: [
+      ['Avec plaisir', c => { c.user.fans += 5; c.user.money -= 20; me(c).morale += 5; return 'Les gamins sont fous de joie. Popularité +5, moral +5 (−20 k€).'; }],
+      ['Pas le temps', c => { c.user.fans -= 1; return 'Popularité −1.'; }]
+    ]
+  },
+  agent: {
+    if: c => ovr(me(c)) >= 70 && !c.user.transferReq,
+    t: 'Ton agent s\'agite', d: 'Ton agent pense que tu vaux un club plus grand et veut faire monter les enchères.',
+    ch: [
+      ['Fais-le', c => { c.user.transferReq = true; c.user.fans += 2; c.user.trust -= 6; return 'Les grands clubs sont prévenus. Le coach n\'aime pas (confiance −6).'; }],
+      ['Je suis bien ici', c => { c.user.trust += 6; me(c).morale += 3; return 'Le club apprécie ta fidélité (confiance +6, moral +3).'; }]
+    ]
+  },
+  thigh: {
+    t: 'Une gêne à la cuisse', d: 'Tu sens une petite douleur à la cuisse à la fin de l\'entraînement.',
+    ch: [
+      ['Je ne dis rien et je joue', c => { const p = me(c); if (R() < .3) { p.inj = 2; return 'Ça lâche : blessé deux semaines.'; } c.user.trust += 2; return 'Ça tient. Le coach te sait solide (confiance +2).'; }],
+      ['Je préviens le staff', c => { me(c).fit += 10; return 'Soins et repos : forme +10.'; }]
+    ]
+  },
+  buzz: {
+    t: 'Ta vidéo fait le buzz', d: 'Ton dernier dribble tourne partout sur les réseaux.',
+    ch: [
+      ['J\'en poste encore plus', c => { c.user.fans += 6; c.user.trust -= 2; return 'Popularité +6, le coach te trouve un peu dispersé (confiance −2).'; }],
+      ['Je reste discret', c => { c.user.trust += 2; me(c).morale += 1; return 'Confiance +2.'; }]
+    ]
+  },
+  captain: {
+    if: c => c.user.trust >= 70 && me(c).age >= 22 && !c.user.captain,
+    t: 'Le brassard', d: 'Le capitaine est blessé pour longtemps. Le coach te demande de porter le brassard.',
+    ch: [
+      ['Accepter avec fierté', c => { c.user.captain = true; me(c).morale += 8; c.user.fans += 4; c.user.trust += 4; return 'Tu es le nouveau capitaine !'; }],
+      ['Je ne suis pas prêt', c => { c.user.trust -= 2; return 'Le brassard ira à un autre.'; }]
+    ]
+  },
+  diet: {
+    t: 'Le nutritionniste', d: 'Le nutritionniste du club te propose un programme strict pour les prochaines semaines.',
+    ch: [
+      ['Je m\'y mets', c => { const p = me(c); p.fit += 6; if (R() < .5) chAttr(p, 'end', 1); p.morale -= 3; return 'Forme +6, endurance en hausse, mais moral −3.'; }],
+      ['Non merci', c => { me(c).morale += 2; return 'Moral +2.'; }]
+    ]
+  }
+};
+const POS_TXT = { G: 'au but', DD: 'latéral droit', DC: 'en défense centrale', DG: 'latéral gauche', MDC: 'en sentinelle', MC: 'au milieu', MD: 'milieu droit', MG: 'milieu gauche', MOC: 'en meneur de jeu', AD: 'ailier droit', AG: 'ailier gauche', BU: 'en pointe' };
+const ATTR_LABEL = { vit: 'vitesse', acc: 'accélération', fin: 'finition', pui: 'puissance', pas: 'passes', vis: 'vision', dri: 'dribble', ctl: 'contrôle', tac: 'tacle', pla: 'placement', tet: 'jeu de tête', for: 'force', end: 'endurance', gb: 'gardien' };
+export const evText = (c, v) => typeof v === 'function' ? v(c) : v;
+function maybeEvent(c) {
+  const u = c.user;
+  if (u.event) { delete u.event; delete u.evArg; } // pas de réponse : l'occasion est passée
+  if (R() > .38) return;
+  u.evSeen = u.evSeen || {};
+  const keys = Object.keys(EVENTS).filter(k => u.evSeen[k] !== c.season && (!EVENTS[k].if || EVENTS[k].if(c)));
+  if (!keys.length) return;
+  const k = keys[Math.floor(R() * keys.length)], ev = EVENTS[k];
+  u.event = k; u.evSeen[k] = c.season;
+  if (ev.arg) u.evArg = ev.arg(c);
+}
+export function answerEvent(c, i) {
+  const u = c.user, ev = EVENTS[u.event]; if (!ev || !ev.ch[i]) return null;
+  const msg = ev.ch[i][1](c);
+  const p = me(c);
+  u.trust = clamp(u.trust, 0, 100); u.fans = clamp(u.fans, 0, 100); p.morale = clamp(p.morale, 0, 100); p.fit = clamp(p.fit, 20, 100); u.money = Math.max(0, u.money);
+  mail(c, 'Carnet de bord', evText(c, ev.t), evText(c, ev.d) + ' Ton choix : ' + evText(c, ev.ch[i][0]) + ' ' + msg);
+  delete u.event; delete u.evArg;
+  return msg;
+}
+
 export const TRAININGS = {
   finition: { n: 'Atelier finition', a: ['fin', 'pui'], f: 8, xp: 18 },
   passes: { n: 'Toro et jeu en une touche', a: ['pas', 'vis'], f: 6, xp: 16 },
@@ -857,6 +1032,7 @@ function playerWeek(c, d, um) {
   if (u.life.villa) p.morale = clamp(p.morale + 2, 0, 100);
   updateStatus(c);
   setObjectives(c);
+  maybeEvent(c);
   // sélection nationale
   if (ovr(p) >= 76 && R() < .06) { u.caps++; if (R() < (posGroup(p.pos) === 'A' ? .35 : .1)) u.intlGoals++; mail(c, 'Sélection nationale', 'Convocation !', `Tu es appelé avec la sélection (${u.caps} sélection${u.caps > 1 ? 's' : ''}).`); }
   // offres de clubs pendant le mercato
@@ -894,11 +1070,12 @@ export function playerMatchDone(c, pr, won) {
   const u = c.user;
   if (!pr) { addXp(c, 6); return { xp: 6, obj: [] }; }
   const obj = evalObjectives(c, pr);
-  const xp = Math.round(pr.min / 90 * 30 + (pr.r - 6) * 22 + pr.g * 25 + pr.a * 15 + obj.filter(o => o.ok).length * 15 + (won ? 10 : 0));
+  const xpb = [['Temps de jeu', Math.round(pr.min / 90 * 30)], ['Note', Math.round((pr.r - 6) * 22)], ['Buts', pr.g * 25], ['Passes D', pr.a * 15], ['Objectifs', obj.filter(o => o.ok).length * 15], ['Victoire', won ? 10 : 0]].filter(([, v]) => v);
+  const xp = xpb.reduce((a, [, v]) => a + v, 0);
   addXp(c, Math.max(5, xp));
   u.fans = clamp(u.fans + pr.g * 2 + (pr.r >= 8 ? 2 : 0), 0, 100);
-  // le potentiel grandit avec les grosses performances
-  return { xp: Math.max(5, xp), obj };
+  u.form = (u.form || []).concat(pr.r).slice(-6);
+  return { xp: Math.max(5, xp), obj, xpb };
 }
 export function retire(c) {
   const p = me(c);

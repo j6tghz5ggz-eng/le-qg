@@ -22,6 +22,8 @@ function chestCrest(cl, g, tx) {
   img.src = cr && cr.img ? cr.img : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(crestSvg(cl, cr, W * 2, 'shirt' + cl.id));
 }
 
+// célébrations des joueurs qui n'en ont pas choisi : tirées d'après leur identifiant
+const CELEB_DEF = ['poing', 'avion', 'genoux', 'poing', 'danse', 'chut', 'coeur', 'saut', 'salut', 'poing'];
 const QUALITY = {
   bas: { dpr: 1, shadows: 0, crowd: 0, aa: false, grass: 1024, std: false },
   moyen: { dpr: 1.5, shadows: 1024, crowd: 3200, aa: false, grass: 2048, std: true },
@@ -647,7 +649,7 @@ export class Renderer3D {
     let knL = run ? .15 + Math.max(0, -cL) * (.4 + sf * 1.3) : .08, knR = run ? .15 + Math.max(0, cL) * (.4 + sf * 1.3) : .08;
     let shL = sL * amp * .9, shR = -sL * amp * .9, elb = -(.35 + sf * .9);
     let lean = run ? .06 + sf * .2 : .02, bob = run ? Math.abs(Math.sin(ph)) * .05 * sf : Math.sin(this.t * 2 + i) * .004;
-    let armOut = .1, roll = 0, hipsDrop = 0, headNod = 0, spread = 0;
+    let armOut = .1, roll = 0, hipsDrop = 0, headNod = 0, spread = 0, elbR = null, armOutR = null;
     const act = pl.act, k = pl.actDur ? Math.min(1, pl.actT / pl.actDur) : 0;
     const leftFoot = pl.p?.foot === 'G';
     if (act === 'kick') {
@@ -672,8 +674,39 @@ export class Renderer3D {
       const e = Math.min(1, pl.actT / .35), up = k > .8 ? (1 - k) / .2 : 1;
       r.root.rotation.x = 0; lean = 1.35 * e * up; hipsDrop = .55 * e * up; thL = -.6 * e * up; thR = -.2; knL = .6; knR = .9; shL = -1.6 * e; shR = -1.6 * e;
     } else if (act === 'celeb') {
-      shL = -2.7; shR = -2.7; armOut = .5; elb = -.2;
-      if (!run) r.root.position.y += Math.abs(Math.sin(this.t * 7)) * .25;
+      // célébration du buteur : la sienne (choisie en carrière) ou une au hasard selon le joueur
+      const style = pl.p?.celeb || CELEB_DEF[Math.abs(pl.id | 0) % CELEB_DEF.length];
+      const still = sp < (style === 'genoux' ? 1.6 : .6);
+      A.cs = still ? (A.cs || 0) + dt : 0;
+      const cs = A.cs, e = Math.min(1, cs / .25), w = this.t;
+      if (style === 'avion') {
+        shL = shR = sp > .6 ? sL * .15 : 0; armOut = 1.45; elb = -.05; roll = Math.sin(w * 2.2) * (sp > .6 ? .28 : .12); lean = sp > .6 ? .12 : 0; headNod = -.1;
+      } else if (!still) {
+        shL = -2.7; shR = -2.7; armOut = .5; elb = -.2;
+      } else if (style === 'saut') {
+        const k2 = Math.min(1, cs / 1.15);
+        if (k2 < 1) {
+          const air = k2 < .22 || k2 > .86 ? 0 : Math.sin((k2 - .22) / .64 * Math.PI), crouch = k2 < .22 ? k2 / .22 : k2 > .86 ? 1 - (k2 - .86) / .14 : 0;
+          r.root.position.y += air * .8 * scale; hipsDrop = .22 * crouch; knL = knR = .7 * crouch + .6 * air; thL = thR = -.35 * crouch - .5 * air;
+          shL = shR = -1.1 - 1.3 * air; armOut = .3 + .25 * air; elb = -.3; lean = .15 * crouch - .1 * air;
+          if (k2 > .86) spread = (k2 - .86) / .14 * .36;
+          r.root.rotation.y += (k2 > .3 && k2 < .8 ? (k2 - .3) / .5 : k2 >= .8 ? 1 : 0) * Math.PI * 2; // la vrille en l'air
+        } else { spread = .36; thL = thR = 0; knL = knR = .1; hipsDrop = .05; lean = -.16; headNod = -.24; shL = shR = .1; armOut = .52; elb = -.02; }
+      } else if (style === 'genoux') {
+        hipsDrop = .5 * e; thL = thR = 0; knL = knR = 1.55 * e; lean = -.38 * e; headNod = -.4 * e; shL = shR = -2.5; armOut = .8; elb = -.1;
+      } else if (style === 'chut') {
+        shL = .12; armOut = .22; armOutR = -.3; shR = -1.75 * e; elbR = -2.25 * e; lean = -.04; headNod = -.08 + Math.sin(w * 1.5) * .03; spread = .1;
+      } else if (style === 'coeur') {
+        shL = shR = -2.05 * e; elb = -1.45 * e; armOut = -.28; headNod = -.18; lean = -.05; spread = .1;
+      } else if (style === 'salut') {
+        shL = .08; armOut = .18; shR = -1.55 * e; elbR = -2.3 * e; armOutR = .6; lean = -.1; headNod = -.06; spread = .04;
+      } else if (style === 'danse') {
+        const dw = Math.sin(w * 5.5);
+        roll = dw * .12; thL = dw * .3; thR = -dw * .3; knL = .25 + Math.max(0, dw) * .35; knR = .25 + Math.max(0, -dw) * .35;
+        shL = -1.1 + dw * .6; shR = -1.1 - dw * .6; elb = -1.35; armOut = .35; bob = Math.abs(dw) * .04; spread = .08;
+      } else { // poing rageur
+        shL = .15; armOut = .25; shR = -2.55 + Math.sin(w * 8) * .28; elbR = -1.2; armOutR = .2; spread = .14; knL = knR = .2; hipsDrop = .06; headNod = -.28; lean = -.08;
+      }
     } else if (act === 'hold' || (pl.role === 'G' && this.m?.ball.owner === pl && this.m?.ball.hands)) {
       shL = -1.25; shR = -1.25; elb = -.7; armOut = -.1;
     } else if (act === 'sit' || act === 'sitTalk') {
@@ -723,8 +756,8 @@ export class Renderer3D {
     r.hipL.rotation.x = thL; r.hipR.rotation.x = thR;
     r.knL.rotation.x = knL; r.knR.rotation.x = knR;
     r.anL.rotation.x = -knL * .4; r.anR.rotation.x = -knR * .4;
-    r.shL.rotation.x = shL; r.shR.rotation.x = shR; r.shL.rotation.z = armOut; r.shR.rotation.z = -armOut;
-    r.elL.rotation.x = elb; r.elR.rotation.x = elb;
+    r.shL.rotation.x = shL; r.shR.rotation.x = shR; r.shL.rotation.z = armOut; r.shR.rotation.z = -(armOutR ?? armOut);
+    r.elL.rotation.x = elb; r.elR.rotation.x = elbR ?? elb;
     if (spread) { r.hipL.rotation.z = spread; r.hipR.rotation.z = -spread; }
     r.root.updateMatrixWorld(true);
   }

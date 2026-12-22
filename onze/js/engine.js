@@ -17,6 +17,8 @@ export const DIFFS = [
   { n: 'Légende', react: .12, noise: .06, err: .76, boost: 6, press: 1.3, tackle: 1.2 }
 ];
 const MATE_AI = DIFFS[4];
+// effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
+const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
 const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey'];
 
 // consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
@@ -110,10 +112,10 @@ export class Match {
   _mkPl(p, t, slot) {
     const A = {};
     for (const k in p.a) A[k] = clamp(p.a[k] + t.boost, 1, 99);
-    const tr = new Set(p.traits || []);
+    const tr = new Set(p.traits || []), tp = new Set(p.traits2 || []);
     const s = t.slots[slot] || t.slots[t.slots.length - 1];
     const pl = {
-      p, id: p.id, ti: t.i, slot, role: s.pos, num: p.num, name: p.ln, A, tr,
+      p, id: p.id, ti: t.i, slot, role: s.pos, num: p.num, name: p.ln, A, tr, tp,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, dvx: 0, dvy: 0, face: t.dir > 0 ? 0 : Math.PI, spd: 0,
       st: clamp((p.fit ?? 100) / 100, .4, 1), maxSpd: 5.8 + A.vit * .04, accel: 3.2 + A.acc * .055,
       act: '', actT: 0, actDur: 0, actDir: 0, actH: 0, cd: 0, stun: 0, sprint: false,
@@ -287,7 +289,7 @@ export class Match {
   _fatigue(pl) {
     const sp = pl.spd / pl.maxSpd;
     let d = 0;
-    if (pl.sprint && sp > .7) d = -.011 * (1.45 - pl.A.end / 100) * (pl.tr.has('moteur') ? .6 : 1);
+    if (pl.sprint && sp > .7) d = -.011 * (1.45 - pl.A.end / 100) * (tv(pl, 'moteur', .6, 1));
     else if (sp > .55) d = -.0012;
     else d = .0045;
     // effort global sur le match
@@ -443,7 +445,7 @@ export class Match {
         const fwd = LINE[pos] === 3 || pos === 'MOC' || ((pos === 'MG' || pos === 'MD') && ment >= 0) || ((pos === 'DD' || pos === 'DG') && ment > 0 && this.r() < .3);
         if (!fwd) continue;
         const pn = this.N(t, pl.x), on = this.N(t, own.x);
-        if (on > .3 && pn > on - .05 && pn < offLine + .01 && this.r() < .02 * (1 + tac.tempo / 100) * (1 + (pl.tr.has('renard') ? .5 : 0))) {
+        if (on > .3 && pn > on - .05 && pn < offLine + .01 && this.r() < .02 * (1 + tac.tempo / 100) * (1 + (tv(pl, 'renard', .5, 0)))) {
           pl.ai.run = this.time + 1.6 + this.r() * .8;
           const tn = clamp(offLine + .06 + this.r() * .06, 0, .95);
           pl.ai.rx = this.X(t, tn); pl.ai.ry = clamp(pl.y * .7 + this.r.gauss() * 6, -P.HW + 4, P.HW - 4);
@@ -606,7 +608,7 @@ export class Match {
     }
     let mx = ddx + ax * 1.3, my = ddy + ay * 1.3; const ml = hyp(mx, my) || 1; mx /= ml; my /= ml;
     const ahead = this._spaceAhead(pl, mx, my);
-    const dri = (pl.A.dri + pl.A.ctl) / 2 + (pl.tr.has('technique') ? 6 : 0);
+    const dri = (pl.A.dri + pl.A.ctl) / 2 + (tv(pl, 'technique', 6, 0));
     const keep = clamp(1 - pressure * (1.08 - dri / 110) * .6 - (1 - ahead) * .4 * (1.12 - dri / 110), .15, .97);
     const ax2 = clamp(pl.x + mx * 6, -P.HL + 1, P.HL - 1), ay2 = clamp(pl.y + my * 6, -P.HW + 1.5, P.HW - 1.5);
     const dribU = keep * this._posVal(t, ax2, ay2) - (1 - keep) * loss * (1 + .6 * oK) - .03 - .06 * oK - Math.max(0, held - 2.2) * .08 + noise();
@@ -638,7 +640,7 @@ export class Match {
         const ld = 5 + pl.A.vis / 18;
         const sx = clamp(tm.x + dirx / dl2 * ld, -P.HL + 2, P.HL - 2), sy = clamp(tm.y + diry / dl2 * ld, -P.HW + 2, P.HW - 2);
         const rk = this._laneRisk(pl, sx, sy, 15, t, false, .2);
-        const s2 = clamp((1 - rk) * (.7 + pl.A.vis / 330) * (pl.tr.has('visionnaire') ? 1.1 : 1), 0, .95);
+        const s2 = clamp((1 - rk) * (.7 + pl.A.vis / 330) * (tv(pl, 'visionnaire', 1.1, 1)), 0, .95);
         let u2 = s2 * this._posVal(t, sx, sy) * 1.05 - (1 - s2) * loss + noise();
         if (req && req.pl === tm && req.through) u2 += .3;
         if (u2 > best.u) best = { kind: 'through', u: u2, tm, tx: sx, ty: sy };
@@ -735,7 +737,7 @@ export class Match {
     const side = gy > pl.y * .15 ? -1 : 1;
     const aimY = side * (P.GW / 2 - .45 - this.r() * .8);
     const d = hyp(t.dir * P.HL - pl.x, pl.y);
-    const fin = d > 18 && pl.A.fin > 70 && this.r() < (pl.tr.has('finesse') ? .6 : .3);
+    const fin = d > 18 && pl.A.fin > 70 && this.r() < (tv(pl, 'finesse', .6, .3));
     const aimZ = fin ? .5 + this.r() * 1.3 : .2 + this.r() * 1.6;
     const power = fin ? .7 : clamp(.55 + d / 50 + this.r() * .2, .5, .98);
     // ballon de la tête si en l'air
@@ -809,7 +811,7 @@ export class Match {
     for (const m of mates) {
       const d = hyp(m.x - pl.x, m.y - pl.y);
       const risk = this._laneRisk(pl, m.x, m.y, d > 30 ? 18 : 16, t, d > 30);
-      const u = (1 - risk) * (1 - risk) + (d > 30 ? this.N(t, m.x) * .4 * (t.tac.direct / 60) : 0) + (pl.tr.has('relanceur') ? .1 : 0);
+      const u = (1 - risk) * (1 - risk) + (d > 30 ? this.N(t, m.x) * .4 * (t.tac.direct / 60) : 0) + (tv(pl, 'relanceur', .1, 0));
       if (d > 8 && d < 65 && u > bu) { bu = u; best = m; }
     }
     b_release(this);
@@ -972,7 +974,7 @@ export class Match {
           let rx = recv.vx, ry = recv.vy; const rl = hyp(rx, ry);
           if (rl < 2 || (rx * t.dir) < 0) { rx = t.dir * 1 + dir[0] * .4; ry = dir[1] * .4; } else { rx /= rl; ry /= rl; rx = rx * .5 + dir[0] * .5; ry = ry * .5 + dir[1] * .5; }
           const l2 = hyp(rx, ry) || 1;
-          const ld = 4 + power * 13 * (c.tr.has('visionnaire') ? 1.15 : 1);
+          const ld = 4 + power * 13 * (tv(c, 'visionnaire', 1.15, 1));
           tx = recv.x + rx / l2 * ld; ty = recv.y + ry / l2 * ld;
           recv.ai.run = this.time + 1.8; recv.ai.rx = tx; recv.ai.ry = ty;
         } else {
@@ -1070,6 +1072,13 @@ export class Match {
     const fat = 1 + (1 - pl.st) * .6;
     return pres * fat * (t.hasUser ? 1 : t.ai.err);
   }
+  // mauvais pied : un ballon pris du côté faible part moins juste (5 étoiles = aucune différence)
+  _wf(pl, a) {
+    const wf = pl.p.wf || 3; if (wf >= 5) return 1;
+    const side = Math.sin(a - pl.face); // > 0 : à gauche du joueur
+    const weak = pl.p.foot === 'G' ? side < -.25 : side > .25;
+    return weak && this.r() < .75 ? 1 + (5 - wf) * .12 : 1;
+  }
   _release(pl, type) {
     const b = this.ball;
     if (b.owner) b.owner.hold = 0;
@@ -1098,7 +1107,7 @@ export class Match {
     let a = Math.atan2(ty - pl.y, tx - pl.x);
     const body = Math.abs(angDiff(pl.face, a)) > 1.8 ? 1.5 : 1;
     const skill = kind === 'through' ? pl.A.vis : pl.A.pas;
-    let sig = (.012 + (1 - skill / 100) * .07) * this._errMul(pl) * body * (pl.tr.has('chirurgien') && kind === 'pass' ? .55 : 1) * (1 + Math.max(0, d - 25) / 40);
+    let sig = (.012 + (1 - skill / 100) * .07) * this._errMul(pl) * body * (kind === 'pass' ? tv(pl, 'chirurgien', .55, 1) : 1) * (1 + Math.max(0, d - 25) / 40) * this._wf(pl, a);
     if (pl.oneTouch) sig *= 1.35;
     a += this.r.gauss() * sig;
     v0 *= 1 + this.r.gauss() * sig * .6;
@@ -1115,8 +1124,8 @@ export class Match {
     let d = hyp(tx - pl.x, ty - pl.y) || 1;
     const T = clamp(.75 + d / 24 + (clear ? .5 : 0), .8, 3.4);
     let a = Math.atan2(ty - pl.y, tx - pl.x);
-    const skill = cross ? (pl.A.vis + pl.A.pas) / 2 + (pl.tr.has('centreur') ? 10 : 0) : pl.A.vis;
-    const sig = (.018 + (1 - skill / 100) * .08) * this._errMul(pl) * (clear ? 1.6 : 1);
+    const skill = cross ? (pl.A.vis + pl.A.pas) / 2 + (tv(pl, 'centreur', 10, 0)) : pl.A.vis;
+    const sig = (.018 + (1 - skill / 100) * .08) * this._errMul(pl) * (clear ? 1.6 : 1) * (clear ? 1 : this._wf(pl, a));
     a += this.r.gauss() * sig;
     d *= 1 + this.r.gauss() * sig * .8;
     const vh = d / T * (1 + .0055 * d / T * T * .5);
@@ -1137,18 +1146,19 @@ export class Match {
     let v;
     if (header) v = 9 + pl.A.tet * .09 + power * 4;
     else if (chip) v = 10 + d * .25;
-    else v = 14 + power * (10 + pl.A.pui * .12) * (pl.tr.has('missile') ? 1.1 : 1) * (finesse ? .78 : 1);
-    const skill = header ? pl.A.tet + (pl.tr.has('tete') ? 8 : 0) : pl.A.fin;
+    else v = 14 + power * (10 + pl.A.pui * .12) * (tv(pl, 'missile', 1.1, 1)) * (finesse ? .78 : 1);
+    const skill = header ? pl.A.tet + (tv(pl, 'tete', 8, 0)) : pl.A.fin;
     const inBox = Math.abs(gx - pl.x) < P.BOXD && Math.abs(pl.y) < P.BOXW / 2;
     let sig = (.012 + (1 - skill / 100) * .07) * this._errMul(pl);
     sig *= 1 + Math.max(0, power - .78) * 1.8;
     sig *= 1 + d / 70;
-    if (finesse) sig *= pl.tr.has('finesse') ? .62 : .82;
-    if (pl.tr.has('renard') && inBox) sig *= .78;
-    if (setPiece && pl.tr.has('coupfranc')) sig *= .7;
+    if (finesse) sig *= tv(pl, 'finesse', .62, .82);
+    if (inBox) sig *= tv(pl, 'renard', .78, 1);
+    if (setPiece) sig *= tv(pl, 'coupfranc', .7, 1);
     if (pl.oneTouch) sig *= 1.25;
     const body = Math.abs(angDiff(pl.face, Math.atan2(aimY - pl.y, gx - pl.x))) > 1.6 ? 1.6 : 1;
     sig *= body;
+    if (!header) sig *= this._wf(pl, Math.atan2(aimY - pl.y, gx - pl.x));
     let a = Math.atan2(aimY - pl.y, gx - pl.x) + this.r.gauss() * sig;
     const T = d / v;
     let tz = aimZ + this.r.gauss() * sig * d * .5 + Math.max(0, power - .85) * this.r() * 3;
@@ -1196,7 +1206,7 @@ export class Match {
     const tHit = hit * .05;
     const react = clamp(.24 - gk.A.gb * .0012, .09, .25) * (this.teams[gk.ti].human ? 1 : this.teams[gk.ti].ai.err);
     const dist = hyp(iy - gk.y, Math.max(0, iz - 1.2) * .8);
-    const dive = 3.6 + gk.A.gb * .05 + (gk.tr.has('chat') ? .6 : 0);
+    const dive = 3.6 + gk.A.gb * .05 + (tv(gk, 'chat', .6, 0));
     const reach = .9 + dive * Math.max(0, tHit - react);
     const speed = hyp(this.ball.vx, this.ball.vy);
     let p = 0;
@@ -1215,7 +1225,7 @@ export class Match {
     pl.face = Math.atan2(own.y - pl.y, own.x - pl.x);
     if (d > 2.1 || b.hands) { pl.stun = .3; return; }
     const behind = Math.abs(angDiff(own.face, pl.face)) < 1.1; // on arrive dans le dos
-    let p = .42 + (pl.A.tac - own.A.dri) / 110 + (pl.tr.has('mur') ? .12 : 0) + (pl.jockey ? .08 : 0) - (own.evade > 0 ? .35 + own.p.sm * .04 : 0) - (own.tr.has('technique') ? .06 : 0);
+    let p = .42 + (pl.A.tac - own.A.dri) / 110 + (tv(pl, 'mur', .12, 0)) + (pl.jockey ? .08 : 0) - (own.evade > 0 ? .35 + own.p.sm * .04 : 0) - (tv(own, 'technique', .06, 0));
     p -= Math.max(0, d - 1.2) * .25;
     const foulP = behind ? .5 : .08 + Math.max(0, -p) * .2;
     if (this.r() < foulP * (pl.A.tac > 80 ? .6 : 1)) { this._foul(pl, own, false); return; }
@@ -1229,7 +1239,7 @@ export class Match {
   }
   _slide(pl) {
     pl.act = 'slide'; pl.actT = 0; pl.actDur = .75; pl.cd = .9;
-    const v = Math.max(pl.spd, 6.5) * (pl.tr.has('glissade') ? 1.15 : 1);
+    const v = Math.max(pl.spd, 6.5) * (tv(pl, 'glissade', 1.15, 1));
     pl.slideV = { x: Math.cos(pl.face) * v, y: Math.sin(pl.face) * v };
     pl.slideHit = false;
   }
@@ -1237,7 +1247,7 @@ export class Match {
     if (pl.act || this.ball.owner !== pl) return;
     const sm = pl.p.sm;
     pl.act = 'skill'; pl.actT = 0; pl.actDir = side; pl.skillKind = kind;
-    const q = clamp((pl.A.dri + sm * 8) / 120 + (pl.tr.has('technique') ? .1 : 0), .3, 1);
+    const q = clamp((pl.A.dri + sm * 8) / 120 + (tv(pl, 'technique', .1, 0)), .3, 1);
     if (kind === 'cut') {
       pl.actDur = .4; pl.evade = .45 * q;
       const a = pl.face + side * 1.2;
@@ -1282,7 +1292,7 @@ export class Match {
         if (dl > max) { dvx = dvx / dl * max; dvy = dvy / dl * max; }
         let ax = dvx - pl.vx, ay = dvy - pl.vy;
         const al = hyp(ax, ay);
-        const boost = pl.sprint && pl.tr.has('eclair') && pl.spd < 5 ? 1.35 : 1;
+        const boost = pl.sprint && pl.spd < 5 ? tv(pl, 'eclair', 1.35, 1) : 1;
         const lim = (al > 0 && (dvx * pl.vx + dvy * pl.vy) < 0 ? pl.accel * 1.7 : pl.accel * boost) * DT;
         if (al > lim) { ax = ax / al * lim; ay = ay / al * lim; }
         pl.vx += ax; pl.vy += ay;
@@ -1293,6 +1303,7 @@ export class Match {
       // orientation
       let want = pl.face;
       if (pl.jockey && pl.faceTo !== undefined) want = pl.faceTo;
+      else if (this.phase === 'goal' && pl === this.celebBy && pl.spd <= .6) want = -Math.PI / 2; // il se tourne vers la caméra
       else if (pl.spd > .6 && pl.act !== 'slide' && pl.act !== 'dive') want = Math.atan2(pl.vy, pl.vx);
       else if (!b.owner || b.owner !== pl) want = Math.atan2(b.y - pl.y, b.x - pl.x);
       if (this.phase === 'setpiece' && this.sp && this.sp.taker === pl) want = pl.face;
@@ -1329,7 +1340,7 @@ export class Match {
       }
       const spf = clamp(o.spd / o.maxSpd, 0, 1);
       o.dribPh = (o.dribPh || 0) + DT * (4 + o.spd * 1.1);
-      const tight = o.tr.has('technique') ? .75 : 1;
+      const tight = tv(o, 'technique', .75, 1);
       let dd = .5 + spf * (.55 - o.A.dri * .0035) * tight + Math.max(0, Math.sin(o.dribPh)) * spf * .35 * tight;
       if (o.act === 'skill' && o.skillKind === 'roulette') dd = .35;
       const fx = o.x + Math.cos(o.face) * dd, fy = o.y + Math.sin(o.face) * dd;
@@ -1406,7 +1417,7 @@ export class Match {
           pl.slideHit = true;
           const behind = Math.abs(angDiff(own.face, pl.face)) < 1;
           const ballFirst = db < dp + .25;
-          let ok = ballFirst && this.r() < .55 + (pl.A.tac - own.A.dri) / 120 + (pl.tr.has('glissade') ? .15 : 0) - (own.evade > 0 ? .3 : 0);
+          let ok = ballFirst && this.r() < .55 + (pl.A.tac - own.A.dri) / 120 + (tv(pl, 'glissade', .15, 0)) - (own.evade > 0 ? .3 : 0);
           if (!ok && (dp < .8) && (behind || this.r() < .55)) { this._foul(pl, own, true); return; }
           if (ok) {
             const a = pl.face + this.r.gauss() * .5;
@@ -1505,7 +1516,7 @@ export class Match {
       // duel aérien
       let rival = null;
       for (const op of this.opp(t).pl) { if (!op.sent && hyp(op.x - b.x, op.y - b.y) < 1.3) { rival = op; break; } }
-      if (rival && this.r() < .5 + (rival.A.tet - pl.A.tet) / 100 + (rival.tr.has('tete') ? .1 : 0) - (pl.tr.has('tete') ? .1 : 0)) { rival.z = .5; this._header(rival); return; }
+      if (rival && this.r() < .5 + (rival.A.tet - pl.A.tet) / 100 + (tv(rival, 'tete', .1, 0)) - (tv(pl, 'tete', .1, 0))) { rival.z = .5; this._header(rival); return; }
       pl.z = .5;
       this._header(pl);
       return;
@@ -1521,7 +1532,7 @@ export class Match {
       b.vx = -b.vx * .3 + this.teams[pl.ti].dir * 3; b.vy = b.vy * .3 + (this.r() - .5) * 6; b.vz = 2; b.last = pl; pl.cd = .3; this.emit('save'); return;
     }
     // contrôle au sol
-    const ctl = pl.A.ctl + (pl.tr.has('aimant') ? 12 : 0);
+    const ctl = pl.A.ctl + (tv(pl, 'aimant', 12, 0));
     const diff = rel / (8 + ctl * .13);
     if (diff > 1 && this.r() < (diff - 1) * .7) {
       const a = Math.atan2(b.vy, b.vx) + this.r.gauss() * .8;
@@ -1690,8 +1701,8 @@ export class Match {
     const best = (arr, f) => arr.slice().sort((a, c) => f(c) - f(a))[0];
     if (type === 'kickoff') taker = best(act.filter(p => p.role !== 'G'), p => -Math.abs(p.slot - 10) + (LINE[p.role] === 3 ? 5 : 0));
     else if (type === 'goalkick') taker = t.pl.find(p => p.role === 'G' && !p.sent) || act[0];
-    else if (type === 'penalty') taker = best(act, p => p.A.fin + (p.tr.has('coupfranc') ? 12 : 0));
-    else if (type === 'corner' || (type === 'freekick' && hyp(gx - x, y) < 32)) taker = best(act, p => p.A.vis + p.A.pas + (p.tr.has('coupfranc') ? 20 : 0) + (p.tr.has('centreur') ? 8 : 0));
+    else if (type === 'penalty') taker = best(act, p => p.A.fin + (tv(p, 'coupfranc', 12, 0)));
+    else if (type === 'corner' || (type === 'freekick' && hyp(gx - x, y) < 32)) taker = best(act, p => p.A.vis + p.A.pas + (tv(p, 'coupfranc', 20, 0)) + (tv(p, 'centreur', 8, 0)));
     else taker = best(act.filter(p => p.role !== 'G'), p => -hyp(p.x - x, p.y - y));
     for (const u of this.users) {
       // en mode joueur, on frappe nos propres coups de pied arrêtés si on est le tireur désigné ou le plus proche
@@ -1821,7 +1832,7 @@ export class Match {
     const og = scorer && scorer.ti !== t.i;
     t.score++;
     this.phase = 'goal';
-    this.stopTimer = 3.2;
+    this.stopTimer = 4.2;
     this.save = null;
     const info = { ti: t.i, min: Math.floor(this.minute()) + 1, og, pen: this.sp_pen };
     if (scorer) {
@@ -1839,7 +1850,14 @@ export class Match {
     this.emit('goal', info);
     const tx = t.dir * (P.HL - 3), ty = Math.sign(scorer?.y || 1) * (P.HW - 3);
     this.celebSpot = [tx, ty];
-    if (scorer && !og) { scorer.act = 'celeb'; scorer.actT = 0; scorer.actDur = 3; }
+    this.celebBy = null;
+    if (scorer && !og) {
+      scorer.act = 'celeb'; scorer.actT = 0; scorer.actDur = 4;
+      // il court quelques mètres vers le poteau de corner puis fait sa célébration ; les coéquipiers viennent l'entourer
+      const dx = tx - scorer.x, dy = ty - scorer.y, dd = hyp(dx, dy) || 1, run = Math.min(dd, 8);
+      this.celebSpot = [scorer.x + dx / dd * run, scorer.y + dy / dd * run];
+      this.celebBy = scorer;
+    }
     this.say(og ? 'But contre son camp de ' + scorer.name + ' !' : 'BUUUT ! ' + (scorer ? scorer.name : t.name) + (info.astName ? ' sur une offrande de ' + info.astName : '') + ' ! ' + this.teams[0].score + ' - ' + this.teams[1].score, 'goal');
     this.replay.mark = this.replay.n;
   }
@@ -1847,7 +1865,13 @@ export class Match {
     const gi = this.goalInfo, [cx, cy] = this.celebSpot || [0, 0];
     for (const pl of this.players) {
       if (pl.sent) continue;
-      if (pl.ti === gi.ti && pl.role !== 'G') { const d = hyp(cx - pl.x, cy - pl.y); if (d > 2) { pl.dvx = (cx - pl.x) / d * pl.maxSpd * .8; pl.dvy = (cy - pl.y) / d * pl.maxSpd * .8; pl.sprint = true; } else { pl.dvx = pl.dvy = 0; } }
+      if (pl.ti === gi.ti && pl.role !== 'G') {
+        // le buteur s'arrête sur place pour sa célébration ; les autres forment un cercle autour de lui
+        const me = pl === this.celebBy, ring = me ? 0 : 3.4, ang = pl.slot * 2.39;
+        const gx2 = cx + Math.cos(ang) * ring, gy2 = cy + Math.sin(ang) * ring;
+        const d = hyp(gx2 - pl.x, gy2 - pl.y);
+        if (d > (me ? .4 : 1.2)) { const v = pl.maxSpd * (me ? .9 : .8) * Math.min(1, d / 2.5); pl.dvx = (gx2 - pl.x) / d * v; pl.dvy = (gy2 - pl.y) / d * v; pl.sprint = d > 3; } else { pl.dvx = pl.dvy = 0; }
+      }
       else { pl.dvx *= .9; pl.dvy *= .9; pl.dvx = (pl.tx - pl.x) * .2; pl.dvy = (pl.ty - pl.y) * .2; }
     }
   }
@@ -2105,7 +2129,7 @@ export class Match {
       r += won ? .25 : lost ? -.2 : 0;
       r += (min < 20 ? -(r - 6) * .5 : 0);
       r = clamp(Math.round(r * 10) / 10, 3, 10);
-      return { id: pl.id, ti: pl.ti, name: pl.name, pos: pl.role, min, g: s.g, a: s.a, sh: s.sh, sot: s.sot, pa: s.pa, pc: s.pc, tk: s.tk, ic: s.ic, sv: s.sv, yc: s.yc, rc: s.rc, gc: s.gc, xg: s.xg, r, inj: pl.inj ? (pl.injW || 1) : 0, st: pl.st };
+      return { id: pl.id, ti: pl.ti, name: pl.name, pos: pl.role, min, g: s.g, a: s.a, sh: s.sh, sot: s.sot, pa: s.pa, pc: s.pc, tk: s.tk, ic: s.ic, sv: s.sv, yc: s.yc, rc: s.rc, gc: s.gc, xg: Math.round(s.xg * 10) / 10, kp: s.kp, drb: s.drb, fo: s.fo, r, inj: pl.inj ? (pl.injW || 1) : 0, st: pl.st };
     });
     const motm = players.filter(p => p.min > 0).sort((a, c) => c.r - a.r)[0];
     const pt = t0.st.poss + t1.st.poss || 1;

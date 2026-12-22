@@ -201,10 +201,14 @@ const TABS = {
     }
     const u = C.user, p = K.me(C), st = p.st;
     const stCol = { Titulaire: 'ok', Rotation: 'y', Remplaçant: 'bad', Espoir: '' }[u.status] || '';
+    const ev = u.event ? K.EVENTS[u.event] : null;
     return {
-      html: `${nextCard()}
+      html: `${ev ? `<div class="card evcard" style="margin-bottom:12px"><div class="xs mut">Décision à prendre</div><h3>${esc(K.evText(C, ev.t))}</h3><p class="sm">${esc(K.evText(C, ev.d))}</p>
+        <div class="row w">${ev.ch.map((x, i) => `<button class="btn${i === 0 ? ' pri' : ''}" data-act="evc" data-arg="${i}">${esc(K.evText(C, x[0]))}</button>`).join('')}</div>
+        <p class="xs mut" style="margin:8px 0 0">Sans réponse avant le prochain match, l'occasion passe.</p></div>` : ''}
+      ${nextCard()}
       <div class="grid" style="margin-top:12px">
-        <div class="card"><h3>Ta situation</h3><p><span class="chip ${stCol}">${esc(u.status)}</span> <span class="chip">${esc(POS_NAME[p.pos])}</span> <span class="chip">${p.age} ans</span></p>
+        <div class="card"><h3>Ta situation</h3><p><span class="chip ${stCol}">${esc(u.status)}</span> <span class="chip">${esc(POS_NAME[p.pos])}</span> <span class="chip">${p.age} ans</span>${p.num ? ` <span class="chip">n° ${p.num}</span>` : ''}${u.captain ? ' <span class="chip acc">Capitaine</span>' : ''}${p.setPieces ? ' <span class="chip y">Tireur désigné</span>' : ''}</p>
           <div class="row sm"><span style="width:110px">Confiance du coach</span><span class="sp">${bar(u.trust)}</span><b class="num">${Math.round(u.trust)}</b></div>
           <div class="row sm" style="margin-top:6px"><span style="width:110px">Popularité</span><span class="sp">${bar(u.fans, 'y')}</span><b class="num">${Math.round(u.fans)}</b></div>
           <div class="row sm" style="margin-top:6px"><span style="width:110px">Forme physique</span><span class="sp">${bar(p.fit)}</span><b class="num">${Math.round(p.fit)}</b></div>
@@ -217,7 +221,10 @@ const TABS = {
         ${u.offers.length ? `<div class="card"><h3>Offres de clubs</h3><p class="sm">${u.offers.length} club${u.offers.length > 1 ? 's' : ''} veu${u.offers.length > 1 ? 'lent' : 't'} te recruter.</p><button class="btn" data-act="goContract">Voir</button></div>` : ''}
         ${newsCard(4)}
       </div>`,
-      acts: { goMe: () => { TAB = 'me'; hub(); }, goContract: () => { TAB = 'contract'; hub(); } }
+      acts: {
+        goMe: () => { TAB = 'me'; hub(); }, goContract: () => { TAB = 'contract'; hub(); },
+        evc: async i => { const msg = K.answerEvent(C, +i); if (msg) { toast(msg, 4200); await save(); } rerender(); }
+      }
     };
   },
 
@@ -403,19 +410,35 @@ const TABS = {
     const p = K.me(C), u = C.user;
     const g = posGroup(p.pos);
     const avail = TRAITS_BY_POS[g].filter(t => !p.traits.includes(t));
-    const tc = K.traitCost(C);
+    const tc = K.traitCost(C), pc = K.plusCost(C), plus = p.traits2 || [];
+    const starRow = (k, label) => { const v = p[k] || 1, cst = K.starCost(v); return `<div class="attr"><span>${label}</span><span class="v stars5">${'★'.repeat(v)}<span class="mut">${'★'.repeat(5 - v)}</span></span><button class="btn sm" data-act="star" data-arg="${k}" ${v < 5 && u.sp >= cst ? '' : 'disabled'}>${v < 5 ? '+★ · ' + cst : 'Max'}</button></div>`; };
+    const cur = p.celeb || '';
+    const form = (u.form || []).slice(-6);
     return {
       html: `<div class="grid">
        <div class="card"><div class="row"><div><b style="font:800 64px/1 var(--fc);color:var(--acc2)">${ovr(p)}</b><div class="pos ${g}" style="display:inline-block">${p.pos}</div></div><div class="sp"><b style="font:800 26px/1 var(--fc)">${esc(K.fullName(p))}</b><div class="sm mut">${esc(NAT[p.nat] || p.nat)} · ${p.age} ans · pied ${p.foot === 'G' ? 'gauche' : 'droit'} · ${p.h} cm</div><div class="sm">Gestes ${'★'.repeat(p.sm)} · Mauvais pied ${'★'.repeat(p.wf)}</div></div></div>
-         <div class="face" style="margin-top:12px">${faceStats(p.a).map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div></div>
+         <div class="face" style="margin-top:12px">${faceStats(p.a).map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
+         ${form.length ? `<div class="row sm" style="margin-top:10px;gap:6px"><span class="mut">Forme</span>${form.map(r => `<span class="chip ${r >= 7.5 ? 'ok' : r < 6 ? 'bad' : ''}" style="min-width:38px;justify-content:center">${fr1(r)}</span>`).join('')}</div>` : ''}
+         <div class="row w" style="margin-top:12px;align-items:flex-end"><label class="f" style="width:120px">Numéro<input type="number" min="1" max="99" value="${p.num || ''}" data-in="num" inputmode="numeric"></label><button class="btn sm" data-act="setNum">Prendre ce numéro</button></div>
+         <p class="xs mut" style="margin:6px 0 0">S'il est déjà pris, tu l'échanges avec le coéquipier qui le porte.</p></div>
        <div class="card"><h3>Points de compétence : ${u.sp}</h3><p class="xs mut">Tu en gagnes 2 à chaque niveau. Plus un attribut est haut, plus il coûte cher.</p>
-         ${ATTRS.filter(k => k !== 'gb' || p.pos === 'G').map(k => { const cst = K.attrCost(p.a[k]); return `<div class="attr"><span>${esc(ATTR_NAME[k])}</span><span class="v" style="color:${p.a[k] >= 80 ? 'var(--acc2)' : p.a[k] >= 70 ? 'var(--ok)' : 'inherit'}">${p.a[k]}</span><button class="btn sm" data-act="attr" data-arg="${k}" ${u.sp >= cst && p.a[k] < 99 ? '' : 'disabled'} aria-label="Améliorer ${esc(ATTR_NAME[k])} pour ${cst} point${cst > 1 ? 's' : ''}">+${cst}</button></div>`; }).join('')}</div>
-       <div class="card"><h3>Styles de jeu</h3>${p.traits.length ? `<div class="row w" style="margin-bottom:8px">${p.traits.map(t => `<span class="chip acc" title="${esc(TRAITS[t].d)}">${esc(TRAITS[t].n)}</span>`).join('')}</div>` : ''}
-         ${u.lvl < 3 ? '<p class="sm mut">Débloqués au niveau 3.</p>' : `<p class="xs mut">Coût : ${tc} points.</p><div class="list">${avail.map(t => `<div class="li"><span class="sp"><b>${esc(TRAITS[t].n)}</b><br><span class="xs mut">${esc(TRAITS[t].d)}</span></span><button class="btn sm" data-act="trait" data-arg="${t}" ${u.sp >= tc ? '' : 'disabled'}>Acheter</button></div>`).join('')}</div>`}</div>
+         ${ATTRS.filter(k => k !== 'gb' || p.pos === 'G').map(k => { const cst = K.attrCost(p.a[k]); return `<div class="attr"><span>${esc(ATTR_NAME[k])}</span><span class="v" style="color:${p.a[k] >= 80 ? 'var(--acc2)' : p.a[k] >= 70 ? 'var(--ok)' : 'inherit'}">${p.a[k]}</span><button class="btn sm" data-act="attr" data-arg="${k}" ${u.sp >= cst && p.a[k] < 99 ? '' : 'disabled'} aria-label="Améliorer ${esc(ATTR_NAME[k])} pour ${cst} point${cst > 1 ? 's' : ''}">+${cst}</button></div>`; }).join('')}
+         <h3 style="margin-top:14px">Technique</h3>
+         ${starRow('sm', 'Gestes techniques')}${starRow('wf', 'Mauvais pied')}
+         <p class="xs mut" style="margin:6px 0 0">Plus d'étoiles de gestes : dribbles et feintes qui passent mieux. Mauvais pied : tes frappes et passes de l'autre pied deviennent aussi justes (5 étoiles = aucune différence).</p></div>
+       <div class="card"><h3>Styles de jeu</h3>${p.traits.length ? `<div class="list" style="margin-bottom:10px">${p.traits.map(t => { const isP = plus.includes(t); return `<div class="li"><span class="sp"><b>${esc(TRAITS[t].n)}${isP ? ' +' : ''}</b> ${isP ? '<span class="chip acc">Style +</span>' : ''}<br><span class="xs mut">${esc(TRAITS[t].d)}${isP ? ' Effet renforcé.' : ''}</span></span>${isP ? '' : u.lvl >= K.PLUS_LVL ? `<button class="btn sm" data-act="plus" data-arg="${t}" ${u.sp >= pc ? '' : 'disabled'}>Passer en + · ${pc}</button>` : ''}</div>`; }).join('')}</div>${u.lvl < K.PLUS_LVL ? `<p class="xs mut">Au niveau ${K.PLUS_LVL}, chaque style peut passer en version + (effet renforcé).</p>` : ''}` : ''}
+         ${u.lvl < 3 ? '<p class="sm mut">Débloqués au niveau 3.</p>' : `<p class="xs mut">Nouveau style : ${tc} points.</p><div class="list">${avail.map(t => `<div class="li"><span class="sp"><b>${esc(TRAITS[t].n)}</b><br><span class="xs mut">${esc(TRAITS[t].d)}</span></span><button class="btn sm" data-act="trait" data-arg="${t}" ${u.sp >= tc ? '' : 'disabled'}>Acheter</button></div>`).join('')}</div>`}</div>
+       <div class="card"><h3>Ta célébration</h3><p class="xs mut" style="margin-top:-4px">Ton joueur la fait en 3D quand il marque.</p>
+         <div class="celebs">${Object.entries(K.CELEBS).map(([k, e]) => { const lock = K.celebLock(C, k); return `<button class="li cel${cur === k ? ' sel' : ''}" data-act="celeb" data-arg="${k}" ${lock ? 'disabled' : ''}><span class="ci">${e.i}</span><span class="sp"><b>${esc(e.n)}</b><br><span class="xs mut">${lock ? '🔒 ' + esc(lock) : esc(e.d)}</span></span>${cur === k ? '<span class="chip ok">Choisie</span>' : ''}</button>`; }).join('')}</div></div>
       </div>`,
       acts: {
         attr: k => { if (K.spendAttr(C, k)) rerender(); },
-        trait: async t => { if (K.buyTrait(C, t)) { toast('Nouveau style : ' + TRAITS[t].n); await save(); rerender(); } }
+        trait: async t => { if (K.buyTrait(C, t)) { toast('Nouveau style : ' + TRAITS[t].n); await save(); rerender(); } },
+        plus: async t => { if (K.upgradeTrait(C, t)) { toast(TRAITS[t].n + ' passe en version + !'); await save(); rerender(); } },
+        star: async k => { if (K.buyStar(C, k)) { toast(k === 'sm' ? 'Gestes techniques : une étoile de plus !' : 'Mauvais pied : une étoile de plus !'); await save(); rerender(); } },
+        celeb: async k => { if (K.setCeleb(C, k)) { toast('Célébration : ' + K.CELEBS[k].n); await save(); rerender(); } },
+        num: () => { },
+        setNum: async () => { const v = +($('#screen input[data-in=num]')?.value || 0); const r = K.setNumber(C, v); if (!r) { toast(v === 1 ? 'Le n° 1 est réservé aux gardiens.' : 'Choisis un numéro entre 1 et 99.'); return; } toast(r === true ? 'Tu portes désormais le n° ' + v + '.' : `Tu prends le n° ${v} ; ${r.fn} ${r.ln} récupère ton ancien numéro.`, 3600); await save(); rerender(); }
       }
     };
   },
@@ -867,9 +890,23 @@ async function finishGroup(g, d, res, note) {
 function perfCard(o) {
   const u = C.profiles[o.i], p = pl(u.pid), multi = C.profiles.length > 1, pr = o.pr, out = o.out;
   const lvUp = u.lvl > o.lvl0;
-  return `<div class="card"><h3>${multi ? esc(K.fullName(p)) : 'Ta performance'}</h3>${pr ? `<div class="face" style="grid-template-columns:repeat(4,1fr)"><div><b style="color:${pr.r >= 8 ? 'var(--acc2)' : pr.r >= 7 ? 'var(--ok)' : pr.r < 6 ? 'var(--bad)' : 'inherit'}">${fr1(pr.r)}</b><span>Note</span></div><div><b>${pr.min}'</b><span>Minutes</span></div><div><b>${pr.g}</b><span>Buts</span></div><div><b>${pr.a}</b><span>Passes D</span></div></div>` : `<p class="mut">${multi ? esc(p.fn) + ' n\'a pas joué.' : 'Tu n\'as pas joué.'}</p>`}
+  const pct = (a, b) => b ? Math.round(a / b * 100) + ' %' : '-';
+  const rows = pr && !pr.sim ? [
+    p.pos === 'G' ? ['Arrêts', pr.sv || 0] : ['Tirs (cadrés)', `${pr.sh || 0} (${pr.sot || 0})`],
+    ['Passes réussies', `${pr.pc || 0}/${pr.pa || 0} · ${pct(pr.pc || 0, pr.pa || 0)}`],
+    ['Passes clés', pr.kp || 0], ['Dribbles réussis', pr.drb || 0],
+    ['Tacles gagnés', pr.tk || 0], ['Interceptions', pr.ic || 0],
+    ...(pr.xg ? [['Buts attendus (xG)', fr1(pr.xg)]] : []), ...(pr.fo ? [['Fautes', pr.fo]] : [])
+  ] : [];
+  const coach = !pr ? '' : pr.r >= 8.5 ? 'Monstrueux. Le vestiaire ne parle que de toi.' : pr.r >= 7.5 ? 'Très bon match, continue comme ça.' : pr.r >= 6.8 ? 'Correct, mais tu peux peser plus.' : pr.r >= 6 ? 'Discret. J\'attends plus de toi.' : 'Match à oublier. On en reparle à l\'entraînement.';
+  const xb = out?.xpb || [];
+  return `<div class="card"><h3>${multi ? esc(K.fullName(p)) : 'Ta performance'}</h3>${pr ? `<div class="face" style="grid-template-columns:repeat(4,1fr)"><div><b style="color:${pr.r >= 8 ? 'var(--acc2)' : pr.r >= 7 ? 'var(--ok)' : pr.r < 6 ? 'var(--bad)' : 'inherit'}">${fr1(pr.r)}</b><span>Note</span></div><div><b>${pr.min}'</b><span>Minutes</span></div><div><b>${pr.g}</b><span>Buts</span></div><div><b>${pr.a}</b><span>Passes D</span></div></div>
+      ${rows.length ? `<table class="sm perf" style="margin-top:10px"><tbody>${rows.map(([k, v]) => `<tr><td class="mut">${esc(k)}</td><td class="num"><b>${esc(String(v))}</b></td></tr>`).join('')}</tbody></table>` : pr.sim ? '<p class="xs mut" style="margin:8px 0 0">Match simulé : pas de statistiques détaillées.</p>' : ''}
+      <p class="sm" style="margin:10px 0 0"><span class="mut">Le coach :</span> « ${esc(coach)} »</p>` : `<p class="mut">${multi ? esc(p.fn) + ' n\'a pas joué.' : 'Tu n\'as pas joué.'}</p>`}
       ${out?.obj?.length ? `<ul class="sm" style="margin:10px 0 0;padding-left:0;list-style:none">${out.obj.map(x => `<li>${x.ok ? '✅' : '❌'} ${esc(x.t)}</li>`).join('')}</ul>` : ''}
-      <p class="sm" style="margin-top:8px"><span class="chip y">+${out?.xp || 0} XP</span> ${lvUp ? `<span class="chip acc">Niveau ${u.lvl} !</span> +${(u.lvl - o.lvl0) * 2} points de compétence` : ''}</p></div>`;
+      <p class="sm" style="margin-top:8px"><span class="chip y">+${out?.xp || 0} XP</span> ${lvUp ? `<span class="chip acc">Niveau ${u.lvl} !</span> +${(u.lvl - o.lvl0) * 2} points de compétence` : ''}</p>
+      ${xb.length ? `<p class="xs mut" style="margin:4px 0 0">${xb.map(([k, v]) => `${esc(k)} ${v > 0 ? '+' : ''}${v}`).join(' · ')}</p>` : ''}
+      <div class="row sm" style="margin-top:6px"><span class="mut">Niveau ${u.lvl}</span><span class="sp">${bar(u.xp / K.xpNeed(u.lvl) * 100, 'y')}</span><span class="num xs">${u.xp}/${K.xpNeed(u.lvl)}</span></div></div>`;
 }
 
 function postMatch(dn, next, more) {
