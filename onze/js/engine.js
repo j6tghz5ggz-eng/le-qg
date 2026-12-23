@@ -14,12 +14,12 @@ const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (
 // Côté humain (débutants) : bonus de notes (hb), réussite des tacles (hTk), précision (hErr), fautes sifflées (hFoul).
 export const DIFFS = [
   { n: 'Découverte', react: .78, noise: .62, err: 2.3, boost: -21, press: .18, tackle: .14, shoot: .042, gk: 1.75, runs: .25, mark: .3, chase: .74, hb: 7, hTk: .3, hErr: .6, hFoul: .45, hReach: .26 },
-  { n: 'Débutant', react: .62, noise: .5, err: 2, boost: -15, press: .32, tackle: .28, shoot: .032, gk: 1.62, runs: .45, mark: .45, chase: .82, hb: 4, hTk: .2, hErr: .75, hFoul: .6, hReach: .22 },
+  { n: 'Débutant', react: .66, noise: .53, err: 2.2, boost: -18, press: .32, tackle: .28, shoot: .032, gk: 1.62, runs: .45, mark: .45, chase: .82, hb: 4, hTk: .2, hErr: .75, hFoul: .6, hReach: .22 },
   { n: 'Amateur', react: .54, noise: .42, err: 1.7, boost: -12, press: .4, tackle: .36, shoot: .026, gk: 1.38, runs: .6, mark: .52, chase: .86, hb: 3, hTk: .15, hErr: .84, hFoul: .72, hReach: .16 },
-  { n: 'Semi-pro', react: .42, noise: .32, err: 1.42, boost: -6, press: .58, tackle: .53, shoot: .02, gk: 1.22, runs: .72, mark: .66, chase: .92, hb: 1, hTk: .08, hErr: .92, hFoul: .85, hReach: .1 },
-  { n: 'Pro', react: .3, noise: .21, err: 1.18, boost: -1, press: .77, tackle: .72, shoot: .008, gk: 1.1, runs: .9, mark: .8, chase: .97, hb: 0, hTk: .03, hErr: .97, hFoul: .95, hReach: .05 },
-  { n: 'Classe mondiale', react: .22, noise: .13, err: 1.02, boost: 2, press: .95, tackle: .9, shoot: 0, gk: .97, runs: 1.12, mark: .96, chase: 1.04, hb: 0, hTk: 0, hErr: 1, hFoul: 1, hReach: .02 },
-  { n: 'Légende', react: .15, noise: .085, err: .88, boost: 7, press: 1.08, tackle: 1.04, shoot: -.006, gk: .88, runs: 1.28, mark: 1.05, chase: 1.07, hb: 0, hTk: 0, hErr: 1, hFoul: 1, hReach: 0 }
+  { n: 'Semi-pro', react: .44, noise: .35, err: 1.5, boost: -8, press: .58, tackle: .53, shoot: .02, gk: 1.22, runs: .72, mark: .66, chase: .92, hb: 1, hTk: .08, hErr: .92, hFoul: .85, hReach: .1 },
+  { n: 'Pro', react: .32, noise: .24, err: 1.32, boost: -5, press: .77, tackle: .72, shoot: .008, gk: 1.1, runs: .9, mark: .8, chase: .97, hb: 0, hTk: .03, hErr: .97, hFoul: .95, hReach: .05 },
+  { n: 'Classe mondiale', react: .24, noise: .17, err: 1.22, boost: -3, press: .95, tackle: .9, shoot: 0, gk: .97, runs: 1.12, mark: .96, chase: 1.04, hb: 0, hTk: 0, hErr: 1, hFoul: 1, hReach: .02 },
+  { n: 'Légende', react: .16, noise: .1, err: 1.0, boost: 4, press: 1.08, tackle: 1.04, shoot: -.006, gk: .88, runs: 1.28, mark: 1.05, chase: 1.07, hb: 0, hTk: 0, hErr: 1, hFoul: 1, hReach: 0 }
 ];
 // coéquipiers IA du joueur humain (et matchs entre deux IA) : niveau pro solide, réglages neutres
 const MATE_AI = { n: 'Équipiers', react: .17, noise: .12, err: .92, boost: 0, press: 1, tackle: .95, shoot: 0, gk: 1, runs: 1.2, mark: 1.05, chase: 1.05 };
@@ -368,7 +368,9 @@ export class Match {
   }
   // temps pour qu'un joueur atteigne le ballon (point d'interception)
   intercept(pl, maxZ = 2.3) {
-    const a = this.pred, react = .12;
+    const a = this.pred, react = .12, b = this.ball;
+    // ballon long qui m'est destiné : je me place là où il redescend, pour l'amortir au lieu de le dévier de la tête
+    if (maxZ === 2.3 && b.passTo === pl && b.lk && b.lk.type === 'lob' && b.z > .3) maxZ = .95;
     const reach = pl.role === 'G' ? 1.1 : .7;
     const v = pl.maxSpd * (.82 + .18 * Math.min(1, pl.st / .6)) * (pl.stun > 0 ? .5 : 1);
     for (let i = 0; i <= 60; i++) {
@@ -426,12 +428,15 @@ export class Match {
       // le plus rapide sur le ballon
       let best = null, bt = 1e9, second = null, st2 = 1e9;
       for (const pl of avail) {
-        if (b.passTo && b.passTo.ti === t.i && pl !== b.passTo) continue;
         const it = this.intercept(pl);
         pl.ai.it = it;
         if (it.t < bt) { second = best; st2 = bt; best = pl; bt = it.t; } else if (it.t < st2) { second = pl; st2 = it.t; }
       }
-      if (b.passTo && b.passTo.ti === t.i && !b.passTo.sent) { best = b.passTo; best.ai.it = this.intercept(best); }
+      // passe pour un coéquipier : c'est lui qui va au ballon, sauf si un autre y sera nettement avant (passe mal ajustée)
+      if (b.passTo && b.passTo.ti === t.i && !b.passTo.sent && !own) {
+        const rc = b.passTo, rit = rc.ai.it && avail.includes(rc) ? rc.ai.it : (rc.ai.it = this.intercept(rc));
+        if (!(best && best !== rc && bt < rit.t - .55)) { if (best !== rc) { second = best; st2 = bt; } best = rc; bt = rit.t; }
+      }
       t.chaser = best;
       const ownThird = bn < .36;
       const pressing = (tac.pressing / 100) * t.ai.press;
@@ -497,8 +502,8 @@ export class Match {
   }
   _offBall(pl, t) {
     const b = this.ball, own = b.owner;
-    // course demandée (appel)
-    if (pl.ai.run > this.time && t.att) {
+    // course demandée (appel), sauf si le ballon est pour moi
+    if (pl.ai.run > this.time && t.att && !(t.chaser === pl && !own)) {
       this._goTo(pl, pl.ai.rx, pl.ai.ry, 1); return;
     }
     // ballon libre ou passe vers moi
@@ -648,6 +653,7 @@ export class Match {
     // passes
     const tempo = (t.tac.tempo - 50) / 500 + .035 * oV - .045 * oK;
     const counter = this.time - (t.regainT || -9) < 4 && n < .62 ? 1 : 0; // on vient de récupérer : on joue vite vers l'avant
+    const aw = this._aware(t);
     for (const tm of t.pl) {
       if (tm === pl || tm.sent) continue;
       const d = hyp(tm.x - pl.x, tm.y - pl.y);
@@ -656,7 +662,9 @@ export class Match {
       const tx = clamp(tm.x + tm.vx * lead, -P.HL + 1, P.HL - 1), ty = clamp(tm.y + tm.vy * lead, -P.HW + 1, P.HW - 1);
       const lob = d > 30 || (this._laneRisk(pl, tx, ty, 13, t) > .55 && d > 18);
       const risk = this._laneRisk(pl, tx, ty, lob ? 16 : 13, t, lob);
-      const succ = clamp((1 - risk) * (1 - pressure * .1) * (.84 + pl.A.pas / 600) * (lob ? .9 : 1), 0, .99);
+      // le receveur doit arriver le premier sur le ballon (ballon long surtout)
+      const rr = this._raceRisk(this._race(t, tx, ty, tm)) * (lob ? 1 : d > 22 ? .7 : .4) * aw;
+      const succ = clamp((1 - risk) * (1 - rr) * (1 - pressure * .1) * (.84 + pl.A.pas / 600) * (lob ? .9 : 1), 0, .99);
       const [, od] = this.nearestOpp(tm, tx, ty);
       const space = Math.min(od, 8) / 8;
       let val = this._posVal(t, tx, ty) * (.8 + space * .3) + tempo + (t.tac.direct / 100) * Math.max(0, this.N(t, tx) - n) * .4;
@@ -672,14 +680,18 @@ export class Match {
       if ((tm.ai.run > this.time || (req && req.pl === tm && req.through)) && this.N(t, tm.x) > n - .05) {
         const dirx = tm.ai.run > this.time ? tm.ai.rx - tm.x : t.dir * 10, diry = tm.ai.run > this.time ? tm.ai.ry - tm.y : 0;
         const dl2 = hyp(dirx, diry) || 1;
-        const ld = 5 + pl.A.vis / 18;
-        const sx = clamp(tm.x + dirx / dl2 * ld, -P.HL + 2, P.HL - 2), sy = clamp(tm.y + diry / dl2 * ld, -P.HW + 2, P.HW - 2);
-        const rk = this._laneRisk(pl, sx, sy, 15, t, false, .2);
-        const s2 = clamp((1 - rk) * (.7 + pl.A.vis / 330) * (tv(pl, 'visionnaire', 1.1, 1)), 0, .95);
-        let u2 = s2 * this._posVal(t, sx, sy) * 1.05 - (1 - s2) * loss + noise();
-        if (req && req.pl === tm && req.through) u2 += .3;
-        if (counter) u2 += .05;
-        if (u2 > best.u) best = { kind: 'through', u: u2, tm, tx: sx, ty: sy };
+        // on cherche la bonne distance devant l'appel : assez loin pour le lancer, assez près pour qu'il gagne la course
+        const nz = noise();
+        for (const ld of [3.5, 6, 6 + pl.A.vis / 18]) {
+          const sx = clamp(tm.x + dirx / dl2 * ld, -P.HL + 2, P.HL - 2), sy = clamp(tm.y + diry / dl2 * ld, -P.HW + 2, P.HW - 2);
+          const rk = this._laneRisk(pl, sx, sy, 15, t, false, .2);
+          const rr = this._raceRisk(this._race(t, sx, sy, tm)) * aw;
+          const s2 = clamp((1 - rk) * (1 - rr) * (.74 + pl.A.vis / 330) * (tv(pl, 'visionnaire', 1.1, 1)), 0, .95);
+          let u2 = s2 * this._posVal(t, sx, sy) * 1.05 - (1 - s2) * loss + nz;
+          if (req && req.pl === tm && req.through) u2 += .3;
+          if (counter) u2 += .05;
+          if (u2 > best.u) best = { kind: 'through', u: u2, tm, tx: sx, ty: sy };
+        }
       }
     }
     // centre
@@ -753,9 +765,20 @@ export class Match {
   }
   _laneRisk(from, tx, ty, v, t, lob = false, endK = .32) {
     const d = hyp(tx - from.x, ty - from.y);
+    const ux = (tx - from.x) / (d || 1), uy = (ty - from.y) / (d || 1);
+    const aw = this._aware(t);
     let risk = 0;
     for (const op of this.opp(t).pl) {
       if (op.sent) continue;
+      // adversaire collé au passeur et dans l'axe : il contre la passe au départ (même un ballon levé)
+      if (hyp(op.x - from.x, op.y - from.y) < 2.6) {
+        for (const s0 of [.7, 1.4, 2.1]) {
+          if (s0 > d) break;
+          const od = hyp(op.x - (from.x + ux * s0), op.y - (from.y + uy * s0));
+          const reach = (lob ? .7 : 1.0) + (op.stun > 0 ? -.4 : 0);
+          if (od < reach) risk = Math.max(risk, Math.min(1, .55 + (reach - od) / reach * .45) * aw);
+        }
+      }
       const osp = op.maxSpd * .8;
       for (const s of lob ? [.94, 1] : [.15, .3, .45, .6, .75, .9, 1]) {
         const qx = from.x + (tx - from.x) * s, qy = from.y + (ty - from.y) * s;
@@ -767,6 +790,26 @@ export class Match {
     }
     return risk;
   }
+  // course vers le point de chute : avance (en s) du receveur sur l'adversaire le plus rapide, gardien compris.
+  // Positive : le receveur y sera avant ; négative : le ballon est pour l'adversaire.
+  _race(t, tx, ty, recv) {
+    let oppT = 1e9;
+    const goalX = t.dir * P.HL; // le but visé : son gardien couvre sa surface
+    for (const op of this.opp(t).pl) {
+      if (op.sent) continue;
+      const gk = op.role === 'G';
+      if (gk && (Math.abs(tx - goalX) > P.BOXD + 1 || Math.abs(ty) > P.BOXW / 2 + 1)) continue;
+      const v = op.maxSpd * .86 * (op.stun > 0 ? .5 : 1);
+      const reach = gk ? 1.8 : .9;
+      const tt = .22 + Math.max(0, hyp(op.x - tx, op.y - ty) - reach) / v;
+      if (tt < oppT) oppT = tt;
+    }
+    const recvT = recv ? Math.max(0, hyp(recv.x - tx, recv.y - ty) - .8) / (recv.maxSpd * .9) : 9;
+    return oppT - recvT;
+  }
+  _raceRisk(margin) { return clamp(.5 - margin * .85, 0, 1); }
+  // lucidité de l'IA dans ses choix de passe : faible aux niveaux faciles (elle tente des passes risquées), entière en haut
+  _aware(t) { return t && t.ai ? clamp(1.15 - (t.ai.noise ?? .2) * 1.5, .2, 1) : 1; }
   _aiShoot(pl, t) {
     const gk = this.opp(t).pl.find(p => p.role === 'G' && !p.sent);
     const gy = gk ? gk.y : 0;
@@ -853,7 +896,8 @@ export class Match {
     }
     b_release(this);
     if (best && hyp(best.x - pl.x, best.y - pl.y) < 30) this._passTo(pl, best, best.x, best.y, .5, 'pass');
-    else this._lobTo(pl, best ? best.x : this.X(t, .6), best ? best.y : 0, best, 1, true);
+    else if (best) this._lobTo(pl, clamp(best.x + t.dir * 3, -P.HL + 2, P.HL - 2), best.y, best, .9, false); // dégagement au pied vers un coéquipier : il vient l'amortir
+    else this._lobTo(pl, this.X(t, .6), 0, null, 1, true);
     function b_release(m) { m.ball.hands = false; }
   }
 
@@ -1784,6 +1828,24 @@ export class Match {
       const aimY = (gk && gk.y > 0 ? -1 : 1) * (2 + this.r() * 1.2);
       this._shoot(pl, aimY, .3 + this.r() * 1.2, .8, false, false);
       return;
+    }
+    if (!q && n >= .3) {
+      // remise de la tête vers un coéquipier démarqué (sinon dégagement vers l'avant)
+      let best = null, bu = -1e9;
+      for (const tm of t.pl) {
+        if (tm === pl || tm.sent || tm.role === 'G') continue;
+        const d = hyp(tm.x - pl.x, tm.y - pl.y); if (d < 3 || d > 18) continue;
+        const [, od] = this.nearestOpp(tm);
+        const u = Math.min(od, 6) * .25 + (this.N(t, tm.x) - n) * 4 - d * .03 - this._laneRisk(pl, tm.x, tm.y, 10, t) * 2;
+        if (u > bu) { bu = u; best = tm; }
+      }
+      if (best && bu > .2) {
+        const d = hyp(best.x - pl.x, best.y - pl.y), a = Math.atan2(best.y + best.vy * .4 - pl.y, best.x + best.vx * .4 - pl.x) + this.r.gauss() * (.06 + (1 - pl.A.tet / 100) * .2);
+        const v = Math.min(13, 4.5 + d * .5);
+        b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v; b.vz = 1.6 + d * .05; b.last = pl; b.lk = { pl, type: 'pass', t: this.time, recv: best }; b.passTo = best; pl.cd = .35; pl.s.pa++; t.st.pa++;
+        this.emit('kick', { pow: 8 });
+        return;
+      }
     }
     if (n < .3 || !q) {
       // dégagement de la tête

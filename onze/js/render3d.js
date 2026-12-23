@@ -36,13 +36,13 @@ const QUALITY = {
   eleve: { dpr: 2, shadows: 2048, crowd: 8000, aa: true, grass: 4096, std: true, post: true, msaa: 4, levels: 6 }
 };
 const AMB = {
-  jour: { sky: ['#3d7fd6', '#a9d3f2'], sun: '#fff4e0', sunI: 2.9, sunPos: [-40, 80, 50], hemi: ['#cfe8ff', '#3f6b2a', 1.1], exp: 1.0, fog: '#b9d6ee', night: false, glow: 0 },
+  jour: { sky: ['#3d7fd6', '#a9d3f2'], sun: '#fff4e0', sunI: 3.3, sunPos: [-34, 47, -58], hemi: ['#cfe8ff', '#3f6b2a', 1.1], exp: 1.0, fog: '#b9d6ee', night: false, glow: 0 },
   soir: { sky: ['#2b2f6b', '#f08a4b'], sun: '#ffb070', sunI: 2.4, sunPos: [-90, 28, 30], hemi: ['#ffc59a', '#2f4a22', .75], exp: 1.05, fog: '#c78a6a', night: false, glow: .5 },
   nuit: { sky: ['#03050c', '#132040'], sun: '#e8f0ff', sunI: 2.5, sunPos: [20, 90, 35], hemi: ['#8aa4d6', '#1d3317', .55], exp: 1.12, fog: '#0b1222', night: true, glow: 1 }
 };
 // étalonnage « télé » par ambiance (avec le post-traitement)
 const GRADE = {
-  jour: { lift: [0, .002, .004], gain: [1.02, 1.01, .98], sat: 1.1, contrast: 1.04, vig: .2, bloom: .32, thr: 1.15 },
+  jour: { lift: [0, .002, .004], gain: [1.02, 1.01, .98], sat: 1.05, contrast: 1.04, vig: .2, bloom: .32, thr: 1.15 },
   soir: { lift: [.006, .003, .009], gain: [1.06, .99, .92], sat: 1.12, contrast: 1.05, vig: .3, bloom: .5, thr: 1.0 },
   nuit: { lift: [.003, .005, .012], gain: [1.02, 1.0, .97], sat: 1.07, contrast: 1.07, vig: .32, bloom: .62, thr: 1.0, streak: .5 }
 };
@@ -194,7 +194,7 @@ export class Renderer3D {
     const sx = S / (ext.x * 2), sy = (S / 2) / (ext.y * 2);
     const X = x => (x + ext.x) * sx, Y = y => (ext.y - y) * sy;
     // bandes de tonte
-    const base = this.amb.night ? ['#2f7d2e', '#3a8c36'] : ['#3d8f34', '#4aa03e'];
+    const base = this.amb.night ? ['#2f7d2e', '#3a8c36'] : ['#33802f', '#44963b'];
     g.fillStyle = base[0]; g.fillRect(0, 0, S, S / 2);
     const stripes = 22, sw = (P.L + 20) / stripes;
     for (let i = 0; i < stripes; i++) if (i % 2) { g.fillStyle = base[1]; g.fillRect(X(-P.HL - 10 + i * sw), 0, sw * sx + 1, S / 2); }
@@ -610,12 +610,12 @@ ${WEAR_GLSL}
     r.hips.add(r.torsoP); r.torsoP.position.y = .08;
     r.torsoP.add(r.torso); r.torso.position.y = .28;
     r.torsoP.add(r.neck); r.neck.position.y = .6;
-    r.torsoP.add(r.head); r.head.position.y = .74;
+    r.torsoP.add(r.head); r.head.position.y = .708;
     r.head.add(r.hair);
     r.torsoP.add(r.num); r.num.position.set(0, .31, -.136);
     r.torsoP.add(r.name); r.name.position.set(0, .45, -.124); r.name.rotation.x = .14;
     for (const [s, sh, ua, el, fa] of [[1, r.shL, r.uaL, r.elL, r.faL], [-1, r.shR, r.uaR, r.elR, r.faR]]) {
-      r.torsoP.add(sh); sh.position.set(s * .238, .5, 0);
+      r.torsoP.add(sh); sh.position.set(s * .214, .493, 0);
       sh.add(ua); sh.add(el); el.position.y = -.3; el.add(fa);
     }
     for (const [s, hp, th, kn, shn, an, bt] of [[1, r.hipL, r.thL, r.knL, r.shnL, r.anL, r.btL], [-1, r.hipR, r.thR, r.knR, r.shnR, r.anR, r.btR]]) {
@@ -1030,7 +1030,13 @@ ${WEAR_GLSL}
       // à l'arrêt : il respire, transfère son poids d'une jambe à l'autre
       const w = this.t * .9 + i * 1.7;
       roll = Math.sin(w) * .025; spread = .06 + Math.max(0, Math.sin(w)) * .03; lean = .03 + Math.sin(this.t * 1.7 + i) * .012;
-      armOut = .13; elb = -.2; knL = .1 + Math.max(0, Math.sin(w)) * .1; knR = .1 + Math.max(0, -Math.sin(w)) * .1;
+      armOut = .12 + Math.sin(w * 1.3) * .015; elb = -.34 - Math.sin(w * .7) * .05; shL = -.07 + Math.sin(w * .8) * .03; shR = -.07 - Math.sin(w * .8 + 1) * .03;
+      knL = .1 + Math.max(0, Math.sin(w)) * .1; knR = .1 + Math.max(0, -Math.sin(w)) * .1;
+      // ballon tout près : position d'attente, genoux fléchis, bras un peu écartés, prêt à partir
+      const bl = this.m?.ball;
+      if (bl && pl.role !== 'G' && pl !== this.m.refP && this.m.phase === 'play' && Math.hypot(bl.x - pl.x, bl.y - pl.y) < 14) {
+        knL += .18; knR += .18; hipsDrop = .045; lean = .12; armOut = .22; elb = -.55; thL = thR = -.1;
+      }
     }
     const act = pl.act, k = pl.actDur ? Math.min(1, pl.actT / pl.actDur) : 0;
     const leftFoot = pl.p?.foot === 'G';

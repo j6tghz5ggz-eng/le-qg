@@ -73,12 +73,12 @@ export function hairMaterial(mat) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge;')
       .replace('#include <color_fragment>', `#include <color_fragment>
   #ifdef USE_MAP
-  float hs = fract(sin(dot(floor(vMapUv * vec2(520.0, 30.0)), vec2(12.9898, 78.233))) * 43758.5453);
+  float hs = fract(sin(dot(floor(vMapUv * vec2(1700.0, 110.0)), vec2(12.9898, 78.233))) * 43758.5453);
   #else
   float hs = 0.5;
   #endif
-  if (vEdge < hs * 0.75) discard;
-  diffuseColor.rgb *= mix(0.7, 1.0, smoothstep(0.0, 0.6, vEdge));`);
+  if (vEdge < hs * 0.3) discard;
+  diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.5, vEdge));`);
   };
   mat.customProgramCacheKey = () => 'onze-hair';
   return mat;
@@ -89,7 +89,7 @@ export function bodyGeos(detail = 1) {
   const S = detail > 1 ? 22 : detail < 1 ? 10 : 16; // segments autour
   const G = {};
   // torse : taille, poitrine, épaules larges, encolure
-  G.torso = lathe(curve([[.168, -.3], [.16, -.2], [.155, -.13], [.166, -.02], [.19, .1], [.202, .18], [.196, .232], [.155, .266], [.085, .282], [.07, .285]], 16), S + 4, .6, 1, { y: .2, v: .9 });
+  G.torso = lathe(curve([[.168, -.3], [.16, -.2], [.155, -.13], [.166, -.02], [.19, .1], [.202, .18], [.196, .232], [.155, .266], [.085, .282], [.07, .285]], 16), S + 4, .6, .92, { y: .2, v: .9 });
   // short : ceinture et bassin (les jambes du short suivent les cuisses)
   G.shorts = lathe(curve([[.142, .1], [.156, .06], [.18, .0], [.19, -.05], [.17, -.085]], 8), S, .64);
   G.shortLeg = lathe([[.101, -.205], [.104, -.17], [.106, -.05], [.1, .04], [.075, .07]], S - 4, .92);
@@ -97,7 +97,7 @@ export function bodyGeos(detail = 1) {
   G.thigh = lathe(curve([[.058, -.47], [.066, -.38], [.083, -.22], [.09, -.1], [.086, .0], [.06, .035]], 10), S - 4, .95);
   G.shin = lathe(curve([[.04, -.445], [.042, -.36], [.058, -.2], [.068, -.12], [.062, -.04], [.058, .01], [.045, .03]], 10), S - 4, .95);
   // bras : manche courte, bras nu, avant-bras, main
-  G.sleeve = lathe(curve([[.066, -.17], [.068, -.12], [.07, -.05], [.064, .0], [.045, .03], [.015, .04]], 8), S - 4, .92);
+  G.sleeve = lathe(curve([[.063, -.17], [.065, -.12], [.065, -.05], [.058, -.008], [.038, .014], [.0, .022]], 8), S - 4, .92);
   G.uarm = lathe(curve([[.047, -.31], [.052, -.24], [.057, -.14], [.058, -.09], [.045, -.06]], 7), S - 6);
   G.farm = lathe(curve([[.034, -.29], [.036, -.24], [.046, -.12], [.05, -.04], [.046, .02]], 7), S - 6);
   // main : paume aplatie, doigts légèrement repliés, pouce vers l'avant (symétrique : sert aux deux côtés)
@@ -110,7 +110,8 @@ export function bodyGeos(detail = 1) {
   };
   G.hand = handOf(1);
   G.glove = handOf(1.22);
-  G.neck = lathe([[.058, -.06], [.054, 0], [.052, .06]], S - 6);
+  // cou : large à la base (trapèzes), un peu plus fin sous la mâchoire
+  G.neck = lathe(curve([[.082, -.08], [.07, -.04], [.064, .01], [.061, .065]], 6), S - 6, .9);
   // chaussure : profil de côté extrudé, bout arrondi, cheville
   const sh = new THREE.Shape();
   sh.moveTo(-.07, 0); sh.lineTo(.17, 0); sh.quadraticCurveTo(.215, .002, .212, .03); sh.quadraticCurveTo(.205, .052, .15, .062);
@@ -124,6 +125,8 @@ export function bodyGeos(detail = 1) {
   return G;
 }
 
+// taille de la tête (proportions adultes : environ un huitième de la taille)
+const HEAD_K = .88;
 // tête : sphère remodelée (mâchoire, menton, nez, arcades) + oreilles
 function headGeo(detail) {
   const g = new THREE.SphereGeometry(.118, detail > 1 ? 34 : 26, detail > 1 ? 26 : 20);
@@ -131,17 +134,18 @@ function headGeo(detail) {
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const d = v.clone().normalize();
-    let x = v.x * .96, y = v.y * 1.15, z = v.z * 1.07;
-    // mâchoire plus étroite et en V, menton marqué, tempes un peu creusées
+    let x = v.x * .92, y = v.y * 1.15, z = v.z * 1.07;
+    // mâchoire d'adulte : angle marqué sous les oreilles, menton carré, tempes un peu creusées
     const low = sstep(-.1, -.95, d.y);
-    x *= 1 - .27 * low - .05 * Math.exp(-(((d.y - .18) / .12) ** 2)) * Math.max(0, d.z);
+    x *= 1 - .2 * low - .05 * Math.exp(-(((d.y - .18) / .12) ** 2)) * Math.max(0, d.z);
+    x *= 1 + .07 * Math.exp(-(((d.y + .5) / .16) ** 2)) * sstep(-.2, .45, d.z); // angle de la mâchoire
     if (d.z > 0) z += .014 * low * d.z; else z *= 1 - .16 * low;
-    z += .01 * Math.exp(-((d.x / .2) ** 2 + ((d.y + .8) / .12) ** 2)) * Math.max(0, d.z); // menton
+    z += .013 * Math.exp(-((d.x / .26) ** 2 + ((d.y + .8) / .13) ** 2)) * Math.max(0, d.z); // menton
     // arrière du crâne plus rond, front un peu plat
     if (d.z < -.2 && d.y > -.3) z *= 1.04;
     // nez
-    const nb = Math.exp(-((d.x / .11) ** 2 + ((d.y + .1) / .19) ** 2)) * Math.max(0, d.z);
-    z += .032 * nb; y -= .005 * nb;
+    const nb = Math.exp(-((d.x / .1) ** 2 + ((d.y + .12) / .19) ** 2)) * Math.max(0, d.z);
+    z += .038 * nb; y -= .006 * nb;
     // ailes du nez, lèvres, creux sous la lèvre
     z += .006 * Math.exp(-((d.x / .2) ** 2 + ((d.y + .47) / .06) ** 2)) * Math.max(0, d.z);
     z -= .004 * Math.exp(-((d.x / .16) ** 2 + ((d.y + .6) / .05) ** 2)) * Math.max(0, d.z);
@@ -151,13 +155,13 @@ function headGeo(detail) {
       z -= .011 * Math.exp(-(((d.x - s * .32) / .12) ** 2 + ((d.y - .04) / .08) ** 2)) * Math.max(0, d.z); // orbites
       x += s * .004 * Math.exp(-(((d.x - s * .62) / .2) ** 2 + ((d.y + .12) / .15) ** 2));
     }
-    p.setXYZ(i, x, y, z);
+    p.setXYZ(i, x * HEAD_K, y * HEAD_K, z * HEAD_K);
   }
   smoothSeams(g);
   // oreilles : uv sur une zone de peau unie
   const ears = [];
   for (const s of [-1, 1]) {
-    const e = new THREE.SphereGeometry(.028, 8, 6); e.scale(.42, 1.08, .78); e.rotateY(s * .35); e.translate(s * .113, -.008, -.006);
+    const e = new THREE.SphereGeometry(.028, 8, 6); e.scale(.42, 1.08, .78); e.rotateY(s * .35); e.translate(s * .105, -.008, -.006); e.scale(HEAD_K, HEAD_K, HEAD_K);
     const uv = e.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, .9, .5);
     ears.push(e);
   }
@@ -167,17 +171,17 @@ function headGeo(detail) {
 // coupes de cheveux : calotte qui suit la tête jusqu'à une ligne de cheveux, épaisseur variable
 export const HAIR_STYLES = ['court', 'rase', 'houppe', 'afro', 'chignon', 'long'];
 export function hairGeo(style) {
-  const det = style === 'afro' ? [26, 18] : [30, 22];
+  const det = style === 'afro' ? [36, 26] : [46, 34];
   const g = new THREE.SphereGeometry(.118, det[0], det[1]);
   const p = g.attributes.position, v = new THREE.Vector3();
-  const line = { court: [.3, .02, -.38], rase: [.27, .04, -.3], houppe: [.22, .03, -.36], afro: [.2, -.06, -.5], chignon: [.22, .02, -.42], long: [.22, -.08, -.92] }[style];
+  const line = { court: [.6, .1, -.38], rase: [.56, .1, -.3], houppe: [.52, .08, -.36], afro: [.46, .1, -.42], chignon: [.52, .06, -.42], long: [.5, -.08, -.92] }[style];
   const keep = new Uint8Array(p.count), edgeA = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const d = v.clone().normalize();
     const a = Math.atan2(d.x, d.z), cf = Math.cos(a);
     let h = line[1] + (line[0] - line[1]) * Math.max(0, cf) ** 1.4 + (line[2] - line[1]) * Math.max(0, -cf) ** 1.1;
-    h += .025 * Math.sin(a * 9 + 1.3) * Math.max(0, cf) + .018 * Math.sin(a * 23) ; // ligne irrégulière
+    h += .014 * Math.sin(a * 7 + 1.3) * Math.max(0, cf) + .006 * Math.sin(a * 17); // ligne légèrement irrégulière
     h -= .12 * Math.exp(-(((Math.abs(a) - 1.35) / .14) ** 2)); // pattes devant les oreilles
     keep[i] = d.y > h - .05 ? 1 : 0;
     let t = { court: .011, rase: .0035, houppe: .012, afro: .05, chignon: .01, long: .014 }[style];
@@ -185,12 +189,12 @@ export function hairGeo(style) {
     if (style === 'afro') t += .02 * sstep(.0, .9, d.y);
     if (style === 'long') t += .008 * sstep(.2, -.8, d.y);
     // au bord de la ligne de cheveux, la calotte rentre dans la tête (pas de marche)
-    const edge = sstep(h - .05, h + .08, d.y);
+    const edge = sstep(h - .05, h + (style === 'afro' ? .32 : style === 'houppe' ? .14 : .08), d.y); // l'afro s'affine vers le bord
     edgeA[i] = sstep(h - .05, h + .12, d.y);
     const r = .118 * (1 + .0) + t * edge - .004 * (1 - edge);
-    let x = d.x * r, y = d.y * r * 1.13, z = d.z * r * 1.06;
+    let x = d.x * r * .95, y = d.y * r * 1.13, z = d.z * r * 1.06;
     if (style === 'long' && d.z < 0) { y -= .05 * sstep(-.1, -.9, d.y); z -= .01 * sstep(-.1, -.9, d.y); }
-    p.setXYZ(i, x, y + .004, z - .002);
+    p.setXYZ(i, x * HEAD_K, (y + .004) * HEAD_K, (z - .002) * HEAD_K);
   }
   // on retire les triangles sous la ligne de cheveux
   const idx = g.index.array, out = [];
@@ -199,7 +203,7 @@ export function hairGeo(style) {
   g.setAttribute('aEdge', new THREE.BufferAttribute(edgeA, 1));
   smoothSeams(g);
   if (style === 'chignon') {
-    const bun = new THREE.SphereGeometry(.042, 12, 10); bun.translate(0, .1, -.1);
+    const bun = new THREE.SphereGeometry(.042 * HEAD_K, 12, 10); bun.translate(0, .1 * HEAD_K, -.1 * HEAD_K);
     return mergeGeos([g, bun]);
   }
   return g;
