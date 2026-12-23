@@ -6,7 +6,7 @@ import { P } from './engine.js';
 import { SKINS, HAIRS, SPONSORS, hexLum } from './data.js';
 import { crestSvg, crestOf } from './edits.js';
 import { Post, postSupported, makeEnv } from './post3d.js';
-import { buildStadium, drawScreen, dressBench } from './stadium3d.js';
+import { buildStadium, drawScreen, dressBench, STAND, standTop } from './stadium3d.js';
 import { FX, ballTexture } from './fx3d.js';
 import { fabricNormal, patchLook, addTrim } from './look3d.js';
 import { WEAR_GLSL, GrassShells, CLOUD_GLSL, lightBeams } from './turf3d.js';
@@ -331,9 +331,12 @@ ${WEAR_GLSL}
     // un supporter : buste, tête, cheveux, deux bras articulés à l'épaule (ils se lèvent quand ça chauffe)
     const parts = [];
     const add = (g, part) => { g = g.index ? g.toNonIndexed() : g; const a = new Float32Array(g.attributes.position.count).fill(part); g.setAttribute('aPart', new THREE.BufferAttribute(a, 1)); parts.push(g); };
-    const body = new THREE.BoxGeometry(.4, .62, .24); body.translate(0, .31, 0);
-    { const p = body.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < .1) p.setX(i, p.getX(i) * .82); }
+    // buste arrondi (épaules plus larges que la taille), un peu aplati d'avant en arrière
+    const body = simple ? new THREE.BoxGeometry(.4, .62, .24) : new THREE.CylinderGeometry(.2, .155, .62, 8, 2); body.translate(0, .31, 0);
+    { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { if (simple) { if (p.getY(i) < .1) p.setX(i, p.getX(i) * .82); } else { p.setZ(i, p.getZ(i) * .62); if (p.getY(i) > .6) { p.setX(i, p.getX(i) * .86); p.setZ(i, p.getZ(i) * .8); } } } }
     add(body, 0);
+    // écharpe autour du cou (une partie du public seulement, aux couleurs du club)
+    if (!simple) { const sc = new THREE.CylinderGeometry(.12, .15, .09, 8, 1, true); sc.translate(0, .64, 0); add(sc, 5); const tail = new THREE.BoxGeometry(.07, .3, .03); tail.translate(.06, .46, .12); add(tail, 5); }
     const hiC = this.qname === 'eleve', head = new THREE.SphereGeometry(.11, simple ? 5 : hiC ? 7 : 6, simple ? 3 : hiC ? 5 : 4); head.translate(0, .77, 0);
     const hd = head.toNonIndexed(), hp = hd.attributes.position, hpart = new Float32Array(hp.count);
     for (let i = 0; i < hp.count; i += 3) { let top = 0; for (let k = 0; k < 3; k++) top += (hp.getY(i + k) > .79 && hp.getZ(i + k) < .07) ? 1 : 0; hpart[i] = hpart[i + 1] = hpart[i + 2] = top >= 2 ? 2 : 1; }
@@ -352,14 +355,21 @@ ${WEAR_GLSL}
     mat.onBeforeCompile = sh => {
       sh.uniforms.uTime = uni.uTime; sh.uniforms.uAmp = uni.uAmp;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aPart; attribute float aPhase; attribute vec3 aSkin; attribute vec3 aHair; uniform float uTime; uniform float uAmp;')
-        .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n vColor = aPart > 1.5 && aPart < 2.5 ? aHair : (aPart > 0.5 && aPart < 1.5 ? aSkin : instanceColor);\n#endif')
+        .replace('#include <common>', '#include <common>\nattribute float aPart; attribute float aPhase; attribute vec3 aSkin; attribute vec3 aHair; attribute vec4 aScarf; uniform float uTime; uniform float uAmp;')
+        .replace('#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+ vColor = aPart > 1.5 && aPart < 2.5 ? aHair : (aPart > 0.5 && aPart < 1.5 ? aSkin : instanceColor);
+ if (aPart > 4.5) vColor = aScarf.rgb;
+ // ombre douce vers le bas du buste et sous les bras
+ if (aPart < 0.5) vColor *= 0.62 + 0.38 * smoothstep(0.0, 0.55, position.y);
+#endif`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
   float ex = clamp((uAmp - 0.04) / 0.36, 0.0, 1.0);
   float ph = aPhase;
   float jmp = max(0.0, sin(uTime * (5.0 + ph * 2.0) + ph * 40.0));
   transformed.y += jmp * (0.012 + ex * 0.3 * step(ph, 0.15 + ex * 0.85));
-  if (aPart > 2.5) {
+  if (aPart > 4.5 && aScarf.a < 0.5) transformed *= 0.0;
+  if (aPart > 2.5 && aPart < 4.5) {
     float sd = aPart > 3.5 ? -1.0 : 1.0;
     float raise = clamp((ex - ph * 0.7) * 3.0, 0.0, 1.0);
     float clap = step(0.86, fract(ph * 13.7)) * (1.0 - raise) * step(0.5, fract(uTime * 0.07 + ph * 3.1));
@@ -385,7 +395,7 @@ ${WEAR_GLSL}
     }
     const n = Math.min(spots.length, N);
     const im = new THREE.InstancedMesh(geo, mat, n);
-    const ph = new Float32Array(n), sk = new Float32Array(n * 3), hr = new Float32Array(n * 3);
+    const ph = new Float32Array(n), sk = new Float32Array(n * 3), hr = new Float32Array(n * 3), sf = new Float32Array(n * 4);
     const m = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), sc = v3(1, 1, 1);
     const coats = night ? ['#1a1c22', '#2b2f3a', '#3b3326', '#14161b'] : ['#2a2d35', '#555b66', '#7b6a52', '#d9d9d9'];
     const pickCols = (x, c) => {
@@ -406,6 +416,8 @@ ${WEAR_GLSL}
       const s = .88 + Math.random() * .22; sc.set(s, s, s);
       m.compose(p, q, sc); im.setMatrixAt(i, m);
       const cc = pickCols(x, c); col.set(cc); im.setColorAt(i, col);
+      // écharpe : 30 % des supporters, couleur du club qu'ils soutiennent (l'autre couleur que le maillot)
+      if (Math.random() < .3) { const pal = cc === awayCols[0] || cc === awayCols[1] ? awayCols : homeCols; const scC = new THREE.Color(cc === pal[0] ? pal[1] : pal[0]); sf[i * 4] = scC.r; sf[i * 4 + 1] = scC.g; sf[i * 4 + 2] = scC.b; sf[i * 4 + 3] = 1; }
       ph[i] = Math.random();
       const skc = new THREE.Color(SKINS[Math.floor(Math.random() * SKINS.length)]); sk[i * 3] = skc.r; sk[i * 3 + 1] = skc.g; sk[i * 3 + 2] = skc.b;
       const hc = new THREE.Color(HC[Math.floor(Math.random() * HC.length)]); hr[i * 3] = hc.r; hr[i * 3 + 1] = hc.g; hr[i * 3 + 2] = hc.b;
@@ -415,6 +427,7 @@ ${WEAR_GLSL}
     geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(ph, 1));
     geo.setAttribute('aSkin', new THREE.InstancedBufferAttribute(sk, 3));
     geo.setAttribute('aHair', new THREE.InstancedBufferAttribute(hr, 3));
+    geo.setAttribute('aScarf', new THREE.InstancedBufferAttribute(sf, 4));
     im.frustumCulled = false;
     const grp = new THREE.Group(); grp.add(im);
     // drapeaux agités dans les tribunes
@@ -790,14 +803,63 @@ ${WEAR_GLSL}
     }
     if (mode === 'derriere') {
       const d = m.teams[m.hs]?.dir || 1;
-      return { look: W(cx + d * 12, cy * .9, 0), pos: W(cx - d * 26 * zr, cy * .85, 15 * zr), fov: Math.min(80, 46 * wide) };
+      const lk = Math.max(-P.HL + 6, Math.min(P.HL - 6, cx + d * 12));
+      return { look: W(lk, cy * .9, 0), pos: W(cx - d * 26 * zr, cy * .85, 15 * zr), fov: Math.min(80, 46 * wide) };
     }
     // télé et proche : recul et hauteur proportionnels au zoom
     const dist = 21 * zr, h = 7 + 10.5 * zr;
     const lim = P.HL - 10 - 6 * Math.min(1, z);
     const tx = Math.max(-lim, Math.min(lim, cx));
     let fov = 25; if (asp < 1.5) fov *= Math.min(1.7, 1.5 / Math.max(.5, asp));
-    return { look: W(tx, cy * .78 - 1, 0), pos: W(tx * .9, cy * .55 - P.HW - dist, h), fov: Math.min(asp < 1 ? 100 : 75, fov * wide) };
+    // ballon près de notre ligne de touche : on vise un peu plus dans le terrain, le bas de l'image reste sur les panneaux et pas dans la foule
+    const ly = cy * .78 - 1 + Math.max(0, -16 - cy) * .3;
+    return { look: W(tx, ly, 0), pos: W(tx * .9, cy * .55 - P.HW - dist, h), fov: Math.min(asp < 1 ? 100 : 75, fov * wide) };
+  }
+  // la caméra reste dans le volume libre du stade : jamais derrière le mur de la tribune basse, jamais dans les gradins ni sous un toit.
+  // Si le bas de l'image tomberait sur le dos du mur, on avance la caméra vers l'action (en la montant un peu) et on ouvre l'objectif d'autant.
+  _safeCam(pos, look, fov) {
+    const { rowsL, riseL, runL, rowsU, runU } = STAND;
+    const NF = STAND.nearOff, NW = NF + rowsL * runL + .3, WT = rowsL * riseL + 3 + 1.2; // tribune basse : avant, mur du fond, hauteur à dégager
+    const lx = look.x, ly = -look.z, lh = look.y;
+    const x0 = pos.x, y0 = -pos.z, h0 = pos.y;
+    const d0 = Math.hypot(x0 - lx, y0 - ly, h0 - lh);
+    const fovAt = (x, y, h) => { const d = Math.hypot(x - lx, y - ly, h - lh); return d < d0 - .05 ? Math.min(80, 2 * Math.atan(Math.tan(fov * Math.PI / 360) * d0 / Math.max(1, d)) * 180 / Math.PI) : fov; };
+    // hauteur du rayon du bas de l'image quand il passe le plan coord = c (axe y ou x du terrain)
+    const rayAt = (x, y, h, fv, ax, c) => {
+      const fx = lx - x, fy = ly - y, hz = Math.hypot(fx, fy), f = ax ? fx : fy, p = ax ? x : y;
+      if (Math.abs(f) < .3 || (c - p) / f < 0) return -1;
+      const a = Math.atan2(h - lh, hz) + fv * Math.PI / 360;
+      return h - ((c - p) * hz / f) * Math.tan(a);
+    };
+    const EF = STAND.endOff + 7, ET = standTop(7, true) + 1.4; // tribunes des bouts : on doit voir par-dessus leurs premiers rangs
+    const clear = (x, y, h, fv) => {
+      if (y < -NW + .7 && rayAt(x, y, h, fv, 0, -NW) < WT) return false;        // dos du mur de la tribune basse
+      if (Math.abs(x) > EF && rayAt(x, y, h, fv, 1, Math.sign(x) * EF) < ET) return false;
+      return true;
+    };
+    let x = x0, y = y0, h = h0, fv = fov;
+    if (!clear(x, y, h, fv)) {
+      const hx = lx - x0, hy = ly - y0, hd = Math.hypot(hx, hy) || 1, ux = hx / hd, uy = hy / hd;
+      const sMax = Math.max(0, hd - 6);
+      const at = s => { const cx = x0 + ux * s, cy = y0 + uy * s, ch = h0 + s * .3; return [cx, cy, ch, fovAt(cx, cy, ch)]; };
+      let lo = 0, hi = Math.max(0, sMax);
+      for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2, c = at(mid); if (clear(c[0], c[1], c[2], c[3])) hi = mid; else lo = mid; }
+      [x, y, h] = at(hi);
+    }
+    // jamais dans les gradins : au-dessus des spectateurs, en deçà des murs du fond
+    if (y < -NF) h = Math.max(h, standTop(-NF - y, false) + 3.2);
+    const fullD = rowsL * runL + 3 + rowsU * runU - .8, roofS = fullD - (rowsU * runU + 12) + 1.2, roofH = rowsL * riseL + 4.5 + rowsU * .55 + 6;
+    const inFull = (s, set) => {
+      if (s <= 0) return;
+      if (s > fullD) s = fullD;
+      let hh = Math.max(h, standTop(s, true) + 2.6);
+      if (s > roofS && hh > roofH - 1.2) { if (hh > roofH + 2) s = roofS - .5; else hh = roofH - 1.2; }   // ni dans le toit ni au-dessus de lui
+      h = hh; set(s);
+    };
+    inFull(y - STAND.sideOff, s => { y = STAND.sideOff + s; });
+    inFull(Math.abs(x) - STAND.endOff, s => { x = Math.sign(x) * (STAND.endOff + s); });
+    if (x === x0 && y === y0 && h === h0) return { pos, fov };
+    return { pos: W(x, y, h), fov: fovAt(x, y, h) };
   }
   _fitCam(dt, mode, V, asp) {
     const m = this.m, b = V.ball, mb = m.ball;
@@ -836,7 +898,7 @@ ${WEAR_GLSL}
     const fc = this._fcam || (this._fcam = new THREE.PerspectiveCamera(25, 1, .5, 900));
     const v = this._fv || (this._fv = new THREE.Vector3());
     const fits = z => {
-      const r = this._rig(mode, cx, cy, z, asp);
+      const r = this._rigSafe(mode, cx, cy, z, asp);
       fc.fov = r.fov; fc.aspect = asp; fc.position.copy(r.pos); fc.lookAt(r.look); fc.updateProjectionMatrix(); fc.updateMatrixWorld();
       for (const p of pts) {
         v.copy(W(p[0], p[1], p[2])).project(fc);
@@ -854,8 +916,9 @@ ${WEAR_GLSL}
     const kz = 1 - Math.pow(z > this._fz ? .08 : .5, dt);
     this._fz += (z - this._fz) * kz;
     if (mode === 'derriere' || mode === 'vert') { const d = m.teams[m.hs]?.dir || 1; this.camYaw = d > 0 ? -Math.PI / 2 : Math.PI / 2; }
-    return this._rig(mode, cx, cy, this._fz, asp);
+    return this._rigSafe(mode, cx, cy, this._fz, asp);
   }
+  _rigSafe(mode, cx, cy, z, asp) { const r = this._rig(mode, cx, cy, z, asp), s = this._safeCam(r.pos, r.look, r.fov); r.pos = s.pos; r.fov = s.fov; return r; }
   _camera(dt, V) {
     const m = this.m, b = V.ball;
     const asp = this.cv.clientWidth / Math.max(1, this.cv.clientHeight);
@@ -906,6 +969,7 @@ ${WEAR_GLSL}
       const s = Math.sign(bx) || 1;
       look = W(s * P.HL, 0, 1.2); pos = W(bx - s * 9, 0, 3); fov = 40;
     }
+    ({ pos, fov } = this._safeCam(pos, look, fov));
     const k = 1 - Math.pow(mode === 'replay' || mode === 'celeb' ? .02 : .006, dt);
     if (this._lastMode !== mode) { this.camPos.copy(pos); this.camLook.copy(look); this._lastMode = mode; }
     this.camPos.lerp(pos, k); this.camLook.lerp(look, k * 1.4);
@@ -925,10 +989,15 @@ ${WEAR_GLSL}
   _pose(pl, i, dt) {
     const r = this.rig;
     let A = this.anim[i];
-    if (!A) A = this.anim[i] = { ph: Math.random() * 6, x: pl.x, y: pl.y, lean: 0 };
+    if (!A) A = this.anim[i] = { ph: Math.random() * 6, x: pl.x, y: pl.y, lean: 0, f: pl.face || 0, sp: 0, turn: 0, acc: 0, hy: 0, pv: null };
     const sp = pl.spd || 0;
     const dist = Math.hypot(pl.x - A.x, pl.y - A.y);
     A.x = pl.x; A.y = pl.y;
+    // virage et accélération (lissés) : le corps penche dans les courbes et vers l'avant quand il accélère
+    const idt = dt > 1e-4 ? 1 / dt : 0, jump = dist > 3;
+    let dF = (pl.face || 0) - A.f; dF = Math.atan2(Math.sin(dF), Math.cos(dF)); A.f = pl.face || 0;
+    const kS = Math.min(1, dt * 8);
+    A.turn += ((jump ? 0 : dF * idt) - A.turn) * kS; A.acc += ((jump ? 0 : (sp - A.sp) * idt) - A.acc) * kS; A.sp = sp;
     const stride = 1.3 + sp * .14;
     A.ph += Math.min(dist, .6) / stride * Math.PI * 2;
     const sf = Math.min(1, sp / 8.5);
@@ -948,18 +1017,50 @@ ${WEAR_GLSL}
     let shL = sL * amp * .9, shR = -sL * amp * .9, elb = -(.35 + sf * .9);
     let lean = run ? .06 + sf * .2 : .02, bob = run ? Math.abs(Math.sin(ph)) * .05 * sf : Math.sin(this.t * 2 + i) * .004;
     let armOut = .1, roll = 0, hipsDrop = 0, headNod = 0, spread = 0, elbR = null, armOutR = null;
+    // bassin qui tourne avec la foulée, épaules en sens inverse ; coudes qui pompent au sprint ; virage et accélération
+    let pelvis = run ? -sL * .13 * sf : 0, twist = run ? sL * .24 * sf : 0, look = 1;
+    if (run) {
+      elb = -(.45 + sf * .75 + .3 * sf * Math.abs(sL));
+      roll = -Math.max(-.32, Math.min(.32, Math.atan(sp * A.turn / 9.8) * .75));
+      lean += Math.max(-.12, Math.min(.2, A.acc * .03));
+      // pas chassés quand il se déplace de côté (en contenant un adversaire)
+      const mv = Math.atan2(pl.vy || 0, pl.vx || 0) - (pl.face || 0), side = Math.sin(mv);
+      if (Math.abs(side) > .65 && sp < 5.5) { const st = Math.abs(side); thL *= 1 - st * .7; thR *= 1 - st * .7; spread = .1 + .12 * Math.max(0, Math.sin(ph * 2)) * st; pelvis *= .3; twist *= .3; lean = .14; }
+    } else {
+      // à l'arrêt : il respire, transfère son poids d'une jambe à l'autre
+      const w = this.t * .9 + i * 1.7;
+      roll = Math.sin(w) * .025; spread = .06 + Math.max(0, Math.sin(w)) * .03; lean = .03 + Math.sin(this.t * 1.7 + i) * .012;
+      armOut = .13; elb = -.2; knL = .1 + Math.max(0, Math.sin(w)) * .1; knR = .1 + Math.max(0, -Math.sin(w)) * .1;
+    }
     const act = pl.act, k = pl.actDur ? Math.min(1, pl.actT / pl.actDur) : 0;
     const leftFoot = pl.p?.foot === 'G';
     if (act === 'kick') {
       const back = k < .35 ? k / .35 : k < .6 ? 1 - (k - .35) / .25 * 2.2 : -1.2 + (k - .6) / .4 * 1.2;
       const swing = back * (back > 0 ? .9 : 1.1);
-      if (leftFoot) { thL = swing; knL = back > 0 ? 1.3 * back : .1; thR = -.15; knR = .2; } else { thR = swing; knR = back > 0 ? 1.3 * back : .1; thL = -.15; knL = .2; }
-      armOut = .6; shL = -.3; shR = -.3; lean = -.05;
+      if (leftFoot) { thL = swing; knL = back > 0 ? 1.3 * back : .1; thR = -.15; knR = .3; } else { thR = swing; knR = back > 0 ? 1.3 * back : .1; thL = -.15; knL = .3; }
+      // le buste tourne avec la jambe, le bras opposé part devant pour l'équilibre, petit saut après la frappe
+      const sd = leftFoot ? 1 : -1;
+      twist = -sd * swing * .22; pelvis = sd * swing * .18; armOut = .55 + .25 * Math.abs(back);
+      if (leftFoot) { shR = -.7 * Math.max(0, -back) - .2; shL = .35 * Math.max(0, back); } else { shL = -.7 * Math.max(0, -back) - .2; shR = .35 * Math.max(0, back); }
+      lean = back > 0 ? -.08 : .1 + Math.max(0, -back) * .08; hipsDrop = .05 * Math.abs(back);
+      r.root.position.y += Math.max(0, -back - .6) * .08 * scale; look = .3;
     } else if (act === 'tackle') {
-      // la jambe se tend vers le ballon puis revient
-      const e = k < .28 ? k / .28 : k < .7 ? 1 : (1 - k) / .3;
-      if (leftFoot) { thL = -1.05 * e; knL = .1; thR = .3 * e; knR = .8 * e; } else { thR = -1.05 * e; knR = .1; thL = .3 * e; knL = .8 * e; }
-      hipsDrop = .17 * e; lean = .1 + .28 * e; armOut = .3 + .35 * e; shL = .4 * e; shR = .4 * e;
+      // fente sur le ballon : jambe d'appui fléchie, l'autre tendue ; puis selon le résultat il repart, bascule ou trébuche
+      const c = .36, sd = leftFoot ? 1 : -1, res = pl.tkRes || '';
+      const e1 = k < c ? (k / c) * (k / c) * (3 - 2 * k / c) : 1;
+      let e = e1, stum = 0;
+      if (k >= c) {
+        const u = (k - c) / (1 - c);
+        if (res === 'win') e = Math.max(0, 1 - u * 1.8);
+        else if (res === 'miss') { e = 1 - u * .6; stum = Math.sin(Math.min(1, u * 1.4) * Math.PI); }
+        else e = 1 - u;
+      }
+      const ext = -1.3 * e, sup = .95 * e;
+      if (leftFoot) { thL = ext; knL = .08; thR = .35 * e; knR = sup; } else { thR = ext; knR = .08; thL = .35 * e; knL = sup; }
+      if (res === 'win' && k >= c) { const u = (k - c) / (1 - c); const pull = Math.sin(Math.min(1, u * 1.6) * Math.PI) * .5; if (leftFoot) thL += pull; else thR += pull; }
+      hipsDrop = .24 * e + .08 * stum; lean = .12 + .34 * e + .35 * stum; roll = sd * .14 * e;
+      armOut = .45 + .4 * e + .45 * stum; shL = (leftFoot ? .5 : -.45) * e - .6 * stum; shR = (leftFoot ? -.45 : .5) * e - .6 * stum; elb = -.3;
+      twist = sd * .2 * e; look = .2;
     } else if (act === 'card') {
       // l'arbitre lève le carton bien haut, l'autre bras désigne le joueur
       const e = Math.min(1, pl.actT / .22);
@@ -1000,19 +1101,32 @@ ${WEAR_GLSL}
       const j = Math.sin(k * Math.PI);
       lean = -.22 * j; roll = (pl.id & 1 ? .18 : -.18) * j; armOut = .3 + .6 * j; elb = -.25;
     } else if (act === 'slide') {
-      const e = Math.min(1, pl.actT / .12);
-      hipsDrop = .68 * e; lean = -1.15 * e; thR = -1.45 * e; knR = 0; thL = -.5 * e; knL = 1.7 * e; armOut = .9; shL = -1; shR = .4;
+      // jambe d'attaque tendue, l'autre repliée dessous, une main au sol derrière, l'autre levée ; il se relève à la fin
+      const e = Math.min(1, pl.actT / .12) * (k > .82 ? 1 - (k - .82) / .18 : 1), sd = leftFoot ? 1 : -1;
+      hipsDrop = .68 * e; lean = -.78 * e;
+      const lead = -1.55 * e, tuck = -.5 * e;
+      if (leftFoot) { thL = lead; knL = .05; thR = tuck; knR = 1.85 * e; } else { thR = lead; knR = .05; thL = tuck; knL = 1.85 * e; }
+      roll = -sd * .22 * e; twist = sd * .25 * e; armOut = .75 * e + .1;
+      if (leftFoot) { shR = .95 * e; shL = -1.3 * e; } else { shL = .95 * e; shR = -1.3 * e; }
+      elb = -.15; headNod = .25 * e; look = .3;
     } else if (act === 'dive') {
       const side = (pl.actDir || 1) * Math.sign(Math.cos(pl.face) || 1);
-      const e = Math.min(1, pl.actT / .25);
-      roll = -side * 1.35 * e; hipsDrop = -.1 * e;
-      shL = -2.9 * e; shR = -2.9 * e; elb = -.1; armOut = .2; thL = -.3; thR = .2; knL = .4; knR = .3;
+      // appel accroupi, détente bras tendus au-dessus de la tête, corps gainé, puis réception
+      const crouch = k < .12 ? Math.sin(k / .12 * Math.PI) : 0, e = Math.min(1, Math.max(0, pl.actT - .05) / .22), land = k > .7 ? (k - .7) / .3 : 0;
+      roll = -side * 1.4 * e * (1 - land * .25); hipsDrop = .18 * crouch - .1 * e;
+      shL = -2.95 * e - .5 * crouch; shR = -2.95 * e - .5 * crouch; elb = -.08 * e; armOut = .15 + .15 * (1 - e);
+      thL = -.15 * e - .4 * crouch; thR = .15 * e - .4 * crouch; knL = .2 * e + .8 * crouch; knR = .15 * e + .8 * crouch; spread = .06 * e;
+      lean = .1 * crouch - .1 * e; look = 1;
     } else if (act === 'header') {
       const j = Math.sin(k * Math.PI);
       r.root.position.y += j * .45 * scale; armOut = .7; shL = -.6; shR = -.6; headNod = k > .3 && k < .6 ? .5 : 0; lean = headNod * .6; knL = .6 * j; knR = .9 * j;
     } else if (act === 'fall') {
-      const e = Math.min(1, pl.actT / .35), up = k > .8 ? (1 - k) / .2 : 1;
-      r.root.rotation.x = 0; lean = 1.35 * e * up; hipsDrop = .55 * e * up; thL = -.6 * e * up; thR = -.2; knL = .6; knR = .9; shL = -1.6 * e; shR = -1.6 * e;
+      // il trébuche, s'étale bras en avant, reste un instant au sol puis se relève
+      const stumble = Math.min(1, pl.actT / .18), e = Math.min(1, Math.max(0, pl.actT - .1) / .3), up = k > .78 ? (1 - k) / .22 : 1;
+      r.root.rotation.x = 0; lean = (.3 * stumble + 1.15 * e) * up; hipsDrop = (.12 * stumble + .58 * e) * up;
+      thL = (-.5 * stumble + .35 * e) * up; thR = (.1 + .3 * e) * up; knL = (.7 - .4 * e) * up + .2; knR = (.4 + .3 * e) * up + .1;
+      shL = (-1.1 * stumble - 1.4 * e) * up; shR = (-1.2 * stumble - 1.3 * e) * up; armOut = .45 + .3 * e; elb = -.25; headNod = -.35 * e * up;
+      roll = (pl.id & 1 ? .12 : -.12) * e * up; look = .2;
     } else if (act === 'celeb') {
       // célébration du buteur : la sienne (choisie en carrière) ou une au hasard selon le joueur
       const style = pl.p?.celeb || CELEB_DEF[Math.abs(pl.id | 0) % CELEB_DEF.length];
@@ -1089,25 +1203,43 @@ ${WEAR_GLSL}
     }
     if (pl.role === 'G' && !act && sp < 1.5 && this.m && Math.abs(this.m.ball.x - pl.x) < 30) { hipsDrop = .12; knL = knR = .45; thL = thR = -.25; lean = .25; shL = shR = -.4; armOut = .45; elb = -.5; }
     if (pl.jockey && !act) { hipsDrop = .1; knL = knR = .5; thL = thL * .5 - .25; thR = thR * .5 - .25; lean = .22; armOut = .4; }
+    // il suit le ballon des yeux (le porteur regarde devant lui, un peu vers le sol)
+    let hy = 0;
+    const vb = this._vb, celebHead = act === 'celeb' || act === 'siu' || act === 'jump' || act === 'sit' || act === 'sitTalk' || act === 'down' || act === 'walkoff';
+    if (vb && look > 0 && !celebHead) {
+      const own = this.m?.ball.owner === pl;
+      if (own) headNod += .12;
+      else if (pl.look) { const d = Math.atan2(pl.look[1] - pl.y, pl.look[0] - pl.x) - (pl.face || 0); hy = Math.atan2(Math.sin(d), Math.cos(d)); }
+      else { const d = Math.atan2(vb.y - pl.y, vb.x - pl.x) - (pl.face || 0); hy = Math.atan2(Math.sin(d), Math.cos(d)); }
+      hy = Math.max(-1.25, Math.min(1.25, hy)) * look;
+    }
+    A.hy += (hy - A.hy) * Math.min(1, dt * 7); hy = A.hy;
+    // passage en douceur d'une pose à l'autre
+    const tg = [thL, thR, knL, knR, shL, shR, elb, elbR ?? elb, armOut, armOutR ?? armOut, lean, roll, hipsDrop, headNod, spread, pelvis, twist];
+    if (!A.pv || jump) A.pv = tg.slice();
+    else { const kb = Math.min(1, dt * (act ? 22 : 14)); for (let j = 0; j < tg.length; j++) tg[j] = A.pv[j] += (tg[j] - A.pv[j]) * kb; }
+    [thL, thR, knL, knR, shL, shR, elb, elbR, armOut, armOutR, lean, roll, hipsDrop, headNod, spread, pelvis, twist] = tg;
     r.hips.position.y = .99 - hipsDrop + bob;
     r.root.rotation.z = roll;
-    r.torsoP.rotation.x = lean;
-    r.head.rotation.x = -lean * .5 + headNod;
+    r.hips.rotation.y = pelvis;
+    r.torsoP.rotation.x = lean; r.torsoP.rotation.y = twist + hy * .25;
+    r.head.rotation.x = -lean * .5 + headNod; r.head.rotation.y = hy * .75 - pelvis * .5;
     r.hipL.rotation.x = thL; r.hipR.rotation.x = thR;
     r.knL.rotation.x = knL; r.knR.rotation.x = knR;
-    r.anL.rotation.x = -knL * .4; r.anR.rotation.x = -knR * .4;
-    r.shL.rotation.x = shL; r.shR.rotation.x = shR; r.shL.rotation.z = armOut; r.shR.rotation.z = -(armOutR ?? armOut);
-    r.elL.rotation.x = elb; r.elR.rotation.x = elbR ?? elb;
-    if (spread) { r.hipL.rotation.z = spread; r.hipR.rotation.z = -spread; }
+    r.anL.rotation.x = -knL * .4 + Math.max(0, thL) * .35; r.anR.rotation.x = -knR * .4 + Math.max(0, thR) * .35;
+    r.shL.rotation.x = shL; r.shR.rotation.x = shR; r.shL.rotation.z = armOut; r.shR.rotation.z = -armOutR;
+    r.elL.rotation.x = elb; r.elR.rotation.x = elbR;
+    if (spread) { r.hipL.rotation.z = Math.max(r.hipL.rotation.z, spread); r.hipR.rotation.z = Math.min(r.hipR.rotation.z, -spread); }
     r.root.updateMatrixWorld(true);
   }
 
   // ---------- rendu ----------
   render(dt) {
-    if (this.cine) { this.t += dt; this.cine.render(dt); this._perf(dt); return; }
+    if (this.cine) { this._vb = null; this.t += dt; this.cine.render(dt); this._perf(dt); return; }
     const m = this.m; if (!m) return;
     this.t += dt;
     const V = m.viewState();
+    this._vb = V.ball;
     this._camera(dt, V);
     // profondeur de champ pour les ralentis et les scènes rapprochées (mise au point sur le sujet filmé)
     let focus = this.camPos.distanceTo(this.camLook);

@@ -572,8 +572,8 @@ $('#pauseBtn').addEventListener('click', () => { if (G && !G.paused && !G.overla
 // noms des boutons selon la manette : Xbox, Switch, PlayStation
 const PAD_ROWS = [
   ['A', 'B', '✕', 'Passe', 'Changer de joueur'],
-  ['B', 'A', '○', 'Tir', 'Tacle debout : il pique le ballon avec de petits contacts'],
-  ['X', 'Y', '□', 'Centre / lob', 'Tacle glissé : plus loin, plus risqué'],
+  ['B', 'A', '○', 'Tir', 'Tacle debout : il se fend sur le ballon (jusqu\'à 2-3 m). De face c\'est le plus sûr, dans le dos ça peut siffler'],
+  ['X', 'Y', '□', 'Centre / lob', 'Tacle glissé : il vise tout seul le ballon devant lui, plus loin mais plus risqué'],
   ['Y', 'X', '△', 'Passe en profondeur', 'Pressing d\'un coéquipier'],
   ['RT', 'ZR', 'R2', 'Sprint', 'Sprint'],
   ['LT · RB', 'ZL · R', 'L2 · R1', 'Geste technique', 'Contenir (rester face au porteur)'],

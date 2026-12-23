@@ -25,6 +25,8 @@ export const DIFFS = [
 const MATE_AI = { n: 'Équipiers', react: .17, noise: .12, err: .92, boost: 0, press: 1, tackle: .95, shoot: 0, gk: 1, runs: 1.2, mark: 1.05, chase: 1.05 };
 // effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
+const TK_T = .18; // délai entre le début du tacle debout et l'arrivée du pied
+const ACT_DUR = { dive: .9, slide: .75, tackle: .5, fall: .85, bump: .4 };
 const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff'];
 
 // consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
@@ -1317,16 +1319,20 @@ export class Match {
     const will = this.r() < p;
     this.save = { gk, t0: this.time, react, ix, iy, iz, tHit, will, onTarget, done: false, shooter };
   }
-  // tacle debout : le défenseur tend la jambe vers le ballon ; le contact se règle un instant plus tard (_standHit)
+  // tacle debout (comme dans les grands jeux de foot) : le défenseur vise le ballon là où il sera au moment du contact,
+  // se fend dessus et le pied arrive pile à ce moment (_standHit). Un bon défenseur va chercher plus loin.
   _tackle(pl) {
-    const b = this.ball;
-    pl.act = 'tackle'; pl.actT = 0; pl.actDur = .42; pl.cd = .45; pl.tkDone = false; pl.tkStart = this.time;
-    const tx = b.x - pl.x, ty = b.y - pl.y, d = hyp(tx, ty);
-    if (d < 4) {
+    const b = this.ball, own = b.owner && b.owner.ti !== pl.ti && !b.hands ? b.owner : null;
+    pl.act = 'tackle'; pl.actT = 0; pl.actDur = .5; pl.cd = .5; pl.tkDone = false; pl.tkStart = this.time; pl.tkRes = ''; pl.lunge = null;
+    const vx = own ? own.vx : b.vx, vy = own ? own.vy : b.vy;
+    const px = b.x + vx * TK_T, py = b.y + vy * TK_T, tx = px - pl.x, ty = py - pl.y, d = hyp(tx, ty);
+    if (d < 4.4 && (own || b.z < 1)) {
       pl.face = Math.atan2(ty, tx);
-      // petite fente vers le ballon
-      const lv = Math.min(2.6, d * 1.6);
-      pl.vx = pl.vx * .6 + Math.cos(pl.face) * lv; pl.vy = pl.vy * .6 + Math.sin(pl.face) * lv;
+      const maxL = 1.45 + (pl.A.tac - 60) / 110 + tv(pl, 'mur', .3, 0) + (pl.ctrl ? .4 : 0);
+      const need = clamp(d - .62, 0, maxL), ux = tx / (d || 1), uy = ty / (d || 1);
+      let lx = ux * need / TK_T, ly = uy * need / TK_T;
+      const ll = hyp(lx, ly); if (ll > 10.5) { lx = lx / ll * 10.5; ly = ly / ll * 10.5; }
+      pl.lunge = { x: lx, y: ly };
     }
   }
   // position du défenseur par rapport au porteur : 0 = dans son dos, π = face à face
@@ -1336,64 +1342,97 @@ export class Match {
   }
   _standHit(pl) {
     const b = this.ball, own = b.owner, hum = !!pl.ctrl, R = this.refMul * (hum ? this.diff.hFoul ?? 1 : 1);
-    const reach = .95 + tv(pl, 'mur', .15, 0) + (pl.A.tac - 60) / 400;
-    const fx = pl.x + Math.cos(pl.face) * .55, fy = pl.y + Math.sin(pl.face) * .55; // pied tendu
+    const reach = .95 + tv(pl, 'mur', .15, 0) + (pl.A.tac - 60) / 400 + (hum ? .12 : 0);
+    const leg = pl.lunge ? .78 : .55; // en fente, la jambe va plus loin (et contourne le porteur)
+    const fx = pl.x + Math.cos(pl.face) * leg, fy = pl.y + Math.sin(pl.face) * leg; // pied tendu
     const db = hyp(b.x - fx, b.y - fy);
     const clean = 1.25 - pl.A.tac / 200; // un bon défenseur fait moins de fautes
+    const miss = () => { pl.tkRes = 'miss'; pl.stun = (.4 - pl.A.tac / 400) * (hum ? .7 : 1); };
     if (!own) {
       if (b.hands) return;
       // ballon libre : on le touche du bout du pied
       if (db < reach && b.z < .7) {
         const bs = hyp(b.vx, b.vy);
-        if (bs < 7 && this.r() < .55 + pl.A.ctl / 250) { if (b.lk && b.lk.pl.ti !== pl.ti) pl.s.ic++; this._gainBall(pl); }
+        if (bs < 7.5 && this.r() < .58 + pl.A.ctl / 250 + (hum ? .1 : 0)) { if (b.lk && b.lk.pl.ti !== pl.ti) pl.s.ic++; this._gainBall(pl); pl.tkRes = 'win'; }
         else {
           const a = pl.face + this.r.gauss() * .5;
           b.vx = Math.cos(a) * 4; b.vy = Math.sin(a) * 4; b.vz = .3; b.last = pl; b.passTo = null;
           if (b.lk && b.lk.pl.ti !== pl.ti) pl.s.ic++;
-          b.lk = null;
+          b.lk = null; pl.tkRes = 'poke';
         }
         return;
       }
       // tacle en retard : le ballon était déjà parti quand le défenseur s'est lancé
       const lk = b.lk, ex = lk && lk.pl;
       if (ex && ex.ti !== pl.ti && !ex.sent && lk.t < pl.tkStart - .05 && this.time - lk.t < .4 && hyp(ex.x - fx, ex.y - fy) < .7 && this.r() < .3 * clean * R) this._foul(pl, ex, false, 'retard');
-      else pl.stun = .3;
+      else miss();
       return;
     }
     if (own.ti === pl.ti || b.hands) return;
     const rel = this._tkRel(pl, own);
-    const behind = rel < 1, side = !behind && rel < 1.9;
+    const behind = rel < 1, front = rel > 1.9, side = !behind && !front;
     // le porteur protège le ballon : son corps est entre le défenseur et le ballon
     const shield = hyp(b.x - pl.x, b.y - pl.y) > hyp(own.x - pl.x, own.y - pl.y) + .2;
     const dp = hyp(own.x - fx, own.y - fy);
-    pl.face = Math.atan2(own.y - pl.y, own.x - pl.x);
+    pl.face = Math.atan2(b.y - pl.y, b.x - pl.x);
     if (db <= reach) {
-      const p = .6 + (pl.A.tac - own.A.dri) / 110 + tv(pl, 'mur', .12, 0) + (pl.jockey ? .08 : 0)
-        - (own.evade > 0 ? .35 + own.p.sm * .04 : 0) - tv(own, 'technique', .06, 0)
-        - (behind ? .22 : side ? .06 : 0) - (shield ? .2 : 0) + (hum ? this.diff.hTk || 0 : 0);
+      // de face on gagne souvent le duel, de côté un peu moins, dans le dos rarement
+      const base = hum ? (front ? .74 : side ? .65 : .42) : (front ? .62 : side ? .56 : .38);
+      const p = base + (pl.A.tac - own.A.dri) / 110 + tv(pl, 'mur', .12, 0) + (pl.jockey ? .06 : 0)
+        - (own.evade > 0 ? .25 + own.p.sm * .03 : 0) - tv(own, 'technique', .06, 0)
+        - (shield ? .12 : 0) + (hum ? this.diff.hTk || 0 : 0);
       if (this.r() < p) {
         pl.s.tk++; this.teams[pl.ti].st.tk++;
-        if (this.r() < .35 + pl.A.ctl / 300) this._gainBall(pl);
-        else { const a = pl.face + this.r.gauss() * .6; b.owner = null; b.vx = Math.cos(a) * 4.5; b.vy = Math.sin(a) * 4.5; b.vz = .5; b.last = pl; b.passTo = null; b.lk = null; own.cd = .45; }
-        // petit contact : le porteur est déséquilibré, sans faute
-        own.stun = .3; own.vx *= .5; own.vy *= .5;
-        if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .35; }
+        const keep = (.42 + pl.A.ctl / 300) * (front ? 1 : side ? .85 : .6) + (hum ? .12 : 0), u = this.r();
+        if (u < keep) { this._gainBall(pl); pl.tkRes = 'win'; }
+        else if (u < keep + (1 - keep) * .62) {
+          // ballon piqué : il part devant le défenseur, vers un partenaire s'il y en a un dans l'axe
+          let a = pl.face + this.r.gauss() * .45, mate = null, bd = 13;
+          for (const q of this.teams[pl.ti].pl) {
+            if (q === pl || q.sent || q.role === 'G') continue;
+            const dq = hyp(q.x - b.x, q.y - b.y), aq = Math.atan2(q.y - b.y, q.x - b.x);
+            if (dq > 3 && dq < bd && Math.abs(angDiff(pl.face, aq)) < .9) { bd = dq; mate = q; a = aq + this.r.gauss() * .12; }
+          }
+          const sp = mate ? clamp(bd * .9, 5, 9) : 5.5;
+          b.owner = null; b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.vz = .2; b.last = pl; b.passTo = mate; b.passT = this.time; b.lk = null; own.cd = .45;
+          pl.tkRes = 'poke';
+        } else {
+          // contre : le ballon reste entre les deux, à qui réagit le plus vite
+          const a = this.r() * Math.PI * 2;
+          b.owner = null; b.vx = Math.cos(a) * 2.4; b.vy = Math.sin(a) * 2.4; b.vz = .35; b.last = pl; b.passTo = null; b.lk = null;
+          own.cd = .35; pl.cd = .2; pl.tkRes = 'block';
+        }
+        // le porteur perd l'équilibre ; lancé à pleine vitesse face à un tacle franc, il tombe
+        if (front && own.spd > 4.5 && this.r() < .28) { own.act = 'fall'; own.actT = 0; own.actDur = .85; own.cd = .6; }
+        else { own.stun = .3; own.vx *= .45; own.vy *= .45; if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .4; } }
         this.emit('tackle');
         return;
       }
       // tacle raté : la faute n'arrive que si le défenseur était mal placé
       if (dp < .9 && this.r() < (behind ? .2 : shield ? .1 : .015) * clean * R) { this._foul(pl, own, false, behind ? 'dos' : shield ? 'masque' : ''); return; }
-      pl.stun = .4; own.s.drb++;
+      miss(); own.s.drb++;
     } else if (dp < .85) {
       // la jambe arrive sur l'homme et pas sur le ballon
-      if (this.r() < (behind ? .3 : shield ? .2 : side ? .08 : .04) * clean * R) { this._foul(pl, own, false, behind ? 'dos' : shield ? 'masque' : 'homme'); return; }
-      pl.stun = .35; own.vx *= .8; own.vy *= .8;
+      if (this.r() < (behind ? .3 : shield ? .2 : side ? .08 : .035) * clean * R) { this._foul(pl, own, false, behind ? 'dos' : shield ? 'masque' : 'homme'); return; }
+      miss(); own.vx *= .8; own.vy *= .8;
       if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .3; }
-    } else pl.stun = .3; // dans le vide
+    } else miss(); // dans le vide
   }
   _slide(pl) {
     pl.act = 'slide'; pl.actT = 0; pl.actDur = .75; pl.cd = .9; pl.tkStart = this.time;
     const v = Math.max(pl.spd, 6.5) * (tv(pl, 'glissade', 1.15, 1));
+    // visée : le ballon là où il sera quand le pied arrive, s'il est à peu près dans la direction choisie
+    const b = this.ball, own = b.owner && b.owner.ti !== pl.ti ? b.owner : null;
+    if (!b.hands && (own || (!b.owner && b.z < 1))) {
+      const vx = own ? own.vx : b.vx, vy = own ? own.vy : b.vy;
+      // distance parcourue en glissant : v·(t − t²/(2·durée)) ; premier instant où le pied peut croiser le ballon
+      let t = -1;
+      for (let k = 0; k <= 31; k++) { const tt = k * .02; if (v * (tt - tt * tt / 1.5) + .75 >= hyp(b.x + vx * tt - pl.x, b.y + vy * tt - pl.y)) { t = tt; break; } }
+      if (t >= 0) {
+        const a = Math.atan2(b.y + vy * t - pl.y, b.x + vx * t - pl.x);
+        if (Math.abs(angDiff(pl.face, a)) < (pl.ctrl ? (this.chase > 1 ? 1.1 : .75) : .5)) pl.face = a;
+      }
+    }
     pl.slideV = { x: Math.cos(pl.face) * v, y: Math.sin(pl.face) * v };
     pl.slideHit = false;
   }
@@ -1428,10 +1467,19 @@ export class Match {
       let max = pl.maxSpd * (.82 + .18 * Math.min(1, pl.st / .6)) * (pl.inj ? .55 : 1);
       if (pl.ord) max *= 1 + .07 * this._oh(pl, 'vite') + .03 * this._oh(pl, 'allez');
       if (!pl.sprint) max *= .78;
-      if (b.owner === pl) max *= .86 + pl.A.dri * .001;
+      if (b.owner === pl) {
+        // avec le ballon on va moins vite que sans : un défenseur qui sprinte peut revenir
+        max *= .74 + pl.A.dri * .0013;
+        // un adversaire juste devant lui le gêne
+        if (!b.hands && pl.spd > 2) {
+          const mv = Math.atan2(pl.vy, pl.vx);
+          for (const op of this.teams[1 - pl.ti].pl) if (!op.sent && op.act !== 'fall' && hyp(op.x - pl.x, op.y - pl.y) < 1.5 && Math.abs(angDiff(mv, Math.atan2(op.y - pl.y, op.x - pl.x))) < 1.2) { max *= .86; break; }
+        }
+      }
       if (pl.stun > 0) max *= .45;
       if (pl.jockey) max *= .62;
-      if (pl.act === 'slide') {
+      if (pl.act === 'tackle' && pl.lunge && pl.actT < TK_T) { pl.vx = pl.lunge.x; pl.vy = pl.lunge.y; }
+      else if (pl.act === 'slide') {
         const k = 1 - pl.actT / pl.actDur;
         pl.vx = pl.slideV.x * k; pl.vy = pl.slideV.y * k;
       } else if (pl.act === 'dive' && pl.diveV) {
@@ -1463,7 +1511,7 @@ export class Match {
       else if (!b.owner || b.owner !== pl) want = Math.atan2(b.y - pl.y, b.x - pl.x);
       if (this.phase === 'setpiece' && this.sp && this.sp.taker === pl) want = pl.face;
       const turn = (b.owner === pl ? 6 + pl.A.dri * .05 : 9) * DT;
-      if (pl.act !== 'slide' && pl.act !== 'dive' && pl.act !== 'skill') pl.face += clamp(angDiff(pl.face, want), -turn, turn);
+      if (pl.act !== 'slide' && pl.act !== 'dive' && pl.act !== 'skill' && !(pl.act === 'tackle' && pl.actT < .32)) pl.face += clamp(angDiff(pl.face, want), -turn, turn);
       pl.faceTo = undefined; pl.jockey = pl.jockey && pl.ctrl ? pl.jockey : false;
       pl.x = clamp(pl.x, -P.HL - 4, P.HL + 4); pl.y = clamp(pl.y, -P.HW - 3, P.HW + 3);
     }
@@ -1563,14 +1611,14 @@ export class Match {
     const b = this.ball;
     // tacle debout : la jambe arrive au milieu du geste
     for (const pl of this.players) {
-      if (pl.sent || pl.act !== 'tackle' || pl.tkDone || pl.actT < .1) continue;
+      if (pl.sent || pl.act !== 'tackle' || pl.tkDone || pl.actT < TK_T) continue;
       pl.tkDone = true;
       this._standHit(pl);
       if (this.phase !== 'play') return;
     }
     // tacle glissé : contact
     for (const pl of this.players) {
-      if (pl.sent || pl.act !== 'slide' || pl.slideHit || pl.actT > .6) continue;
+      if (pl.sent || pl.act !== 'slide' || pl.slideHit || pl.actT > .64) continue;
       const fx = pl.x + Math.cos(pl.face) * .7, fy = pl.y + Math.sin(pl.face) * .7;
       const own = b.owner;
       const db = hyp(b.x - fx, b.y - fy);
@@ -1587,7 +1635,7 @@ export class Match {
             if (ok) {
               const a = pl.face + this.r.gauss() * .5;
               b.owner = null; b.vx = Math.cos(a) * 7; b.vy = Math.sin(a) * 7; b.vz = .8; b.last = pl; b.passTo = null; b.lk = null;
-              own.act = 'fall'; own.actT = 0; own.actDur = .7; own.cd = .6;
+              own.act = 'fall'; own.actT = 0; own.actDur = .85; own.cd = .6;
               pl.s.tk++; this.teams[pl.ti].st.tk++; this.emit('tackle');
             } else if (dp < .7 && this.r() < (behind ? .35 : .08) * clean) { this._foul(pl, own, true, behind ? 'dos' : ''); return; }
             else own.s.drb++;
@@ -2148,7 +2196,7 @@ export class Match {
       p.face = a[o0 + k + 3] + angDiff(a[o0 + k + 3], a[o1 + k + 3]) * fr;
       p.spd = L(k + 4); p.act = ACT_CODES[a[o0 + k + 5] | 0] || ''; p.actT = a[o0 + k + 6];
       const ad = a[o0 + k + 7]; p.actH = Math.floor((ad + 1.5) / 10) / 1; p.actDir = Math.round(ad - p.actH * 10); p.actH = clamp(p.actH / 10 * 10, 0, 1);
-      p.actDur = p.act === 'dive' ? .9 : p.act === 'slide' ? .75 : .4;
+      p.actDur = ACT_DUR[p.act] || .4;
     }
   }
   viewState() {

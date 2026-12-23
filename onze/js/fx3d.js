@@ -201,6 +201,17 @@ export class FX {
       if (sv < 1.5 && pl.act === 'slide') continue;
       this._emit(pl.x, pl.y, 0, (pl.vx || 0) * .35, (pl.vy || 0) * .35, 1.6, 2, 1.6, 'turf');
     }
+    // tacle debout au moment du contact, chute au moment où le joueur touche le sol : petite gerbe de gazon
+    const hit = this.hitT || (this.hitT = new Map());
+    for (const pl of V.players) {
+      const a = pl.act, t = pl.actT || 0, prev = hit.get(pl) ?? 1e9;
+      hit.set(pl, a === 'tackle' || a === 'fall' ? t : 1e9);
+      const thr = a === 'tackle' ? .19 : a === 'fall' ? .3 : -1;
+      if (thr > 0 && prev < thr && t >= thr) {
+        const f = pl.face || 0, fx = a === 'tackle' ? .75 : .9;
+        this._emit(pl.x + Math.cos(f) * fx, pl.y + Math.sin(f) * fx, 0, Math.cos(f) * 1.5, Math.sin(f) * 1.5, 1.8, a === 'tackle' ? 6 : 8, 1.7, 'turf');
+      }
+    }
     // particules
     const g = 9.8;
     for (let i = 0; i < this.PN; i++) {

@@ -78,6 +78,17 @@ function windowsTex(night) {
   return tex(c);
 }
 
+// dimensions des tribunes (partagées avec la caméra, qui ne doit jamais passer derrière un mur ou dans les gradins)
+export const STAND = { rowsL: 18, riseL: .42, runL: .82, rowsU: 16, riseU: .55, runU: .8, nearOff: P.HW + 7, sideOff: P.HW + 7, endOff: P.HL + 8 };
+// hauteur du haut des gradins à s mètres derrière le bord avant d'une tribune (full : tribune à deux étages)
+export function standTop(s, full) {
+  const { rowsL, riseL, runL, rowsU, riseU, runU } = STAND, dL = rowsL * runL;
+  if (s < 0) return 1.6;
+  if (s <= dL) return .8 + Math.min(rowsL, Math.ceil(s / runL)) * riseL;
+  if (!full) return rowsL * riseL + 3;
+  if (s <= dL + 3) return rowsL * riseL + 4.4;
+  return rowsL * riseL + 4.5 + Math.min(rowsU, Math.ceil((s - dL - 3) / runU)) * riseU;
+}
 export function buildStadium(R) {
   const night = R.amb.night, hdr = R.hdr, scene = R.scene;
   const grp = R.stadium = new THREE.Group(); scene.add(grp);
@@ -109,7 +120,7 @@ export function buildStadium(R) {
     for (let r = 0; r < rows; r++) { s.lineTo(r * run, (r + 1) * rise); s.lineTo((r + 1) * run, (r + 1) * rise); }
     s.lineTo(rows * run, 0); s.lineTo(0, 0); return s;
   };
-  const rowsL = 18, riseL = .42, runL = .82, rowsU = 16, riseU = .55, runU = .8;
+  const { rowsL, riseL, runL, rowsU, riseU, runU } = STAND;
   const baseU = rowsL * riseL + 4.5, backHF = baseU + rowsU * riseU + 7, backHL = rowsL * riseL + 3;
   R.crowdSpots = [];
   const proxies = [];
