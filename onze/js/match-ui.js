@@ -3,6 +3,7 @@
 import { crestSvg, crestOf } from './edits.js';
 import { Match, P as PITCH, DIFFS, SHOUTS, SHOUT_KEYS } from './engine.js';
 import { speak, canListen, createListener, parseShout } from './voice.js';
+import { Commentator } from './commentary.js';
 import { lockerPlan, openLocker, closeLocker } from './lockerroom.js';
 import { REPLIES } from './incident.js';
 import { Renderer2D } from './render2d.js';
@@ -163,6 +164,7 @@ export async function startMatch(cfg, ctx) {
   r.setWeather(cfg.weather || pickWeather()); r.setMatch(m); r.setCamera(camFor(m));
   $('#boot').hidden = true;
   G = { m, r, ctx, cfg, paused: false, overlay: false, subT: 0, sayT: 0, t: 0, ended: false };
+  G.comm = new Commentator(m, { on: S.comm !== false, subtitle: $('#comm') }); G.comm.mute = !S.sound;
   window.__onzeMatch = true;
   input.clear();
   input.onPause = () => { if (!G) return; if (G.paused) resumeGame(); else if (!G.overlay) pauseMenu(); };
@@ -270,6 +272,7 @@ function showHint(txt, ms) { const h = $('#hint'); h.textContent = txt; h.hidden
 
 export function endMatchView() {
   closeLocker();
+  G?.comm?.stop();
   if (rend) rend.cine = null;
   G = null; window.__onzeMatch = false;
   document.body.classList.remove('inmatch', 'vok');
@@ -299,6 +302,7 @@ function tick(dt) {
     sts.forEach((st, k) => m.setInput(st, k));
     m.step(dt);
     G.t += dt;
+    G.comm?.tick(dt);
     G.subT += dt; if (G.subT > 4) { G.subT = 0; m.aiSubs(); benchEntries(m); }
     for (const e of m.events) onEvent(e);
     m.events.length = 0;
@@ -401,7 +405,7 @@ function askRef(m, pl, ui) {
   requestAnimationFrame(loop);
 }
 function onEvent(e) {
-  audio.event(e); G.r.onEvent(e);
+  audio.event(e); G.r.onEvent(e); G.comm?.event(e);
   const m = G.m;
   switch (e.type) {
     case 'say': say(e.txt, e.kind); break;
@@ -531,6 +535,7 @@ function pauseMenu() {
   if (!G || G.ended) return;
   G.paused = true;
   audio.ambience(false);
+  G.comm?.stop();
   const m = G.m, sides = humanSides(m);
   modal(`<h2>Pause</h2>
     <p class="mut num">${esc(m.teams[0].name)} ${m.teams[0].score} - ${m.teams[1].score} ${esc(m.teams[1].name)} · ${esc(m.clockText())}</p>
@@ -539,6 +544,7 @@ function pauseMenu() {
       ${sides.map(i => `<div class="row"><button class="btn sp" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn sp" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button></div>`).join('')}
       <div class="card"><h3>Caméra</h3>${seg('cam', [['auto', 'Auto'], ['tv', 'Télé'], ['proche', 'Proche'], ['large', 'Large'], ['derriere', 'Derrière'], ['pro', 'Joueur']], S.cam)}
         <div class="row w" style="margin-top:10px"><span class="mut sm">Son</span>${seg('snd', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div>
+        <div class="row w" style="margin-top:10px"><span class="mut sm">Commentaire</span>${seg('comm', [['1', 'Oui'], ['0', 'Non']], S.comm !== false ? '1' : '0')}</div>
         <div class="row w" style="margin-top:10px"><span class="mut sm">Aide pour aller au ballon</span>${seg('chase', [['0', 'Aucune'], ['1', 'Normale'], ['2', 'Forte']], String(m.chase))}</div></div>
       <div class="row"><button class="btn sp" data-act="help">Commandes</button>${canFullscreen() && !isStandalone() ? `<button class="btn sp" data-act="fs">${isFullscreen() ? 'Quitter le plein écran' : 'Plein écran'}</button>` : ''}</div>
       <button class="btn ghost" data-act="quit">${G.ctx.kind === 'career' ? 'Abandonner (le reste du match est simulé)' : 'Quitter le match'}</button>
@@ -549,7 +555,8 @@ function pauseMenu() {
       tac: v => { const i = +v; tacticsModal(m.teams[i].tac, tac => { m.setTactics(i, tac); if (i === m.hs) G.ctx.onTactics?.(tac); }, pauseMenu); },
       subs: v => subsModal(pauseMenu, +v),
       cam: v => { S.cam = v; saveSettings(); G.r.setCamera(camFor(m)); pauseMenu(); },
-      snd: v => { S.sound = v === '1'; saveSettings(); audio.setOn(S.sound); pauseMenu(); },
+      snd: v => { S.sound = v === '1'; saveSettings(); audio.setOn(S.sound); if (G.comm) G.comm.mute = !S.sound; pauseMenu(); },
+      comm: v => { S.comm = v === '1'; saveSettings(); G.comm?.setOn(S.comm); pauseMenu(); },
       chase: v => { S.chase = +v; saveSettings(); m.chase = +v; pauseMenu(); },
       help: () => helpModal(pauseMenu),
       fs: async () => { await toggleFullscreen(); setTimeout(pauseMenu, 300); },

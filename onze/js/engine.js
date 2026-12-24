@@ -370,7 +370,11 @@ export class Match {
   intercept(pl, maxZ = 2.3) {
     const a = this.pred, react = .12, b = this.ball;
     // ballon long qui m'est destiné : je me place là où il redescend, pour l'amortir au lieu de le dévier de la tête
-    if (maxZ === 2.3 && b.passTo === pl && b.lk && b.lk.type === 'lob' && b.z > .3) maxZ = .95;
+    // sauf si un défenseur rôde : alors je vais le chercher de la tête avant lui
+    if (maxZ === 2.3 && b.passTo === pl && b.lk && b.lk.type === 'lob' && b.z > .3) {
+      const [, od] = this.nearestOpp(pl, b.lk.tx ?? pl.x, b.lk.ty ?? pl.y);
+      maxZ = od < 4.5 ? 2.3 : .95;
+    }
     const reach = pl.role === 'G' ? 1.1 : .7;
     const v = pl.maxSpd * (.82 + .18 * Math.min(1, pl.st / .6)) * (pl.stun > 0 ? .5 : 1);
     for (let i = 0; i <= 60; i++) {
@@ -456,9 +460,36 @@ export class Match {
       }
       for (const m of markers) if (!used.has(m)) m.ai.mark = null;
     } else for (const pl of t.pl) pl.ai.mark = null;
+    if (!att || !own || own.ti !== t.i) for (const pl of t.pl) pl.ai.box = null;
     // soutien et appels
     if (att && own && own.ti === t.i) {
-      const near = avail.filter(p => p !== own).sort((a, c) => hyp(a.x - own.x, a.y - own.y) - hyp(c.x - own.x, c.y - own.y));
+      // ballon sur un côté dans le dernier tiers : on attaque la surface (premier poteau, second poteau, point de penalty, entrée de surface)
+      const on0 = this.N(t, own.x), sg = Math.sign(own.y) || 1;
+      const wideC = Math.abs(own.y) > 11 && on0 > .64;
+      for (const pl of t.pl) if (pl.ai.box && (!wideC || pl.ai.box.sg !== sg || pl === own)) pl.ai.box = null;
+      if (wideC) {
+        const offN = Math.max(offLine, on0) - .006;
+        const spots = [['near', .945, sg * 2.6], ['far', .925, -sg * 4.8], ['spot', .893, -sg * .6], ['edge', .83, sg * 5.5]];
+        const cands = avail.filter(p => {
+          if (p === own || p.ai.run > this.time) return false;
+          const pos = t.slots[p.slot]?.pos || 'MC';
+          return LINE[pos] === 3 || pos === 'MOC' || pos === 'MC' || ((pos === 'MG' || pos === 'MD') && Math.sign(p.y) !== sg);
+        });
+        const used = new Set();
+        for (const [k, sn, sy] of spots) {
+          const sx = this.X(t, Math.min(sn, offN));
+          let bp = null, bd = 1e9;
+          for (const p of cands) {
+            if (used.has(p)) continue;
+            const fw = LINE[t.slots[p.slot]?.pos || 'MC'] === 3;
+            const d = hyp(p.x - sx, p.y - sy) + (k === 'edge' ? (fw ? 8 : 0) : (fw ? -6 : 0)) + (p.ai.box && p.ai.box.k === k ? -4 : 0);
+            if (d < bd) { bd = d; bp = p; }
+          }
+          if (bp && bd < 34) { used.add(bp); bp.ai.box = { k, x: sx, y: sy, sg }; }
+        }
+        for (const p of cands) if (!used.has(p)) p.ai.box = null;
+      }
+      const near = avail.filter(p => p !== own && !p.ai.box).sort((a, c) => hyp(a.x - own.x, a.y - own.y) - hyp(c.x - own.x, c.y - own.y));
       for (let k = 0; k < near.length; k++) near[k].ai.sup = k < 2 ? 1 : 0;
       for (const pl of avail) {
         if (pl === own || pl.ai.run > this.time) continue;
@@ -534,6 +565,11 @@ export class Match {
     if (b.passTo === pl && !own) {
       const it = this.intercept(pl);
       this._goTo(pl, it.x, it.y, 1); return;
+    }
+    if (pl.ai.box && t.att && own && own.ti === t.i) {
+      // appel dans la surface : on attaque l'espace, en accélérant quand le centreur arrive près de la ligne
+      const bx = pl.ai.box, d = hyp(bx.x - pl.x, bx.y - pl.y), late = this.N(t, own.x) > .84;
+      this._goTo(pl, bx.x, bx.y, d > 2.5 ? (late ? 1 : .88) : .45); return;
     }
     let tx = pl.tx, ty = pl.ty, urg = .62;
     if (!t.att && pl.ai.mark && !pl.ai.mark.sent) {
@@ -636,6 +672,14 @@ export class Match {
     if (xg >= clamp(thr, .025, .14)) shootU = .6 + xg * 4 + .2 * oF + noise();
     // dribble
     let ddx = gx - pl.x, ddy = (Math.abs(pl.y) > 18 && n > .72 ? -pl.y * .7 : -pl.y * .12);
+    if (Math.abs(pl.y) > 13 && n > .5 && pl.role !== 'G') {
+      // sur l'aile : déborder jusqu'à la ligne pour centrer, ou repiquer dans l'axe (décidé une fois par prise de balle)
+      if (!pl.ai.wing || this.time - pl.ai.wing.t > held + .25) {
+        const wideRole = /^(MG|MD|AG|AD|DG|DD)$/.test(t.slots[pl.slot]?.pos || '');
+        pl.ai.wing = { t: this.time, by: this.r() < (wideRole ? .6 : .28) + tv(pl, 'centreur', .2, 0) + (t.tac.width - 55) / 160 + .3 * oC - .15 * oF };
+      }
+      if (pl.ai.wing.by && n < .97) ddy = (Math.sign(pl.y) * (P.HW - 4) - pl.y) * .15;
+    }
     const dl = hyp(ddx, ddy) || 1; ddx /= dl; ddy /= dl;
     let ax = 0, ay = 0;
     for (const op of o.pl) {
@@ -695,12 +739,11 @@ export class Match {
       }
     }
     // centre
-    if (n > .74 - .08 * oC && Math.abs(pl.y) > 14 - 4 * oC) {
-      const inBox = t.pl.filter(p => !p.sent && p !== pl && this.N(t, p.x) > .8 && Math.abs(p.y) < 13).length;
-      const u = inBox ? .35 + inBox * .12 + (n > .86 ? .15 : 0) + .28 * oC + noise() : -1;
-      if (u > best.u) best = { kind: 'cross', u };
-    }
-    if (shootU > best.u * .9 || (shootU > 0 && n > .9)) best = { kind: 'shoot', u: shootU };
+    const co = this._crossOpt(pl, t, pressure, loss, oC);
+    if (co) { const u = co.u + noise(); if (u > best.u) best = { kind: 'cross', u, co }; }
+    // angle fermé près de la ligne : le centre vaut mieux qu'un tir impossible
+    const crossBest = best.kind === 'cross' && xg < .1;
+    if (shootU > best.u * (crossBest ? 1.15 : .9) || (shootU > 0 && n > .9 && !crossBest)) best = { kind: 'shoot', u: shootU };
     // dégagement sous pression dans sa surface
     if (n < .2 && pressure > .55 && best.u < .1 && best.kind !== 'pass') best = { kind: 'clear', u: 1 };
     this.pendingReq = req ? this.pendingReq : null;
@@ -709,7 +752,7 @@ export class Match {
       case 'pass': this._passTo(pl, best.tm, best.tx, best.ty, .45 + this.r() * .3, 'pass'); break;
       case 'lob': this._lobTo(pl, best.tx, best.ty, best.tm, .7); break;
       case 'through': this._passTo(pl, best.tm, best.tx, best.ty, .6, 'through'); break;
-      case 'cross': this._aiCross(pl, t); break;
+      case 'cross': this._crossTo(pl, best.co.tm, best.co.tx, best.co.ty, best.co.kind); break;
       case 'clear': this._lobTo(pl, this.X(t, .62), clamp(pl.y * 1.3, -P.HW + 3, P.HW - 3), null, 1, true); break;
       case 'hold': pl.ai.plan = { kind: 'dribble', x: pl.x + mx * 2, y: pl.y + my * 2, sprint: false }; break;
       default:
@@ -739,7 +782,9 @@ export class Match {
   _posVal(t, x, y) {
     const n = clamp(this.N(t, x), 0, 1);
     const c = n > .68 ? (1 - Math.abs(y) / P.HW) * .18 * (n - .68) / .32 : 0;
-    return Math.pow(n, 1.6) + c + this._xg(t, x, y, false) * .8;
+    // près de la ligne de but sur un côté : on ne peut plus que centrer, la position vaut moins
+    const deep = clamp((n - .84) / .14, 0, 1) * clamp((Math.abs(y) - 9) / 14, 0, 1) * .22;
+    return Math.pow(n, 1.6) + c - deep + this._xg(t, x, y, false) * .8;
   }
   _xg(t, x, y, block) {
     const gx = t.dir * P.HL;
@@ -824,9 +869,88 @@ export class Match {
     this._shoot(pl, aimY, aimZ, power, fin, false);
   }
   _aiCross(pl, t) {
-    const tgt = t.pl.filter(p => !p.sent && p !== pl && this.N(t, p.x) > .8 && Math.abs(p.y) < 14).sort((a, c) => (c.A.tet + c.A.fin) - (a.A.tet + a.A.fin))[0];
-    const tx = tgt ? tgt.x + tgt.vx * .9 : this.X(t, .9), ty = tgt ? tgt.y + tgt.vy * .9 : 0;
-    this._lobTo(pl, tx, ty, tgt, .8, false, true);
+    const co = this._crossOpt(pl, t, 0, 0, 1, true);
+    if (co) this._crossTo(pl, co.tm, co.tx, co.ty, co.kind);
+    else this._crossTo(pl, null, this.X(t, .9), 0, 'high');
+  }
+  // meilleur centre possible : vers qui, où, et comment (haut au second poteau, tendu au premier, en retrait au sol)
+  _crossOpt(pl, t, pressure, loss, oC = 0, force = false) {
+    const n = this.N(t, pl.x), ay = Math.abs(pl.y);
+    if (!force && (n < .68 || ay < 9 || (n < .8 && ay < 14))) return null;
+    const gx = t.dir * P.HL, o = this.opp(t);
+    const skill = (pl.A.vis + pl.A.pas) / 2 + tv(pl, 'centreur', 10, 0);
+    const aw = this._aware(t);
+    // des coéquipiers qui attaquent la surface : c'est le moment de centrer
+    const runners = t.pl.filter(p => p !== pl && p.ai.box && p.ai.box.k !== 'edge').length;
+    const tact = (runners >= 2 ? .1 + runners * .04 : 0) * (n > .72 ? 1 : .4);
+    let best = null;
+    for (const tm of t.pl) {
+      if (tm === pl || tm.sent || tm.role === 'G') continue;
+      const bx = tm.ai.box;
+      const px = bx ? bx.x : tm.x + tm.vx * .8, py = bx ? bx.y : tm.y + tm.vy * .8;
+      const pn = this.N(t, px);
+      if (pn < .78 || Math.abs(py) > 13) continue;
+      const d = hyp(px - pl.x, py - pl.y);
+      if (d < 6) continue;
+      const back = n > .9 && pn < n - .035 && Math.abs(py) > 2;
+      const kind = back ? 'cut' : (bx && bx.k === 'near' && d < 24) || (pn > .93 && d < 14) ? 'low' : 'high';
+      const T = kind === 'high' ? clamp(.62 + d / 27, .85, 1.75) : kind === 'low' ? clamp(d / 21, .45, 1.1) : d / 15;
+      const late = Math.max(0, hyp(px - tm.x, py - tm.y) / (tm.maxSpd * .92) - T);
+      // les défenseurs : qui peut arriver avant lui ?
+      let od = 9;
+      for (const op of o.pl) {
+        if (op.sent) continue;
+        const gkAir = op.role === 'G' && kind !== 'cut' && this._inOwnBox(op, px, py);
+        const dd = hyp(op.x - px, op.y - py) - (gkAir ? (kind === 'high' ? 2.4 : 1.2) : 0) - T * (op.role === 'G' ? 3 : 2.2);
+        if (dd < od) od = dd;
+      }
+      const fd = Math.abs(gx - px);
+      let win = clamp(.5 + (od - late * 4 + .4) * .2, .04, .92);
+      if (kind === 'high' && fd < 5.5 && Math.abs(py) < 5) win *= .45; // dans les six mètres : ballon du gardien
+      win = 1 - (1 - win) * aw; // les IA faibles surestiment leurs chances
+      const acc = clamp(.5 + skill / 230 - pressure * .25 - d / (kind === 'high' ? 110 : 80), .18, .93);
+      const xg = this._xg(t, px, py, false);
+      const fin = kind === 'high' ? (.4 + (tm.A.tet + tv(tm, 'tete', 10, 0)) / 210) : (.7 + tm.A.fin / 320);
+      const gain = this._posVal(t, px, py) * .55 + xg * fin * 1.7;
+      const p = acc * win;
+      const u = p * gain * 1.45 - (1 - p) * loss * .5 + tact + .26 * oC + (pl.ai.wing && pl.ai.wing.by && n > .82 ? .12 : 0) + clamp((n - .78) * 1.3, 0, .26);
+      if (!best || u > best.u) best = { u, tm, tx: px, ty: py, kind };
+    }
+    return best;
+  }
+  // trajectoire qui arrive à la hauteur voulue au point visé
+  _solveFlight(d, T, hEnd, z0 = .2) {
+    let vh = d / T, vz = (hEnd - z0 + G * T * T / 2) / T;
+    const h = 1 / 30;
+    for (let it = 0; it < 4; it++) {
+      let x = 0, y = 0, z = z0, vx = vh, vy = 0, vzz = vz, sp = 0, tt = 0;
+      while (x < d && tt < 4) { [x, y, z, vx, vy, vzz, sp] = stepBall(x, y, z, vx, vy, vzz, sp, h); tt += h; }
+      vh *= 1 + (tt - T) / T * .9;
+      vz += (hEnd - z) / T * .9;
+    }
+    return [vh, vz];
+  }
+  _crossTo(pl, recv, tx, ty, kind = 'high') {
+    const b = this.ball;
+    const skill = (pl.A.vis + pl.A.pas) / 2 + tv(pl, 'centreur', 10, 0);
+    let d = hyp(tx - pl.x, ty - pl.y) || 1, a = Math.atan2(ty - pl.y, tx - pl.x);
+    if (kind === 'cut') {
+      this._passTo(pl, recv, tx, ty, .65, 'pass');
+      b.lk.type = 'cross'; b.lk.kind = 'cut'; return;
+    }
+    const sig = (.016 + (1 - skill / 100) * .07) * this._errMul(pl) * this._wf(pl, a) * (pl.oneTouch ? 1.3 : 1);
+    a += this.r.gauss() * sig;
+    d *= 1 + this.r.gauss() * sig * .9;
+    const T = kind === 'low' ? clamp(d / 21, .45, 1.1) : clamp(.62 + d / 27, .85, 1.75);
+    const [vh, vz] = this._solveFlight(d, T, kind === 'low' ? .6 : 1.85);
+    b.vx = Math.cos(a) * vh; b.vy = Math.sin(a) * vh; b.vz = vz; b.spin = 0;
+    b.x = pl.x + Math.cos(a) * .4; b.y = pl.y + Math.sin(a) * .4; b.z = .2;
+    pl.face = a;
+    b.passTo = recv; b.passT = this.time;
+    b.lk = { pl, type: 'cross', kind, t: this.time, recv };
+    pl.s.pa++; this.teams[pl.ti].st.pa++;
+    this.emit('cross', { name: pl.name, ti: pl.ti, to: recv?.name, kind });
+    this._release(pl, 'lob');
   }
 
   // ---------- gardien ----------
@@ -1138,8 +1262,9 @@ export class Match {
         let tg = null, bv = 1e9;
         const wantY = c.y * (.35 - power * .6);
         for (const p of tgts) { const v = Math.abs(p.y - wantY) + Math.abs(this.N(t, p.x) - .9) * 30; if (v < bv) { bv = v; tg = p; } }
-        const tx = tg ? tg.x + tg.vx * .8 : this.X(t, .9), ty = tg ? tg.y + tg.vy * .8 : wantY + near;
-        this._lobTo(c, tx, ty, tg, power, false, true);
+        const bx = tg && tg.ai.box;
+        const tx = bx ? bx.x : tg ? tg.x + tg.vx * .8 : this.X(t, .9), ty = bx ? bx.y : tg ? tg.y + tg.vy * .8 : wantY + near;
+        this._crossTo(c, tg, tx, ty, power < .25 && hyp(tx - c.x, ty - c.y) < 24 ? 'low' : 'high');
         if (tg && this.mode === 'team') this._setCtrl(tg);
         return;
       }
@@ -1194,7 +1319,7 @@ export class Match {
     }
     if (sp.type === 'corner' && ch.b === 'lob') {
       const tx = gx - t.dir * (8 + (1 - power) * 4 - sp.aimX * 4 * t.dir), ty = sp.aimY * 9 - Math.sign(sp.y) * 2;
-      this._lobTo(c, tx, ty, null, power, false, true); return;
+      this._crossTo(c, null, tx, ty, 'high'); return;
     }
     if (sp.type === 'freekick' && ch.b === 'shoot') {
       const aimY = clamp(dir[1] * 3.3 * Math.sign(t.dir) * (sm ? 1 : 0) + sp.aimY * 3 * t.dir, -3.4, 3.4);
@@ -1267,6 +1392,14 @@ export class Match {
   }
   _lobTo(pl, tx, ty, recv, power, clear = false, cross = false) {
     const b = this.ball;
+    if (recv && !clear && recv.ti === pl.ti) {
+      // ballon long : on le pose du côté du receveur où le défenseur ne peut pas couper (derrière ou à côté de lui)
+      const [op, od] = this.nearestOpp(recv, tx, ty);
+      if (op && od < 4) {
+        const k = Math.min(2, (4 - od) * .55) / (od || 1);
+        tx = clamp(tx + (tx - op.x) * k, -P.HL + 1, P.HL - 1); ty = clamp(ty + (ty - op.y) * k, -P.HW + 1, P.HW - 1);
+      }
+    }
     let d = hyp(tx - pl.x, ty - pl.y) || 1;
     const T = clamp(.75 + d / 24 + (clear ? .5 : 0), .8, 3.4);
     let a = Math.atan2(ty - pl.y, tx - pl.x);
@@ -1274,13 +1407,19 @@ export class Match {
     const sig = (.018 + (1 - skill / 100) * .08) * this._errMul(pl) * (clear ? 1.6 : 1) * (clear ? 1 : this._wf(pl, a));
     a += this.r.gauss() * sig;
     d *= 1 + this.r.gauss() * sig * .8;
-    const vh = d / T * (1 + .0055 * d / T * T * .5);
-    b.vx = Math.cos(a) * vh; b.vy = Math.sin(a) * vh; b.vz = G * T / 2 * .93;
+    if (!clear) {
+      // trajectoire calculée : le ballon redescend à hauteur de poitrine pile sur le receveur
+      const [vh, vz] = this._solveFlight(d, T, .45);
+      b.vx = Math.cos(a) * vh; b.vy = Math.sin(a) * vh; b.vz = vz;
+    } else {
+      const vh = d / T * (1 + .0055 * d / T * T * .5);
+      b.vx = Math.cos(a) * vh; b.vy = Math.sin(a) * vh; b.vz = G * T / 2 * .93;
+    }
     b.spin = cross ? -Math.sign(pl.y) * Math.sign(b.vx) * 1.2 * this.teams[pl.ti].dir * 0 : 0;
     b.x = pl.x + Math.cos(a) * .4; b.y = pl.y + Math.sin(a) * .4; b.z = .2;
     pl.face = a;
     b.passTo = recv; b.passT = this.time;
-    b.lk = { pl, type: cross ? 'cross' : clear ? 'clear' : 'lob', t: this.time, recv };
+    b.lk = { pl, type: cross ? 'cross' : clear ? 'clear' : 'lob', t: this.time, recv, tx, ty };
     if (!clear) { pl.s.pa++; this.teams[pl.ti].st.pa++; }
     this._release(pl, 'lob');
   }
@@ -1326,6 +1465,7 @@ export class Match {
     pl.s.sh++; pl.s.xg += xg; t.st.sh++; t.st.xg += xg;
     this._release(pl, header ? 'header' : 'shot');
     this._planSave(pl);
+    this.emit('shot', { name: pl.name, ti: pl.ti, header, xg, d: Math.round(d), on: !!this.save?.onTarget, setPiece });
     const kmh = Math.round(v * 3.6);
     if (power > .8 && !header) this.emit('bigshot', { kmh });
   }
@@ -1449,7 +1589,7 @@ export class Match {
         // le porteur perd l'équilibre ; lancé à pleine vitesse face à un tacle franc, il tombe
         if (front && own.spd > 4.5 && this.r() < .28) { own.act = 'fall'; own.actT = 0; own.actDur = .85; own.cd = .6; }
         else { own.stun = .3; own.vx *= .45; own.vy *= .45; if (!own.act) { own.act = 'bump'; own.actT = 0; own.actDur = .4; } }
-        this.emit('tackle');
+        this.emit('tackle', { name: pl.name, ti: pl.ti, vic: own.name });
         return;
       }
       // tacle raté : la faute n'arrive que si le défenseur était mal placé
@@ -1500,7 +1640,7 @@ export class Match {
       b.off = null; pl.cd = .25; pl.actDur = .3;
     }
     if (this.r() > q + .15 && kind !== 'knock') { pl.evade = 0; pl.stun = .3; }
-    this.emit('skill');
+    this.emit('skill', { name: pl.name, ti: pl.ti, kind });
   }
 
   // ---------- déplacements ----------
@@ -1680,7 +1820,7 @@ export class Match {
               const a = pl.face + this.r.gauss() * .5;
               b.owner = null; b.vx = Math.cos(a) * 7; b.vy = Math.sin(a) * 7; b.vz = .8; b.last = pl; b.passTo = null; b.lk = null;
               own.act = 'fall'; own.actT = 0; own.actDur = .85; own.cd = .6;
-              pl.s.tk++; this.teams[pl.ti].st.tk++; this.emit('tackle');
+              pl.s.tk++; this.teams[pl.ti].st.tk++; this.emit('tackle', { name: pl.name, ti: pl.ti, vic: own.name, slide: true });
             } else if (dp < .7 && this.r() < (behind ? .35 : .08) * clean) { this._foul(pl, own, true, behind ? 'dos' : ''); return; }
             else own.s.drb++;
           } else if (dp < .8) {
@@ -1716,7 +1856,7 @@ export class Match {
         if (op.sent || op.act || op.cd > 0 || op.role === 'G') continue;
         const d = hyp(op.x - b.x, op.y - b.y);
         if (d < .75 && this.r() < DT * 1.6 * clamp((op.A.for - own.A.for + 40) / 80 + (op.A.tac - own.A.dri) / 150, .1, 1) * (own.evade > 0 ? .2 : 1) * (op.ctrl ? 1.2 : 1)) {
-          this._gainBall(op); op.s.tk++; this.teams[op.ti].st.tk++; own.stun = .3; this.emit('tackle');
+          this._gainBall(op); op.s.tk++; this.teams[op.ti].st.tk++; own.stun = .3; this.emit('tackle', { name: op.name, ti: op.ti, vic: own.name });
           return;
         }
       }
@@ -1759,8 +1899,14 @@ export class Match {
     }
     // ballon libre : qui le contrôle ?
     let best = null, bd = 1e9;
+    const ownShot = b.lk && b.lk.shot && b.lk.pl && this.time - b.lk.t < 1.5 && hyp(b.vx, b.vy) > 9;
+    const lofted = b.lk && b.lk.pl && (b.lk.type === 'lob' || (b.lk.type === 'cross' && b.lk.kind !== 'cut')) && this.time - b.lk.t < .16 && b.vz > 2;
     for (const pl of this.players) {
       if (pl.sent || pl.cd > 0 || pl.act === 'dive' && pl !== sv?.gk || pl.act === 'fall') continue;
+      // un coéquipier s'écarte d'une frappe qui part au but (il ne la coupe pas)
+      if (ownShot && pl.ti === b.lk.pl.ti) continue;
+      // un ballon levé passe au-dessus du joueur qui presse (sauf s'il est collé, pied tendu)
+      if (lofted && pl.ti !== b.lk.pl.ti && hyp(pl.x - b.x, pl.y - b.y) > .55) continue;
       const d = hyp(pl.x - b.x, pl.y - b.y);
       const isGk = pl.role === 'G' && this._inOwnBox(pl, b.x, b.y);
       const maxZ = isGk ? 2.7 : 2.4;
@@ -1771,7 +1917,8 @@ export class Match {
     const pl = best;
     const isGk = pl.role === 'G' && this._inOwnBox(pl, b.x, b.y);
     const backpass = b.lk && b.lk.pl && b.lk.pl.ti === pl.ti && (b.lk.type === 'pass' || b.lk.type === 'through') && b.lk.pl !== pl;
-    const rel = hyp(b.vx - pl.vx, b.vy - pl.vy, b.vz);
+    // un ballon qui tombe s'amortit : la vitesse verticale compte moins que la vitesse à plat
+    const rel = hyp(b.vx - pl.vx, b.vy - pl.vy) + Math.abs(b.vz) * (b.vz < 0 ? .3 : .6);
     // une touche demandée par le joueur humain
     if (pl.queued && this.time - pl.queued.t < .9) {
       const q = pl.queued; pl.queued = null;
@@ -1789,10 +1936,32 @@ export class Match {
       // duel aérien
       let rival = null;
       for (const op of this.opp(t).pl) { if (!op.sent && hyp(op.x - b.x, op.y - b.y) < 1.3) { rival = op; break; } }
-      if (rival && this.r() < .5 + (rival.A.tet - pl.A.tet) / 100 + (tv(rival, 'tete', .1, 0)) - (tv(pl, 'tete', .1, 0))) { rival.z = .5; this._header(rival); return; }
-      pl.z = .5;
-      this._header(pl);
+      // le receveur visé par un ballon long vient au duel même un peu plus loin
+      if (!rival && b.lk && b.lk.type === 'lob' && b.passTo && b.passTo.ti !== pl.ti && !b.passTo.sent && hyp(b.passTo.x - b.x, b.passTo.y - b.y) < 1.9) rival = b.passTo;
+      let win = pl;
+      if (rival && this.r() < .5 + (rival.A.tet - pl.A.tet) / 100 + (tv(rival, 'tete', .1, 0)) - (tv(pl, 'tete', .1, 0)) + (rival === b.passTo ? .08 : 0)) win = rival;
+      win.z = .5;
+      // ballon long gagné par celui à qui il était destiné : amorti de la tête, il le garde
+      if (win === b.passTo && b.lk && b.lk.type === 'lob' && !win.ctrl && this.r() < .35 + win.A.ctl / 180 + win.A.tet / 400) {
+        win.act = 'header'; win.actT = 0; win.actDur = .4;
+        this._gainBall(win); return;
+      }
+      this._header(win);
       return;
+    }
+    // reprise en première intention dans la surface (centre, remise en retrait)
+    if (!pl.ctrl && !isGk && b.z <= 1.3 && b.lk && b.lk.pl && b.lk.pl.ti === pl.ti && b.lk.pl !== pl && (b.lk.type === 'cross' || (b.lk.type === 'pass' && this.time - b.lk.t < 2.5))) {
+      const t = this.teams[pl.ti];
+      if (this.N(t, pl.x) > .8 && Math.abs(pl.y) < 13) {
+        const xg = this._xg(t, pl.x, pl.y, true);
+        if (xg > .09 && this.r() < .35 + pl.A.fin / 250 + (b.lk.type === 'cross' ? .2 : 0) - (b.z > .9 ? .15 : 0)) {
+          this._checkOffside(pl); if (this.phase !== 'play') return;
+          pl.oneTouch = true; b.owner = pl; this._gainBall(pl); b.owner = pl;
+          this._aiShoot(pl, t);
+          pl.oneTouch = false;
+          return;
+        }
+      }
     }
     if (b.z > .9 && b.z <= 1.3 && !isGk) {
       // amorti de la poitrine
@@ -2141,7 +2310,7 @@ export class Match {
       }
       case 'corner': {
         const tgt = this.active(t).filter(p => p !== tk && Math.abs(p.x - gx) < 16).sort((a, c) => (c.A.tet + this.r() * 30) - (a.A.tet + this.r() * 30))[0];
-        this._lobTo(tk, tgt ? tgt.x : gx - t.dir * 9, tgt ? tgt.y : 0, tgt, .8, false, true); break;
+        this._crossTo(tk, tgt, tgt ? tgt.x + tgt.vx * .6 : gx - t.dir * 9, tgt ? tgt.y + tgt.vy * .6 : 0, 'high'); break;
       }
       case 'freekick': {
         const dg = hyp(gx - sp.x, sp.y);

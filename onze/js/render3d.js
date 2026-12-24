@@ -10,7 +10,7 @@ import { buildStadium, drawScreen, dressBench, STAND, standTop } from './stadium
 import { FX, ballTexture } from './fx3d.js';
 import { fabricNormal, patchLook, addTrim } from './look3d.js';
 import { WEAR_GLSL, GrassShells, CLOUD_GLSL, lightBeams } from './turf3d.js';
-import { bodyGeos, hairGeo, hairMaterial, HAIR_STYLES, faceTexture, faceMaterial, hairTexture, bootColor, hairStyle, hasBeard, mergeGeos } from './body3d.js';
+import { bodyGeos, hairGeo, hairMaterial, skinMaterial, HAIR_STYLES, faceTexture, faceMaterial, hairTexture, bootColor, hairStyle, hasBeard, mergeGeos } from './body3d.js';
 
 // blason sur la poitrine (côté gauche du joueur) : dessiné à part pour ne jamais salir la texture
 function chestCrest(cl, g, tx) {
@@ -82,6 +82,70 @@ function grassDetail() {
 function hash(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 export { W, canvas, tex };
 
+// un supporter : 0 = boîte (qualité basse), 1 = léger (les tribunes), 2 = détaillé (premiers rangs)
+// parties : 0 buste, 1 peau, 2 cheveux, 3-4 bras (droit, gauche), 5 écharpe, 6 jambes, 7-8 mains (elles suivent les bras)
+const clamp01 = (v, a, b) => Math.max(a, Math.min(b, v));
+// supporter lointain : un simple rectangle face au terrain, la silhouette est découpée par le shader (4 sommets)
+function impostorGeometry() { const g = new THREE.PlaneGeometry(.56, 1.06); g.translate(0, .53, 0); return g; }
+function fanGeometry(lv, hiC) {
+  const parts = [];
+  // géométrie indexée : chaque sommet n'est transformé qu'une fois (des milliers d'instances)
+  const add = (g, part) => { const a = new Float32Array(g.attributes.position.count).fill(part); g.setAttribute('aPart', new THREE.BufferAttribute(a, 1)); parts.push(g); };
+  const simple = lv === 0;
+  if (lv < 2) {
+    // buste arrondi (épaules plus larges que la taille), un peu aplati d'avant en arrière
+    const body = simple ? new THREE.BoxGeometry(.4, .62, .24) : new THREE.CylinderGeometry(.2, .155, .62, 8, 2); body.translate(0, .31, 0);
+    { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { if (simple) { if (p.getY(i) < .1) p.setX(i, p.getX(i) * .82); } else { p.setZ(i, p.getZ(i) * .62); if (p.getY(i) > .6) { p.setX(i, p.getX(i) * .86); p.setZ(i, p.getZ(i) * .8); } } } }
+    add(body, 0);
+    if (!simple) { const sc = new THREE.CylinderGeometry(.12, .15, .09, 8, 1, true); sc.translate(0, .64, 0); add(sc, 5); const tail = new THREE.BoxGeometry(.07, .3, .03); tail.translate(.06, .46, .12); add(tail, 5); }
+    const head = new THREE.SphereGeometry(.11, simple ? 5 : hiC ? 7 : 6, simple ? 3 : hiC ? 5 : 4); head.translate(0, .77, 0);
+    const hd = head.toNonIndexed(), hp = hd.attributes.position, hpart = new Float32Array(hp.count);
+    for (let i = 0; i < hp.count; i += 3) { let top = 0; for (let k = 0; k < 3; k++) top += (hp.getY(i + k) > .79 && hp.getZ(i + k) < .07) ? 1 : 0; hpart[i] = hpart[i + 1] = hpart[i + 2] = top >= 2 ? 2 : 1; }
+    hd.setAttribute('aPart', new THREE.BufferAttribute(hpart, 1)); parts.push(hd);
+    if (!simple) for (const sd of [1, -1]) { const arm = new THREE.BoxGeometry(.1, .5, .1); arm.translate(sd * .245, .58 - .25, 0); add(arm, sd > 0 ? 3 : 4); }
+  } else {
+    const seg = hiC ? 10 : 8;
+    // buste : taille, poitrine, épaules arrondies (profil tourné), aplati d'avant en arrière
+    const prof = [[.0, 0], [.15, 0], [.158, .1], [.175, .28], [.19, .44], [.188, .53], [.16, .6], [.1, .645], [.06, .655]].map(([r, y]) => new THREE.Vector2(r, y));
+    const body = new THREE.LatheGeometry(prof, seg);
+    { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setZ(i, p.getZ(i) * (.6 + .08 * Math.min(1, y / .5))); p.setX(i, p.getX(i) * (y > .5 ? 1.12 : 1)); } body.computeVertexNormals(); }
+    add(body, 0);
+    // col (épaisseur autour du cou), écharpe
+    const col = new THREE.TorusGeometry(.075, .022, 3, seg); col.rotateX(Math.PI / 2); col.scale(1, 1, .85); col.translate(0, .655, -.005); add(col, 0);
+    const sc = new THREE.CylinderGeometry(.085, .11, .07, seg, 1, true); sc.translate(0, .655, 0); add(sc, 5);
+    const tail = new THREE.BoxGeometry(.075, .3, .025); tail.translate(.07, .48, .105); add(tail, 5);
+    // cou et tête (un peu allongée), mâchoire plus étroite, cheveux sur le dessus et l'arrière
+    const neck = new THREE.CylinderGeometry(.045, .052, .09, 6, 1, true); neck.translate(0, .7, 0); add(neck, 1);
+    const head = new THREE.SphereGeometry(.1, hiC ? 10 : 8, hiC ? 8 : 6);
+    { const p = head.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); const jaw = y < 0 ? 1 - .22 * (-y / .1) : 1; p.setX(i, p.getX(i) * .9 * jaw); p.setZ(i, p.getZ(i) * (y < 0 ? .95 * jaw + .05 : .98)); p.setY(i, y * 1.14); } head.computeVertexNormals(); }
+    head.translate(0, .82, 0);
+    { // cheveux sur le dessus et l'arrière (par sommet : la lisière se fond)
+      const hp = head.attributes.position, hpart = new Float32Array(hp.count);
+      for (let i = 0; i < hp.count; i++) { const y = hp.getY(i), z = hp.getZ(i); hpart[i] = y > .86 - Math.max(0, -z) * .9 || (z < -.04 && y > .77) ? 2 : 1; }
+      head.setAttribute('aPart', new THREE.BufferAttribute(hpart, 1)); parts.push(head);
+    }
+    if (hiC) for (const sd of [1, -1]) { const e = new THREE.SphereGeometry(.022, 4, 3); e.scale(.55, 1, .8); e.translate(sd * .09, .815, -.005); add(e, 1); }
+    // bras : épaule, bras, avant-bras légèrement plié vers l'avant, main (pivot à l'épaule, comme le modèle léger)
+    for (const sd of [1, -1]) {
+      const sh = new THREE.SphereGeometry(.058, 5, 3); sh.translate(sd * .2, .575, 0); add(sh, sd > 0 ? 3 : 4);
+      const up = new THREE.CylinderGeometry(.052, .044, .28, 6, 1, true); up.translate(sd * .215, .44, 0); add(up, sd > 0 ? 3 : 4);
+      const fo = new THREE.CylinderGeometry(.042, .034, .25, 6, 1, true); fo.translate(0, -.125, 0); fo.rotateX(-.42); fo.translate(sd * .222, .31, .01); add(fo, sd > 0 ? 3 : 4);
+      const hand = new THREE.SphereGeometry(.038, 4, 3); hand.scale(.8, 1.15, .7); hand.translate(sd * .222, .085, .1); add(hand, sd > 0 ? 7 : 8);
+    }
+  }
+  let n0 = 0, i0 = 0; for (const g of parts) { n0 += g.attributes.position.count; i0 += g.index ? g.index.count : g.attributes.position.count; }
+  const pos = new Float32Array(n0 * 3), nor = new Float32Array(n0 * 3), apart = new Float32Array(n0), idx = new Uint16Array(i0); let o = 0, io = 0;
+  for (const g of parts) {
+    const c = g.attributes.position.count;
+    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); apart.set(g.attributes.aPart.array, o);
+    if (g.index) for (const k of g.index.array) idx[io++] = k + o; else for (let k = 0; k < c; k++) idx[io++] = k + o;
+    o += c;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('aPart', new THREE.BufferAttribute(apart, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
 export class Renderer3D {
   constructor(cv, opts = {}) {
     this.cv = cv;
@@ -328,28 +392,18 @@ ${WEAR_GLSL}
     const N = this.q.crowd || 3000, simple = !this.q.crowd;
     if (!this.crowdSpots) return;
     const night = this.amb.night;
-    // un supporter : buste, tête, cheveux, deux bras articulés à l'épaule (ils se lèvent quand ça chauffe)
-    const parts = [];
-    const add = (g, part) => { g = g.index ? g.toNonIndexed() : g; const a = new Float32Array(g.attributes.position.count).fill(part); g.setAttribute('aPart', new THREE.BufferAttribute(a, 1)); parts.push(g); };
-    // buste arrondi (épaules plus larges que la taille), un peu aplati d'avant en arrière
-    const body = simple ? new THREE.BoxGeometry(.4, .62, .24) : new THREE.CylinderGeometry(.2, .155, .62, 8, 2); body.translate(0, .31, 0);
-    { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { if (simple) { if (p.getY(i) < .1) p.setX(i, p.getX(i) * .82); } else { p.setZ(i, p.getZ(i) * .62); if (p.getY(i) > .6) { p.setX(i, p.getX(i) * .86); p.setZ(i, p.getZ(i) * .8); } } } }
-    add(body, 0);
-    // écharpe autour du cou (une partie du public seulement, aux couleurs du club)
-    if (!simple) { const sc = new THREE.CylinderGeometry(.12, .15, .09, 8, 1, true); sc.translate(0, .64, 0); add(sc, 5); const tail = new THREE.BoxGeometry(.07, .3, .03); tail.translate(.06, .46, .12); add(tail, 5); }
-    const hiC = this.qname === 'eleve', head = new THREE.SphereGeometry(.11, simple ? 5 : hiC ? 7 : 6, simple ? 3 : hiC ? 5 : 4); head.translate(0, .77, 0);
-    const hd = head.toNonIndexed(), hp = hd.attributes.position, hpart = new Float32Array(hp.count);
-    for (let i = 0; i < hp.count; i += 3) { let top = 0; for (let k = 0; k < 3; k++) top += (hp.getY(i + k) > .79 && hp.getZ(i + k) < .07) ? 1 : 0; hpart[i] = hpart[i + 1] = hpart[i + 2] = top >= 2 ? 2 : 1; }
-    hd.setAttribute('aPart', new THREE.BufferAttribute(hpart, 1)); parts.push(hd);
-    if (!simple) for (const sd of [1, -1]) { const arm = new THREE.BoxGeometry(.1, .5, .1); arm.translate(sd * .245, .58 - .25, 0); add(arm, sd > 0 ? 3 : 4); }
-    let n0 = 0; for (const g of parts) n0 += g.attributes.position.count;
-    const pos = new Float32Array(n0 * 3), nor = new Float32Array(n0 * 3), apart = new Float32Array(n0); let o = 0;
-    for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); apart.set(g.attributes.aPart.array, o); o += g.attributes.position.count; }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('aPart', new THREE.BufferAttribute(apart, 1));
+    const hiC = this.qname === 'eleve';
+    const geo = fanGeometry(simple ? 0 : 1, hiC);
+    // premiers rangs (ceux qu'on voit en gros plan derrière les joueurs) : supporters détaillés
+    const geoNear = simple ? null : fanGeometry(2, hiC);
     const lenOf = c => c.arc ? Math.abs(c.a1 - c.a0) * c.r : c.len;
     const totalLen = this.crowdSpots.reduce((s, c) => s + lenOf(c), 0);
-    const spacing = Math.max(.55, totalLen / N);
+    // premiers rangs serrés (on les voit de près), le reste se partage les silhouettes restantes
+    const isNear = c => geoNear && c.tier === 0 && (c.row ?? 9) < (hiC ? 5 : 3);
+    const lenNear = this.crowdSpots.reduce((s, c) => s + (isNear(c) ? lenOf(c) : 0), 0);
+    const spNear = Math.max(hiC ? .68 : .8, lenNear / (N * (hiC ? .4 : .3)));
+    // les autres rangées : une place tous les 60 cm environ ; les places sans supporter 3D reçoivent une silhouette plate (imposteur)
+    const spacing = simple ? .78 : hiC ? .6 : .66;
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
     const uni = this.crowdU = { uTime: { value: 0 }, uAmp: { value: .05 } };
     mat.onBeforeCompile = sh => {
@@ -358,8 +412,10 @@ ${WEAR_GLSL}
         .replace('#include <common>', '#include <common>\nattribute float aPart; attribute float aPhase; attribute vec3 aSkin; attribute vec3 aHair; attribute vec4 aScarf; uniform float uTime; uniform float uAmp;')
         .replace('#include <color_vertex>', `#include <color_vertex>
 #ifdef USE_INSTANCING_COLOR
- vColor = aPart > 1.5 && aPart < 2.5 ? aHair : (aPart > 0.5 && aPart < 1.5 ? aSkin : instanceColor);
- if (aPart > 4.5) vColor = aScarf.rgb;
+ // 0 buste, 1 peau, 2 cheveux, 3-4 bras, 5 écharpe, 6 jambes, 7-8 mains
+ vColor = aPart > 1.5 && aPart < 2.5 ? aHair : ((aPart > 0.5 && aPart < 1.5) || aPart > 6.5 ? aSkin : instanceColor);
+ if (abs(aPart - 5.0) < 0.5) vColor = aScarf.rgb;
+ if (abs(aPart - 6.0) < 0.5) vColor = mix(vec3(0.07, 0.08, 0.11), vec3(0.17, 0.22, 0.34), step(0.45, fract(aPhase * 7.3))) * (0.8 + 0.4 * fract(aPhase * 3.1));
  // ombre douce vers le bas du buste et sous les bras
  if (aPart < 0.5) vColor *= 0.62 + 0.38 * smoothstep(0.0, 0.55, position.y);
 #endif`)
@@ -368,9 +424,9 @@ ${WEAR_GLSL}
   float ph = aPhase;
   float jmp = max(0.0, sin(uTime * (5.0 + ph * 2.0) + ph * 40.0));
   transformed.y += jmp * (0.012 + ex * 0.3 * step(ph, 0.15 + ex * 0.85));
-  if (aPart > 4.5 && aScarf.a < 0.5) transformed *= 0.0;
-  if (aPart > 2.5 && aPart < 4.5) {
-    float sd = aPart > 3.5 ? -1.0 : 1.0;
+  if (abs(aPart - 5.0) < 0.5 && aScarf.a < 0.5) transformed *= 0.0;
+  if ((aPart > 2.5 && aPart < 4.5) || aPart > 6.5) {
+    float sd = (abs(aPart - 4.0) < 0.5 || aPart > 7.5) ? -1.0 : 1.0;
     float raise = clamp((ex - ph * 0.7) * 3.0, 0.0, 1.0);
     float clap = step(0.86, fract(ph * 13.7)) * (1.0 - raise) * step(0.5, fract(uTime * 0.07 + ph * 3.1));
     vec3 piv = vec3(sd * 0.245, 0.58, 0.0);
@@ -385,18 +441,21 @@ ${WEAR_GLSL}
   }`);
     };
     mat.customProgramCacheKey = () => 'onze-crowd' + (simple ? 's' : '');
-    const spots = [];
+    const nearS = [], lowS = [], upS = [];
     for (const c of this.crowdSpots) {
-      const L = lenOf(c);
-      for (let x = -L / 2 + .4; x < L / 2 - .4; x += spacing * (.9 + Math.random() * .2)) {
-        if (Math.random() < .07) continue;
-        spots.push([c, x]);
+      const L = lenOf(c), nr = isNear(c);
+      const sp = nr ? spNear : spacing;
+      for (let x = -L / 2 + .4; x < L / 2 - .4; x += sp * (.9 + Math.random() * .2)) {
+        if (Math.random() < (nr ? .03 : .06)) continue;
+        (nr ? nearS : c.tier ? upS : lowS).push([c, x]);
       }
     }
-    const n = Math.min(spots.length, N);
-    const im = new THREE.InstancedMesh(geo, mat, n);
-    const ph = new Float32Array(n), sk = new Float32Array(n * 3), hr = new Float32Array(n * 3), sf = new Float32Array(n * 4);
-    const m = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), sc = v3(1, 1, 1);
+    // budget 3D : premiers rangs détaillés, puis le bas des tribunes en priorité ; le reste en imposteurs
+    const pickEven = (arr, k) => { const on = new Uint8Array(arr.length); for (let i = 0; i < k; i++) on[Math.floor(i * arr.length / k)] = 1; return [arr.filter((_, i) => on[i]), arr.filter((_, i) => !on[i])]; };
+    const nearL = nearS.slice(0, N);
+    const bud = Math.max(0, N - nearL.length), bLow = Math.min(lowS.length, Math.round(bud * .72)), bUp = Math.min(upS.length, bud - bLow);
+    const [low3, lowI] = pickEven(lowS, bLow), [up3, upI] = pickEven(upS, bUp);
+    const groups = [{ geo: geoNear, list: nearL }, { geo, list: low3.concat(up3) }, { geo: impostorGeometry(), list: lowI.concat(upI), imp: true }];
     const coats = night ? ['#1a1c22', '#2b2f3a', '#3b3326', '#14161b'] : ['#2a2d35', '#555b66', '#7b6a52', '#d9d9d9'];
     const pickCols = (x, c) => {
       // supporters adverses regroupés dans un coin
@@ -407,29 +466,38 @@ ${WEAR_GLSL}
     };
     const HC = ['#1b1410', '#2b1d14', '#4a3020', '#8a6538', '#c9a45f', '#3a3a3a', '#7a7a7a'];
     const pts = [], flagSpots = [];
-    for (let i = 0; i < n; i++) {
-      const [c, x] = spots[Math.floor(i * spots.length / n)];
-      let p;
-      if (c.arc) { const a = (c.a0 + c.a1) / 2 + x / c.r * Math.sign(c.a1 - c.a0); p = v3(c.cx + Math.cos(a) * c.r, c.y, c.cz + Math.sin(a) * c.r); }
-      else p = v3(x, c.y, c.z).applyMatrix4(c.m);
-      q.setFromAxisAngle(v3(0, 1, 0), Math.atan2(-p.x, -p.z) + (Math.random() - .5) * .3);
-      const s = .88 + Math.random() * .22; sc.set(s, s, s);
-      m.compose(p, q, sc); im.setMatrixAt(i, m);
-      const cc = pickCols(x, c); col.set(cc); im.setColorAt(i, col);
-      // écharpe : 30 % des supporters, couleur du club qu'ils soutiennent (l'autre couleur que le maillot)
-      if (Math.random() < .3) { const pal = cc === awayCols[0] || cc === awayCols[1] ? awayCols : homeCols; const scC = new THREE.Color(cc === pal[0] ? pal[1] : pal[0]); sf[i * 4] = scC.r; sf[i * 4 + 1] = scC.g; sf[i * 4 + 2] = scC.b; sf[i * 4 + 3] = 1; }
-      ph[i] = Math.random();
-      const skc = new THREE.Color(SKINS[Math.floor(Math.random() * SKINS.length)]); sk[i * 3] = skc.r; sk[i * 3 + 1] = skc.g; sk[i * 3 + 2] = skc.b;
-      const hc = new THREE.Color(HC[Math.floor(Math.random() * HC.length)]); hr[i * 3] = hc.r; hr[i * 3 + 1] = hc.g; hr[i * 3 + 2] = hc.b;
-      if (Math.random() < .08) pts.push(p.x, p.y + 1.2, p.z);
-      if (Math.random() < .012) flagSpots.push([p, cc === awayCols[0] || cc === awayCols[1] ? awayCols : homeCols]);
+    const m = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), sc = v3(1, 1, 1), tc = new THREE.Color();
+    const grp = new THREE.Group();
+    for (const G of groups) {
+      const n = G.list.length; if (!n || !G.geo) continue;
+      const im = new THREE.InstancedMesh(G.geo, G.imp ? this._impMat(uni) : mat, n);
+      const ph = new Float32Array(n), sk = new Float32Array(n * 3), hr = new Float32Array(n * 3), sf = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const [c, x] = G.list[i];
+        let p;
+        if (c.arc) { const a = (c.a0 + c.a1) / 2 + x / c.r * Math.sign(c.a1 - c.a0); p = v3(c.cx + Math.cos(a) * c.r, c.y, c.cz + Math.sin(a) * c.r); }
+        else p = v3(x, c.y, c.z).applyMatrix4(c.m);
+        q.setFromAxisAngle(v3(0, 1, 0), Math.atan2(-p.x, -p.z) + (Math.random() - .5) * (G.imp ? .12 : .3));
+        const s = .88 + Math.random() * .22; sc.set(s, s, s);
+        m.compose(p, q, sc); im.setMatrixAt(i, m);
+        const cc = pickCols(x, c); col.set(cc); im.setColorAt(i, col);
+        // écharpe : 30 % des supporters, couleur du club qu'ils soutiennent (l'autre couleur que le maillot)
+        if (Math.random() < .3) { const pal = cc === awayCols[0] || cc === awayCols[1] ? awayCols : homeCols; tc.set(cc === pal[0] ? pal[1] : pal[0]); sf[i * 4] = tc.r; sf[i * 4 + 1] = tc.g; sf[i * 4 + 2] = tc.b; sf[i * 4 + 3] = 1; }
+        ph[i] = Math.random();
+        tc.set(SKINS[Math.floor(Math.random() * SKINS.length)]); sk[i * 3] = tc.r; sk[i * 3 + 1] = tc.g; sk[i * 3 + 2] = tc.b;
+        tc.set(HC[Math.floor(Math.random() * HC.length)]); hr[i * 3] = tc.r; hr[i * 3 + 1] = tc.g; hr[i * 3 + 2] = tc.b;
+        if (!G.imp) {
+          if (Math.random() < .08) pts.push(p.x, p.y + 1.2, p.z);
+          if (Math.random() < .012) flagSpots.push([p, cc === awayCols[0] || cc === awayCols[1] ? awayCols : homeCols]);
+        }
+      }
+      G.geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(ph, 1));
+      G.geo.setAttribute('aSkin', new THREE.InstancedBufferAttribute(sk, 3));
+      G.geo.setAttribute('aHair', new THREE.InstancedBufferAttribute(hr, 3));
+      G.geo.setAttribute('aScarf', new THREE.InstancedBufferAttribute(sf, 4));
+      im.frustumCulled = false;
+      grp.add(im);
     }
-    geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(ph, 1));
-    geo.setAttribute('aSkin', new THREE.InstancedBufferAttribute(sk, 3));
-    geo.setAttribute('aHair', new THREE.InstancedBufferAttribute(hr, 3));
-    geo.setAttribute('aScarf', new THREE.InstancedBufferAttribute(sf, 4));
-    im.frustumCulled = false;
-    const grp = new THREE.Group(); grp.add(im);
     // drapeaux agités dans les tribunes
     const nf = simple ? 0 : Math.min(flagSpots.length, this.qname === 'eleve' ? 48 : 20);
     if (nf) {
@@ -464,7 +532,95 @@ ${WEAR_GLSL}
       });
       const fl = new THREE.Points(fgeo, flm); fl.frustumCulled = false; grp.add(fl);
     }
+    grp.add(this._seats(homeCols));
     this.crowd = grp; this.scene.add(grp);
+  }
+  _impMat(uni) {
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uTime = uni.uTime; sh.uniforms.uAmp = uni.uAmp;
+      const V = 'varying vec2 vIq; varying vec3 vSkin; varying vec3 vHair; varying vec4 vScarf; varying float vRaise;';
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aPhase; attribute vec3 aSkin; attribute vec3 aHair; attribute vec4 aScarf; uniform float uTime; uniform float uAmp;\n' + V)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+  float ex = clamp((uAmp - 0.04) / 0.36, 0.0, 1.0);
+  float ph = aPhase;
+  float jmp = max(0.0, sin(uTime * (5.0 + ph * 2.0) + ph * 40.0));
+  transformed.y += jmp * (0.012 + ex * 0.3 * step(ph, 0.15 + ex * 0.85));
+  vRaise = clamp((ex - ph * 0.7) * 3.0, 0.0, 1.0);
+  vIq = position.xy; vSkin = aSkin; vHair = aHair; vScarf = aScarf;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + V + '\nfloat impSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }')
+        .replace('#include <color_fragment>', `
+  vec2 iq = vIq; float iax = abs(iq.x);
+  float ishw = 0.19 - 0.035 * (1.0 - clamp(iq.y / 0.56, 0.0, 1.0));
+  bool iTorso = (iax < ishw && iq.y < 0.56) || (iq.y >= 0.56 && length(vec2(max(0.0, iax - (ishw - 0.07)), iq.y - 0.56)) < 0.07);
+  bool iNeck = iax < 0.045 && iq.y < 0.7;
+  float iHd = length(vec2(iax / 0.092, (iq.y - 0.78) / 0.112));
+  vec2 iHand = mix(vec2(0.235, 0.1), vec2(0.27, 1.0), vRaise);
+  bool iArm = impSeg(vec2(iax, iq.y), vec2(0.225, 0.55), iHand) < 0.042;
+  bool iHnd = length(vec2(iax, iq.y) - iHand) < 0.045;
+  if (!iTorso && !iNeck && iHd > 1.0 && !iArm && !iHnd) discard;
+  vec3 ic = vColor;
+  if (iTorso || iArm) {
+    ic *= 0.62 + 0.38 * smoothstep(0.0, 0.55, iq.y);
+    if (iTorso) ic *= 1.0 - 0.28 * smoothstep(ishw - 0.06, ishw, iax); else ic *= 0.85;
+    if (vScarf.a > 0.5 && ((iq.y > 0.58 && iq.y < 0.65 && iax < 0.11) || (iq.x > 0.03 && iq.x < 0.1 && iq.y > 0.3 && iq.y < 0.62))) ic = vScarf.rgb * (0.8 + 0.2 * smoothstep(0.3, 0.6, iq.y));
+  }
+  if (iNeck && !iTorso) ic = vSkin * 0.8;
+  if (iHnd && !iTorso) ic = vSkin;
+  if (iHd <= 1.0) {
+    ic = vSkin * (0.75 + 0.25 * (1.0 - iHd));
+    if (iq.y - 0.78 > 0.055 - 0.035 * (iax / 0.092) * (iax / 0.092)) ic = vHair;
+  }
+  diffuseColor.rgb = ic;`);
+    };
+    mat.customProgramCacheKey = () => 'onze-crowd-imp';
+    return mat;
+  }
+  // sièges : un dossier par rangée (ou par tronçon dans les virages), découpé en sièges par le shader, à la couleur du club qui reçoit
+  _seats(homeCols) {
+    const night = this.amb.night, mats = [];
+    const c0 = new THREE.Color(homeCols[0]), hsl = {}; c0.getHSL(hsl);
+    // couleur du club, ni trop sombre ni trop claire (un club en blanc ou en gris : sièges bleu ardoise)
+    const base = hsl.l > .8 || hsl.s < .12 ? new THREE.Color().setHSL(.6, .3, .36) : new THREE.Color().setHSL(hsl.h, Math.min(hsl.s, .62), clamp01(hsl.l, .3, .46));
+    base.multiplyScalar(night ? .6 : 1);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    const list = [];
+    for (const c of this.crowdSpots) {
+      const back = c.tier ? .27 : .28, yc = c.y + .33;
+      if (c.arc) {
+        const seg = 14, rr = c.r + back;
+        for (let i = 0; i < seg; i++) {
+          const aa = c.a0 + (c.a1 - c.a0) * i / seg, ab = c.a0 + (c.a1 - c.a0) * (i + 1) / seg, am = (aa + ab) / 2;
+          const len = Math.abs(ab - aa) * rr * 1.02;
+          pos.set(c.cx + Math.cos(am) * rr, yc, c.cz + Math.sin(am) * rr);
+          // le dossier est perpendiculaire au rayon (il fait face au terrain)
+          q.setFromAxisAngle(v3(0, 1, 0), -am + Math.PI / 2);
+          list.push(m4.compose(pos.clone(), q.clone(), sc.set(len, .34, .06)).clone());
+        }
+      } else {
+        pos.set(0, yc, c.z + back).applyMatrix4(c.m);
+        q.setFromRotationMatrix(c.m);
+        list.push(m4.compose(pos.clone(), q.clone(), sc.set(c.len - .3, .34, .06)).clone());
+      }
+    }
+    const mat = new THREE.MeshLambertMaterial({ color: base });
+    mat.onBeforeCompile = sh => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAlong; varying float vUp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vAlong = position.x * length(instanceMatrix[0].xyz); vUp = position.y + 0.5;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAlong; varying float vUp;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  float f = fract(vAlong / 0.52);
+  float gap = smoothstep(0.0, 0.07, f) * smoothstep(1.0, 0.93, f);
+  float top = smoothstep(0.75, 1.0, vUp);
+  diffuseColor.rgb *= mix(0.28, 1.0, gap) * (0.72 + 0.28 * vUp) * (1.0 + 0.25 * top);`);
+    };
+    mat.customProgramCacheKey = () => 'onze-seats';
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, list.length);
+    list.forEach((mm, i) => im.setMatrixAt(i, mm));
+    im.frustumCulled = false;
+    return im;
   }
   // ---------- buts et filets ----------
   _goals() {
@@ -572,11 +728,12 @@ ${WEAR_GLSL}
     const numG = new THREE.PlaneGeometry(.2, .2); numG.rotateY(Math.PI);
     const nameG = new THREE.PlaneGeometry(.26, .065); nameG.rotateY(Math.PI);
     const mk = (g, m, n, shadow = true) => { const im = new THREE.InstancedMesh(g, m, n); im.frustumCulled = false; im.castShadow = shadow; im.count = 0; this.scene.add(im); return im; };
-    const skinM = M({ roughness: .55 });
+    const skinM = skinMaterial(M({ roughness: .55 }));
     const headM = faceMaterial(M({ roughness: .5, map: faceTexture(false) }));
     const headBM = faceMaterial(M({ roughness: .5, map: faceTexture(true) }));
     const hairT = hairTexture();
-    const hairM = hairMaterial(M({ roughness: .62, map: hairT }));
+    // relief des mèches (la même texture sert de carte de hauteur) ; le reflet vient surtout du lobe anisotrope
+    const hairM = hairMaterial(M({ roughness: .78, map: hairT, bumpMap: hairT, bumpScale: 1.4 }));
     const kitM = o => M({ roughness: .66, ...o });
     this.parts = {
       torso0: mk(G.torso, kitM({ color: '#fff' }), 26), torso1: mk(G.torso, kitM({ color: '#fff' }), 26), torsoG: mk(G.torso, kitM({ color: '#fff' }), 8),

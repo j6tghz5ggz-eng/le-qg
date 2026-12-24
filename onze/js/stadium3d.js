@@ -131,7 +131,7 @@ export function buildStadium(R) {
     const geoL = new THREE.ExtrudeGeometry(steps(rowsL, riseL, runL), { depth: len, bevelEnabled: false }); geoL.translate(0, 0, -len / 2);
     const lowT = new THREE.Mesh(geoL, seat); lowT.rotation.y = -Math.PI / 2; lowT.position.set(0, .8, off); g.add(lowT);
     const wall = new THREE.Mesh(new THREE.BoxGeometry(len, 1.6, .4), conc); wall.position.set(0, .8, off - .2); g.add(wall);
-    for (let r = 0; r < rowsL; r++) R.crowdSpots.push({ m, len, z: off + r * runL + runL * .55, y: .8 + (r + 1) * riseL, tier: 0 });
+    for (let r = 0; r < rowsL; r++) R.crowdSpots.push({ m, len, z: off + r * runL + runL * .55, y: .8 + (r + 1) * riseL, tier: 0, row: r });
     if (!full) {
       // tribune basse côté caméra : un mur de fond avec des loges
       const back = new THREE.Mesh(new THREE.BoxGeometry(len, backHL, .6), conc); back.position.set(0, backHL / 2, off + rowsL * runL + .3); g.add(back);
@@ -181,7 +181,7 @@ export function buildStadium(R) {
     const r0 = 2, full = sz < 0;
     const lo = new THREE.Mesh(arcSteps(cx, cz, a0, a1, r0, rowsL, riseL, runL, .8), seat); grp.add(lo);
     grp.add(arcWall(cx, cz, a0, a1, r0 - .1, 0, 1.6, conc));
-    for (let r = 0; r < rowsL; r++) R.crowdSpots.push({ arc: true, cx, cz, a0, a1, r: r0 + r * runL + runL * .55, y: .8 + (r + 1) * riseL, tier: 0, sx });
+    for (let r = 0; r < rowsL; r++) R.crowdSpots.push({ arc: true, cx, cz, a0, a1, r: r0 + r * runL + runL * .55, y: .8 + (r + 1) * riseL, tier: 0, row: r, sx });
     if (full) {
       const rU = r0 + rowsL * runL + 3;
       grp.add(new THREE.Mesh(arcSteps(cx, cz, a0, a1, rU, rowsU, riseU, runU, baseU), seat));

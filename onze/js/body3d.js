@@ -69,16 +69,43 @@ export function mergeGeos(list) {
 // cheveux : bord de la coupe effilé (mèches clairsemées, cuir chevelu qui apparaît)
 export function hairMaterial(mat) {
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEdge; varying float vEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vEdge = aEdge;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEdge; varying float vEdge; varying vec3 vHairUp;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+ vEdge = aEdge;
+ vec3 hUp = vec3(0.0, 1.0, 0.0);
+ #ifdef USE_INSTANCING
+ hUp = mat3(instanceMatrix) * hUp;
+ #endif
+ vHairUp = normalize(normalMatrix * hUp);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge; varying vec3 vHairUp;')
       .replace('#include <color_fragment>', `#include <color_fragment>
   #ifdef USE_MAP
   float hs = fract(sin(dot(floor(vMapUv * vec2(1700.0, 110.0)), vec2(12.9898, 78.233))) * 43758.5453);
+  float hsF = fract(sin(dot(floor(vMapUv * vec2(2400.0, 520.0)), vec2(39.3468, 11.135))) * 24634.6345);
   #else
-  float hs = 0.5;
+  float hs = 0.5, hsF = 0.5;
   #endif
-  if (vEdge < hs * 0.3) discard;
-  diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.5, vEdge));`);
+  // bout des mèches : effilé fin et irrégulier (pas de marches)
+  if (vEdge < (hs * 0.6 + hsF * 0.4) * 0.42) discard;
+  // contour effiloché : au bord de la silhouette, des mèches manquent
+  #ifndef FLAT_SHADED
+  float hgz = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+  if (hgz > 0.7 && hs < (hgz - 0.7) * 2.4) discard;
+  #endif
+  diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.5, vEdge)) * (0.9 + 0.2 * hs);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  #if defined( STANDARD ) && NUM_DIR_LIGHTS > 0
+  {
+    // reflet anisotrope le long des mèches (deux lobes : blanc net, puis coloré plus large)
+    vec3 hT0 = vHairUp - geometryNormal * dot(geometryNormal, vHairUp); float hTl = length(hT0); vec3 hT = hT0 / max(hTl, 1e-4);
+    vec3 hH = normalize(directLight.direction + geometryViewDir);
+    vec3 t1 = normalize(hT + geometryNormal * (0.1 + (hs - 0.5) * 0.3)), t2 = normalize(hT - geometryNormal * (0.12 + (hs - 0.5) * 0.2));
+    float d1 = dot(t1, hH), d2 = dot(t2, hH);
+    float s1 = pow(max(0.0, 1.0 - d1 * d1), 90.0), s2 = pow(max(0.0, 1.0 - d2 * d2), 22.0);
+    vec3 hc = directLight.color * smoothstep(0.0, 0.25, dot(geometryNormal, directLight.direction)) * smoothstep(0.03, 0.2, hTl);
+    reflectedLight.directSpecular += hc * (s1 * 0.18 + s2 * 0.3 * diffuseColor.rgb) * (0.5 + hs) * smoothstep(0.1, 0.5, vEdge);
+  }
+  #endif`);
   };
   mat.customProgramCacheKey = () => 'onze-hair';
   return mat;
@@ -129,7 +156,8 @@ export function bodyGeos(detail = 1) {
 const HEAD_K = .88;
 // tête : sphère remodelée (mâchoire, menton, nez, arcades) + oreilles
 function headGeo(detail) {
-  const g = new THREE.SphereGeometry(.118, detail > 1 ? 34 : 26, detail > 1 ? 26 : 20);
+  // assez de sommets pour que le nez, les arcades et les pommettes ressortent (le nez fait à peine 3 cm de large)
+  const g = new THREE.SphereGeometry(.118, detail > 1 ? 56 : detail < 1 ? 24 : 40, detail > 1 ? 42 : detail < 1 ? 18 : 30);
   const p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
@@ -137,15 +165,18 @@ function headGeo(detail) {
     let x = v.x * .92, y = v.y * 1.15, z = v.z * 1.07;
     // mâchoire d'adulte : angle marqué sous les oreilles, menton carré, tempes un peu creusées
     const low = sstep(-.1, -.95, d.y);
-    x *= 1 - .2 * low - .05 * Math.exp(-(((d.y - .18) / .12) ** 2)) * Math.max(0, d.z);
+    x *= 1 - .25 * low - .05 * Math.exp(-(((d.y - .18) / .12) ** 2)) * Math.max(0, d.z);
     x *= 1 + .07 * Math.exp(-(((d.y + .5) / .16) ** 2)) * sstep(-.2, .45, d.z); // angle de la mâchoire
     if (d.z > 0) z += .014 * low * d.z; else z *= 1 - .16 * low;
     z += .013 * Math.exp(-((d.x / .26) ** 2 + ((d.y + .8) / .13) ** 2)) * Math.max(0, d.z); // menton
     // arrière du crâne plus rond, front un peu plat
     if (d.z < -.2 && d.y > -.3) z *= 1.04;
-    // nez
-    const nb = Math.exp(-((d.x / .1) ** 2 + ((d.y + .12) / .19) ** 2)) * Math.max(0, d.z);
-    z += .038 * nb; y -= .006 * nb;
+    // nez : arête étroite entre les yeux, pointe et ailes plus larges en bas, base nette au-dessus de la lèvre
+    const nw = .07 + .065 * sstep(.06, -.26, d.y), np = sstep(.14, .0, d.y) * sstep(-.36, -.25, d.y);
+    const nb = Math.exp(-((d.x / nw) ** 2)) * np * Math.max(0, d.z);
+    z += .036 * nb * (.6 + .4 * sstep(.04, -.22, d.y)); y -= .005 * nb;
+    for (const s of [-1, 1]) z += .007 * Math.exp(-(((d.x - s * .11) / .055) ** 2 + ((d.y + .27) / .05) ** 2)) * Math.max(0, d.z); // ailes
+    for (const s of [-1, 1]) z += .006 * Math.exp(-(((d.x - s * .44) / .15) ** 2 + ((d.y + .1) / .1) ** 2)) * Math.max(0, d.z); // pommettes
     // ailes du nez, lèvres, creux sous la lèvre
     z += .006 * Math.exp(-((d.x / .2) ** 2 + ((d.y + .47) / .06) ** 2)) * Math.max(0, d.z);
     z -= .004 * Math.exp(-((d.x / .16) ** 2 + ((d.y + .6) / .05) ** 2)) * Math.max(0, d.z);
@@ -191,7 +222,9 @@ export function hairGeo(style) {
     // au bord de la ligne de cheveux, la calotte rentre dans la tête (pas de marche)
     const edge = sstep(h - .05, h + (style === 'afro' ? .32 : style === 'houppe' ? .14 : .08), d.y); // l'afro s'affine vers le bord
     edgeA[i] = sstep(h - .05, h + .12, d.y);
-    const r = .118 * (1 + .0) + t * edge - .004 * (1 - edge);
+    // mèches : petites bosses irrégulières, la calotte ne fait plus « casque »
+    const lump = Math.sin(a * 11 + d.y * 4) * .5 + Math.sin(a * 7 - d.y * 6 + 2.1) * .3 + Math.sin(a * 3 + d.y * 9 + 1.7) * .2;
+    const r = .118 + t * edge - .004 * (1 - edge) + lump * edge * (style === 'rase' ? .0012 : style === 'afro' ? .009 : .0042);
     let x = d.x * r * .95, y = d.y * r * 1.13, z = d.z * r * 1.06;
     if (style === 'long' && d.z < 0) { y -= .05 * sstep(-.1, -.9, d.y); z -= .01 * sstep(-.1, -.9, d.y); }
     p.setXYZ(i, x * HEAD_K, (y + .004) * HEAD_K, (z - .002) * HEAD_K);
@@ -218,7 +251,7 @@ export function faceTexture(beard) {
   g.scale(2, 2);
   g.fillStyle = 'rgb(255,0,0)'; g.fillRect(0, 0, 512, 256);
   const fx = 128; // u = 0,25 : le devant de la tête
-  const ey = 124, ex = 22;
+  const ey = 124, ex = 25;
   const ell = (x, y, rx, ry, col, blur = 0, rot = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); g.filter = 'none'; };
   // grain de peau
   for (let i = 0; i < 9000; i++) { const v = 236 + Math.random() * 19; g.fillStyle = `rgb(${v | 0},0,0)`; g.fillRect(Math.random() * 512, Math.random() * 256, 1, 1); }
@@ -249,27 +282,28 @@ export function faceTexture(beard) {
   // yeux : blanc, iris, reflet, paupières et cils
   for (const s of [-1, 1]) {
     const x = fx + s * ex;
-    ell(x, ey, 9, 3.9, 'rgb(255,215,0)');
-    ell(x + s * .4, ey + .2, 3.9, 3.7, 'rgb(255,0,255)');
-    ell(x + s * .4 - 1.2, ey - 1.1, 1.1, 1.1, 'rgb(255,255,0)'); // reflet
-    g.strokeStyle = 'rgb(40,0,0)'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(x, ey + .6, 9.6, 4.6, 0, Math.PI * 1.03, Math.PI * 1.97); g.stroke();
-    g.strokeStyle = 'rgb(150,0,0)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(x, ey - 1.5, 10, 5.5, 0, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); // pli de la paupière
-    g.strokeStyle = 'rgb(175,0,0)'; g.lineWidth = 1; g.beginPath(); g.ellipse(x, ey + 1.5, 8.5, 4.2, 0, Math.PI * .15, Math.PI * .85); g.stroke(); // paupière basse
+    ell(x, ey, 10.5, 4.3, 'rgb(255,215,0)');
+    ell(x + s * .4, ey + .2, 4.4, 4.1, 'rgb(255,0,255)');
+    ell(x + s * .4 - 1.3, ey - 1.2, 1.2, 1.2, 'rgb(255,255,0)'); // reflet
+    g.strokeStyle = 'rgb(40,0,0)'; g.lineWidth = 1.9; g.beginPath(); g.ellipse(x, ey + .6, 11.1, 5, 0, Math.PI * 1.03, Math.PI * 1.97); g.stroke();
+    g.strokeStyle = 'rgb(150,0,0)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(x, ey - 1.6, 11.6, 6, 0, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); // pli de la paupière
+    g.strokeStyle = 'rgb(175,0,0)'; g.lineWidth = 1; g.beginPath(); g.ellipse(x, ey + 1.6, 10, 4.6, 0, Math.PI * .15, Math.PI * .85); g.stroke(); // paupière basse
     // sourcils : poils serrés
     g.lineCap = 'round';
     for (let k = 0; k < 26; k++) {
-      const tt = k / 25, bx = x - s * 10 + s * tt * 22, by = ey - 10.5 - Math.sin(tt * Math.PI) * 3.2 + tt * 1.2;
+      const tt = k / 25, bx = x - s * 11 + s * tt * 25, by = ey - 11 - Math.sin(tt * Math.PI) * 3.2 + tt * 1.2;
       g.strokeStyle = `rgb(${35 + Math.random() * 30},0,0)`; g.lineWidth = 1.6 - tt * .6;
       g.beginPath(); g.moveTo(bx, by + 1.6); g.lineTo(bx + s * 2.6, by - 1.2); g.stroke();
     }
   }
   // bouche : lèvres
-  ell(fx, ey + 44, 15, 4.2, 'rgb(185,0,0)', 1);
-  g.strokeStyle = 'rgb(85,0,0)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(fx - 14.5, ey + 44); g.quadraticCurveTo(fx, ey + 46.5, fx + 14.5, ey + 44); g.stroke();
+  ell(fx, ey + 44, 18, 4.6, 'rgb(185,0,0)', 1);
+  g.strokeStyle = 'rgb(85,0,0)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(fx - 17.5, ey + 44); g.quadraticCurveTo(fx, ey + 46.5, fx + 17.5, ey + 44); g.stroke();
+  for (const s of [-1, 1]) ell(fx + s * 19, ey + 44.5, 2.5, 2, 'rgb(150,0,0)', 1.5); // commissures
   // canal alpha : rougeur des lèvres et des joues (255 = aucune)
   const [mc, mg] = canvas(512, 256);
   const mell = (x, y, rx, ry, a, blur) => { mg.filter = `blur(${blur}px)`; mg.fillStyle = `rgba(255,255,255,${a})`; mg.beginPath(); mg.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); mg.fill(); };
-  mell(fx, ey + 44.5, 14, 4.6, 1, 1.2);
+  mell(fx, ey + 44.5, 17, 5, 1, 1.2);
   for (const s of [-1, 1]) mell(fx + s * 30, ey + 24, 14, 9, .35, 7);
   mell(fx, ey + 29, 7, 4, .3, 3);
   const m = mg.getImageData(0, 0, 512, 256).data;
@@ -282,21 +316,42 @@ export function faceTexture(beard) {
 }
 // cheveux : mèches (multiplie la couleur de l'instance)
 export function hairTexture() {
-  const [c, g] = canvas(256, 128);
-  g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, 256, 128);
-  for (let i = 0; i < 2600; i++) {
-    const x = Math.random() * 256, y = Math.random() * 128, l = 6 + Math.random() * 16, v = 150 + Math.random() * 105;
-    g.strokeStyle = `rgba(${v},${v},${v},.55)`; g.lineWidth = .8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - .5) * 3, y + l); g.stroke();
+  const W = 512, H = 256, [c, g] = canvas(W, H), img = g.createImageData(W, H), d = img.data;
+  const L = 64, lw = W / L, locks = [], fine = new Float32Array(W);
+  for (let k = 0; k < L; k++) locks.push({ ph: Math.random() * 6.28, amp: 1 + Math.random() * 3.5, b: .84 + Math.random() * .32, f: 1 + Math.random() * 1.5 });
+  for (let x = 0; x < W; x++) fine[x] = .8 + Math.random() * .4;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const lk = locks[Math.floor(x / lw)];
+    const xs = x + Math.sin(y / H * Math.PI * 2 * lk.f + lk.ph) * lk.amp;
+    const k = ((Math.floor(xs / lw) % L) + L) % L, t = xs / lw - Math.floor(xs / lw), lo = locks[k];
+    const prof = Math.pow(Math.sin(Math.PI * t), .55); // sombre entre deux mèches
+    const v = (.5 + .5 * prof) * lo.b * fine[((Math.floor(xs) % W) + W) % W] * (.93 + .07 * Math.sin(y * .21 + x * 1.7));
+    const o = (y * W + x) * 4; d[o] = d[o + 1] = d[o + 2] = Math.max(0, Math.min(255, v * 232)); d[o + 3] = 255;
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
   return t;
+}
+// peau : la lumière « déborde » un peu dans l'ombre avec une teinte chaude (diffusion sous la surface, version bon marché)
+const SKIN_SSS = `#include <lights_fragment_end>
+  #if defined( STANDARD ) && NUM_DIR_LIGHTS > 0
+  { float nl = dot(geometryNormal, directLight.direction);
+    float wrap = clamp((nl + 0.25) / 1.25, 0.0, 1.0) - clamp(nl, 0.0, 1.0);
+    reflectedLight.directDiffuse += directLight.color * max(wrap, 0.0) * diffuseColor.rgb * vec3(0.32, 0.14, 0.1) * 0.35; }
+  #endif`;
+export function skinMaterial(mat) {
+  mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', SKIN_SSS); };
+  mat.customProgramCacheKey = () => 'onze-skin';
+  return mat;
 }
 // matériau du visage : applique la texture de données sur la couleur de peau
 export function faceMaterial(mat) {
   mat.onBeforeCompile = sh => {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 fT = texture2D(map, vMapUv);\n#else\n vec4 fT = vec4(1.0, 0.0, 0.0, 1.0);\n#endif')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.25, 1.0, fT.r);\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.6, 0.58), (1.0 - fT.a) * 0.85);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.74), fT.g * (1.0 - fT.b));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.022, 0.018), fT.b);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.12, clamp(fT.g * (1.0 - fT.b) + fT.b, 0.0, 1.0));\n roughnessFactor = mix(roughnessFactor, 0.32, (1.0 - fT.a) * 0.6);')
+      .replace('#include <lights_fragment_end>', SKIN_SSS)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.25, 1.0, fT.r);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.45, 0.25))), smoothstep(0.72, 0.56, fT.r) * smoothstep(0.28, 0.45, fT.r) * 0.5);\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.6, 0.58), (1.0 - fT.a) * 0.85);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.74), fT.g * (1.0 - fT.b));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.022, 0.018), fT.b);');
   };
   mat.customProgramCacheKey = () => 'onze-face';
   return mat;

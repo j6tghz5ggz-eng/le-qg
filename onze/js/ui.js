@@ -131,6 +131,8 @@ function settingsScreen() {
        <div><div class="mut sm">Consignes du coach pendant le match</div>${seg('shouts', [['on', 'Boutons et touches 1-8'], ['voice', 'Aussi au micro'], ['off', 'Désactivées']], S.shouts)}
          <p class="xs mut">Au micro, crie « Allez, plus vite ! », « Centrez ! » ou « Ryan, remonte ! ». Les joueurs loin du banc entendent moins bien.${canListenNow() ? '' : ' La reconnaissance vocale n\'est pas disponible sur ce navigateur : essaie Chrome, Edge ou Safari.'}</p></div>
        <div><div class="mut sm">Voix du coach (consignes et vestiaire)</div>${seg('coachVoice', [['1', 'Oui'], ['0', 'Non']], S.coachVoice ? '1' : '0')}</div>
+       <div><div class="mut sm">Commentaire du match</div>${seg('comm', [['1', 'Oui'], ['0', 'Non']], S.comm !== false ? '1' : '0')}
+         <p class="xs mut">Un commentateur suit l'action à voix haute, avec des sous-titres. Son coupé : sous-titres seulement.</p></div>
       </div></div>
    </div></div>`, {
     home,
@@ -138,7 +140,7 @@ function settingsScreen() {
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
     autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), scenes: v => setS('scenes', v === '1'), brawls: v => setS('brawls', +v), refTalk: v => setS('refTalk', v === '1'), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', +v), replays: v => setS('replays', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
-    shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'),
+    shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'), comm: v => setS('comm', v === '1'),
     locker: v => setS('locker', v), htTalk: v => setS('htTalk', +v),
     intro: v => setS('intro', v === '1'),
     replayIntro: () => introThen(settingsScreen),
