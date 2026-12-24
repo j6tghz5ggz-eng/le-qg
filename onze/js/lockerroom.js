@@ -9,6 +9,7 @@ import {
   teamReaction, aiTeamTalk, aiPlayerLine, PRO_REPLIES, proReplyEffect, perfOf, persona, tacticFits
 } from './talk.js';
 import { say as voiceSay, stopVoices, canListen, createListener } from './voice.js';
+import { moodOf } from './lips.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const PER_TAG = { jeune: 'Jeune', leader: 'Leader', fier: 'Fier', bosseur: 'Bosseur', calme: 'Calme' };
@@ -147,14 +148,18 @@ function showSub(who, text, think = false) {
 }
 function hideSub() { const el = $('#lkSub'); if (el) el.hidden = true; }
 // une réplique : sous-titre, voix si activée, et on passe d'un toucher
-function line(me, who, text, voice) {
+function line(me, who, text, voice, mood) {
   return new Promise(res => {
     if (me.ended) return res();
     showSub(who, text);
+    // la personne qui parle bouge les lèvres au rythme du texte, avec l'humeur de sa réplique
+    const sp = voice === 'coach' || who === 'Coach' || who === me.coachName ? 'coach' : typeof voice === 'number' ? me.people.find(p => p.num === voice)?.id : null;
+    me.scene?.hush?.();
+    if (sp != null) me.scene?.say?.(sp, text, mood || moodOf(text));
     me.log.push({ who, text }); if (me.log.length > 30) me.log.shift();
     if (!me.manager) drawPanel();
     let done = false;
-    const fin = () => { if (done) return; done = true; me.skipLine = null; clearTimeout(safe); res(); };
+    const fin = () => { if (done) return; done = true; me.skipLine = null; clearTimeout(safe); me.scene?.hush?.(); res(); };
     me.skipLine = () => { stopVoices(); fin(); };
     const read = 1100 + text.length * 42;
     let safe;
@@ -372,7 +377,7 @@ async function talkPlayer(me, p, { key, text, voiced }) {
   if (j.tac && TACTIC[j.tac]) me.tac.set(p.id, j.tac);
   me.scene?.setTalking(p.id);
   if (p.human) await humanAnswer(me, p);
-  else await line(me, firstName(p), reply, p.num);
+  else await line(me, firstName(p), reply, p.num, j.d > .25 ? 'happy' : j.d < -.25 ? (j.harsh || j.emo === 'critique' ? 'angry' : 'sad') : null);
   me.scene?.setTalking(null);
   if (me.ended) return;
   me.busy = false; drawPanel();

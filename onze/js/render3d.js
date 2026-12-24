@@ -11,6 +11,7 @@ import { FX, ballTexture } from './fx3d.js';
 import { fabricNormal, patchLook, addTrim } from './look3d.js';
 import { WEAR_GLSL, GrassShells, CLOUD_GLSL, lightBeams } from './turf3d.js';
 import { bodyGeos, hairGeo, hairMaterial, skinMaterial, HAIR_STYLES, faceTexture, faceMaterial, hairTexture, bootColor, hairStyle, hasBeard, mergeGeos } from './body3d.js';
+import { LIP_CPS, lipText, lipAt, MOODS, PROTESTS, REF_LINES } from './lips.js';
 
 // blason sur la poitrine (côté gauche du joueur) : dessiné à part pour ne jamais salir la texture
 function chestCrest(cl, g, tx) {
@@ -757,7 +758,7 @@ ${WEAR_GLSL}
     patchLook(skinM, this, { skin: true }); patchLook(headM, this, { skin: true, key: 'h' }); patchLook(headBM, this, { skin: true, key: 'hb' });
     // expressions par tête : paupières, bouche, grimace
     this.faceA = {};
-    for (const k of ['head', 'headB']) { const im = this.parts[k]; im.geometry = im.geometry.clone(); this.faceA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 3), 3); im.geometry.setAttribute('iFace', this.faceA[k]); }
+    for (const k of ['head', 'headB']) { const im = this.parts[k]; im.geometry = im.geometry.clone(); this.faceA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 4), 4); im.geometry.setAttribute('iFace', this.faceA[k]); }
     for (const k of ['boot', 'glove', 'sole']) patchLook(P_[k].material, this);
     patchLook(hairM, this);
     const white = new THREE.Color('#ffffff');
@@ -842,24 +843,41 @@ ${WEAR_GLSL}
     if (L.gloves) { put('glove', r.handL, L.gloves); put('glove', r.hand, L.gloves); }
     else { put('hand', r.handL, skin); put('hand', r.hand, skin); }
     const hk = hasBeard(pl) ? 'headB' : 'head', hi = put(hk, r.head, skin), fa = this.faceA && this.faceA[hk];
-    if (fa && hi < fa.count) { const f = this._face(pl); fa.setXYZ(hi, f[0], f[1], f[2]); }
+    if (fa && hi < fa.count) { const f = this._face(pl); fa.setXYZW(hi, f[0], f[1], f[2], f[3]); }
     const hs = hairStyle(pl);
     if (hs >= 0) put('hair' + hs, r.head, HAIRS[pl.hair] || HAIRS[0]);
     put('neck', r.neck, skin);
   }
-  // visage selon ce que fait le joueur : clignements, cri de joie, dispute, douleur, effort
+  // visage selon ce que fait le joueur : clignements, paroles (lèvres calées sur le texte affiché, sans voix),
+  // humeur (joie, colère, tristesse, fermeté), cri de joie, dispute, douleur, effort.
+  // Résultat : [paupières, bouche ouverte, colère (sourcils froncés), sourire (négatif : triste)]
   _face(pl) {
     const t = this.t || 0, h = (hash('e' + (pl.id ?? pl.name ?? pl.num)) % 1000) / 1000;
     const per = 2.6 + h * 2.4, ph = (t + h * 13.7) % per;
-    let blink = ph < .14 ? Math.sin(ph / .14 * Math.PI) : 0, mouth = 0, grim = 0;
-    const a = pl.act, talk = Math.abs(Math.sin(t * 13 + h * 40)) * .55 + Math.abs(Math.sin(t * 7.3 + h * 9)) * .3;
-    if (a === 'celeb' || a === 'siu') { mouth = .72 + .22 * Math.sin(t * 9 + h * 5); blink = 0; }
-    else if (a === 'argue' || a === 'protest' || a === 'shove' || a === 'restrain' || a === 'separate' || a === 'pushed' && pl.ti != null && !pl.down) { mouth = .12 + talk * .6; grim = .55; }
-    else if (a === 'talk' || a === 'card') mouth = talk * .5;
-    else if (a === 'down' || a === 'fall' || a === 'sit') { grim = 1; mouth = .28 + .08 * Math.sin(t * 3 + h); blink = Math.max(blink, .55); }
+    let blink = ph < .14 ? Math.sin(ph / .14 * Math.PI) : 0, mouth = 0, grim = 0, smile = 0;
+    const a = pl.act;
+    // une réplique en cours (vestiaire, réponse à l'arbitre…)
+    const tk = pl.talk;
+    if (tk) {
+      const e = performance.now() / 1000 - tk.t0, txt = tk.lip || (tk.lip = lipText(tk.text));
+      if (e > txt.length / LIP_CPS + .25) pl.talk = null;
+      else if (e >= 0) {
+        const md = MOODS[tk.mood] || MOODS.calm;
+        mouth = lipAt(txt, e * LIP_CPS) * md.k; grim = md.anger; smile = md.smile;
+        return [blink, mouth, grim, smile];
+      }
+    }
+    const lineOf = L => { const s = L[Math.floor(h * L.length)]; return lipAt(s, ((t + h * 7) * LIP_CPS) % s.length); };
+    if (a === 'celeb' || a === 'siu') { mouth = .72 + .22 * Math.sin(t * 9 + h * 5); blink = 0; smile = 1; }
+    else if (a === 'argue' || a === 'protest' || (a === 'pushed' && pl.ti != null && !pl.down)) { mouth = .08 + lineOf(PROTESTS) * .95; grim = .75; smile = -.35; }
+    else if (a === 'shove' || a === 'restrain' || a === 'separate') { mouth = .1 + lineOf(PROTESTS) * .7; grim = .6; smile = -.2; }
+    else if (a === 'card') { mouth = lineOf(REF_LINES) * .7; grim = .4; }
+    else if (a === 'sitTalk') { smile = .15; }
+    else if (pl.seat != null || a === 'talk') { smile = pl.mood || 0; }
+    else if (a === 'down' || a === 'fall' || a === 'sit') { grim = 1; mouth = .28 + .08 * Math.sin(t * 3 + h); blink = Math.max(blink, .55); smile = -.6; }
     else if (a === 'kick' || a === 'volley' || a === 'tackle' || a === 'slide' || a === 'header' || a === 'jump' || a === 'dive') { mouth = .32; grim = .35; }
     else if ((pl.spd ?? Math.hypot(pl.vx || 0, pl.vy || 0)) > 6.3) mouth = .2;
-    return [blink, mouth, grim];
+    return [blink, mouth, grim, smile];
   }
   _nameSlot(ti, pl) {
     const mp = this.nameSlots[ti], key = pl.id ?? pl.name;

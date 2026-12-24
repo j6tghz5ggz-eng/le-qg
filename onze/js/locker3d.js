@@ -2,6 +2,7 @@
 // tableau tactique, coach debout. Réutilise les joueurs articulés du stade (mêmes maillots, mêmes visages).
 import * as THREE from 'three';
 import { W, canvas, tex } from './render3d.js';
+import { sayLine } from './lips.js';
 import { SKINS, HAIRS, hexLum } from './data.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -148,6 +149,9 @@ export class LockerScene {
   skipWalk() { const w = this.walker; if (w && w.path) { const s = w.coach ? COACH : SEATS[w.seat]; w.x = s[0]; w.y = s[1]; w.face = s[2]; w.act = w.coach ? 'talk' : 'sit'; w.spd = 0; w.path = null; } if (this.mode === 'walk') this.mode = 'wide'; this.onWalkEnd?.(); this.onWalkEnd = null; }
   get walking() { return !!this.walker?.path; }
   setTalking(id) { this.talkId = id; }
+  // lèvres : la personne dit la réplique affichée (sans voix nécessaire) ; hush() ferme toutes les bouches
+  say(id, text, mood) { const p = id === 'coach' ? this.coach : this.people.find(q => q.id === id); if (p) sayLine(p, text, mood); }
+  hush() { for (const p of [...this.people, this.coach]) p.talk = null; }
   _walk(dt) {
     const w = this.walker; if (!w || !w.path) return;
     const tgt = w.path[w.k];

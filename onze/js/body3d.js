@@ -357,13 +357,26 @@ export function skinMaterial(mat) {
   return mat;
 }
 // matériau du visage : applique la texture de données sur la couleur de peau
-// expressions (attribut par tête iFace : x = paupières, y = bouche ouverte, z = grimace). Coordonnées des yeux et de la
+// humeur : on déforme la lecture de la texture du visage. Sourire : les coins des lèvres montent (tristesse : descendent) ;
+// colère : le bout intérieur des sourcils descend ; tristesse : il remonte. Les yeux ne bougent pas.
+const FACE_WARP = `
+ vec2 wUv = vMapUv;
+ {
+   float mx = (wUv.x - 0.25) / 0.037;
+   float mm = smoothstep(1.4, 0.95, abs(mx)) * (1.0 - smoothstep(0.012, 0.03, abs(wUv.y - 0.3437)));
+   wUv.y -= vFace.w * (vFace.w > 0.0 ? 0.011 : 0.014) * mx * mx * mm;
+   float bu = abs(wUv.x - 0.25);
+   float bm = smoothstep(0.537, 0.553, wUv.y) * (1.0 - smoothstep(0.594, 0.614, wUv.y)) * smoothstep(0.095, 0.08, bu);
+   float inner = smoothstep(0.082, 0.024, bu);
+   wUv.y += (vFace.z * 0.011 - max(-vFace.w, 0.0) * 0.016) * inner * bm;
+ }`;
+// expressions (attribut par tête iFace : x = paupières, y = bouche ouverte, z = colère, w = sourire). Coordonnées des yeux et de la
 // bouche dans la texture du visage (512 × 256, u = 0,25 au centre du visage)
 const FACE_FX = `
   float fLid = 0.0;
   #ifdef USE_MAP
   {
-    vec2 fuv = vMapUv; vec3 fc = vFace;
+    vec2 fuv = wUv; vec3 fc = vFace.xyz;
     float bl = clamp(max(fc.x, fc.z * 0.45), 0.0, 1.0);
     if (bl > 0.02) for (int k = 0; k < 2; k++) {
       float cx = k == 0 ? 0.2012 : 0.2988;
@@ -388,9 +401,9 @@ const FACE_FX = `
   #endif`;
 export function faceMaterial(mat) {
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 iFace; varying vec3 vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vFace = iFace;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFace;')
-      .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 fT = texture2D(map, vMapUv);\n#else\n vec4 fT = vec4(1.0, 0.0, 0.0, 1.0);\n#endif')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 iFace; varying vec4 vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vFace = iFace;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vFace;')
+      .replace('#include <map_fragment>', '#ifdef USE_MAP\n' + FACE_WARP + '\n vec4 fT = texture2D(map, wUv);\n#else\n vec4 fT = vec4(1.0, 0.0, 0.0, 1.0);\n#endif')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.12, clamp(fT.g * (1.0 - fT.b) + fT.b, 0.0, 1.0));\n roughnessFactor = mix(roughnessFactor, 0.32, (1.0 - fT.a) * 0.6);\n roughnessFactor = mix(roughnessFactor, 0.55, fLid);')
       .replace('#include <lights_fragment_end>', SKIN_SSS)
       .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.25, 1.0, fT.r);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.45, 0.25))), smoothstep(0.72, 0.56, fT.r) * smoothstep(0.28, 0.45, fT.r) * 0.5);\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.6, 0.58), (1.0 - fT.a) * 0.85);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.74), fT.g * (1.0 - fT.b));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.022, 0.018), fT.b);' + FACE_FX);

@@ -4,6 +4,7 @@ import { crestSvg, crestOf } from './edits.js';
 import { Match, P as PITCH, DIFFS, SHOUTS, SHOUT_KEYS } from './engine.js';
 import { speak, canListen, createListener, parseShout } from './voice.js';
 import { Commentator } from './commentary.js';
+import { sayLine, moodOf } from './lips.js';
 import { lockerPlan, openLocker, closeLocker } from './lockerroom.js';
 import { REPLIES } from './incident.js';
 import { Renderer2D } from './render2d.js';
@@ -385,7 +386,10 @@ function askRef(m, pl, ui) {
     const out = res.out === 'jaune' ? '<div class="out y">CARTON JAUNE POUR CONTESTATION</div>' : res.out === 'rouge' ? '<div class="out r">IL SORT LE ROUGE</div>' : res.out === 'gracie' ? '<div class="out g">PAS DE CARTON : SIMPLE AVERTISSEMENT</div>' : res.out === 'rapport' ? '<div class="out r">INSCRIT AU RAPPORT : SUSPENSION ALOURDIE</div>' : '';
     el.innerHTML = `<div class="rx"><div class="rb"><i>${esc(pl.name.toUpperCase())}</i>« ${esc(text)} »</div><div class="rb ref"><i>L'ARBITRE</i>« ${esc(res.ans)} »</div>${out}</div>`;
     if (S.coachVoice !== false) speak(res.ans, { pitch: .8, rate: 1.05, volume: .85 });
-    setTimeout(close, 2700);
+    // lèvres : le joueur dit sa phrase, puis l'arbitre répond (même sans voix)
+    const pd = sayLine(pl, text, tone === 'calme' ? 'sad' : tone === 'argue' || tone === 'conteste' ? 'angry' : moodOf(text));
+    const rd = sayLine(m.refP, res.ans, res.out === 'rouge' ? 'angry' : res.out === 'gracie' ? 'calm' : 'stern', pd + .3);
+    setTimeout(close, Math.min(6500, Math.max(2700, (pd + rd + .9) * 1000)));
   };
   const sendTyped = () => { const v = $('#refIn')?.value.trim(); if (v) answer(v); };
   el.addEventListener('click', e => {
