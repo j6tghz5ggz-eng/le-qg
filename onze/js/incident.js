@@ -67,7 +67,7 @@ export function incidentTick(m) {
   const inc = m.inc, f = m.refP;
   inc.t += DT;
   const t = inc.t, T = inc.tension, { off, vic, om, vm } = inc;
-  for (const pl of m.players) if (pl.act && !pl.sent && pl.actDur < 90) { pl.actT += DT; if (pl.actT >= pl.actDur) pl.act = ''; }
+  for (const pl of m.players) if (pl.act && !pl.sent && pl.actDur < 90) m._actTick(pl);
   for (const pl of m.players) if (pl.act && pl.actDur >= 90) pl.actT += DT;
   const go = (pl, x, y, u = .6, lx, ly, hard) => {
     if (!pl || pl.sent) return;

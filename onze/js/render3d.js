@@ -1309,14 +1309,45 @@ ${WEAR_GLSL}
       roll = -sd * .22 * e; twist = sd * .25 * e; armOut = .75 * e + .1;
       if (leftFoot) { shR = .95 * e; shL = -1.3 * e; } else { shL = .95 * e; shR = -1.3 * e; }
       elb = -.15; headNod = .25 * e; look = .3;
-    } else if (act === 'dive') {
-      const side = (pl.actDir || 1) * Math.sign(Math.cos(pl.face) || 1);
-      // appel accroupi, détente bras tendus au-dessus de la tête, corps gainé, puis réception
-      const crouch = k < .12 ? Math.sin(k / .12 * Math.PI) : 0, e = Math.min(1, Math.max(0, pl.actT - .05) / .22), land = k > .7 ? (k - .7) / .3 : 0;
-      roll = -side * 1.4 * e * (1 - land * .25); hipsDrop = .18 * crouch - .1 * e;
-      shL = -2.95 * e - .5 * crouch; shR = -2.95 * e - .5 * crouch; elb = -.08 * e; armOut = .15 + .15 * (1 - e);
-      thL = -.15 * e - .4 * crouch; thR = .15 * e - .4 * crouch; knL = .2 * e + .8 * crouch; knR = .15 * e + .8 * crouch; spread = .06 * e;
-      lean = .1 * crouch - .1 * e; look = 1;
+    } else if (act === 'dive' || act === 'rise') {
+      // côté vers lequel il tombe (roulis négatif : flanc gauche au sol)
+      const side = (pl.actDir || 1) * Math.sign(Math.cos(pl.face) || 1), T = pl.actT || 0, hgt = Math.min(1, pl.actH || 0);
+      const hasB = this.m?.ball.owner === pl, botL = side > 0;
+      const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+      let thTop, knTop, thBot, knBot;
+      if (act === 'dive') {
+        // appel (léger accroupi), détente gainée bras tendus vers le ballon, réception sur le flanc
+        const crouch = T < .1 ? Math.sin(T / .1 * Math.PI) : 0;
+        const e = ss(.03, .26, T), land = ss(.42, .64, T), air = e * (1 - land);
+        roll = -side * (1.5 - .32 * hgt * air) * e;
+        hipsDrop = .2 * crouch; lean = .12 * crouch - .06 * air; headNod = -.12 * air;
+        if (hgt < .5) r.root.position.y += .16 * scale * Math.sin(Math.min(1, T / .46) * Math.PI) * (1 - hgt * 2);
+        // bras tendus au-dessus de la tête vers le ballon ; ramenés contre la poitrine s'il l'a capté
+        if (hasB) { shL = shR = -2.95 * e * (1 - land) - 1.25 * land - .5 * crouch; elb = -.1 - 1.45 * land; armOut = .12 - .2 * land; }
+        else { shL = shR = -2.95 * e - .5 * crouch + .45 * land; elb = -.08 - .25 * land; armOut = .14 + .2 * (1 - e) + .1 * land; }
+        // jambe du dessous tendue (poussée), celle du dessus fléchie ; à la réception elles se replient un peu
+        thBot = -.4 * crouch + .05 * e; knBot = .8 * crouch + .12 * e + .25 * land;
+        thTop = -.4 * crouch - .38 * e; knTop = .8 * crouch + .5 * e + .25 * land;
+        spread = .05 * air; look = 1 - .7 * land;
+      } else {
+        // relevé : il se met sur le flanc genoux repliés, pousse sur la main, passe sur un genou puis se redresse
+        const u = T / (pl.actDur || .75);
+        const a1 = ss(0, .3, u), a2 = ss(.24, .62, u), a3 = ss(.58, 1, u);
+        const tuck = a1 * (1 - a2), kneel = a2 * (1 - a3);
+        roll = -side * (1.5 * (1 - a2) + .16 * kneel);
+        hipsDrop = .5 * kneel; lean = .3 * tuck + .5 * kneel; headNod = -.3 * (1 - a2) - .1 * kneel;
+        thTop = -.95 * tuck - 1.25 * kneel; knTop = .3 * (1 - a1) + 1.35 * tuck + 1.65 * kneel + .06;
+        thBot = -.55 * tuck + .28 * kneel; knBot = .3 * (1 - a1) + 1.1 * tuck + 1.9 * kneel + .06;
+        if (hasB) { shL = shR = -1.25 + .3 * a3; elb = -1.55 + .6 * a3; armOut = -.08; }
+        else {
+          // main du dessous en appui au sol, l'autre sur le genou
+          const push = a1 * (1 - a3);
+          shL = shR = -.25 * push; elb = -.25 - .5 * push; armOut = .2; armOutR = .2;
+          if (botL) { armOut = .2 + .9 * push; shR = -.6 * kneel; } else { armOutR = .2 + .9 * push; shL = -.6 * kneel; }
+        }
+        look = .4 + .6 * a3;
+      }
+      if (botL) { thL = thBot; knL = knBot; thR = thTop; knR = knTop; } else { thR = thBot; knR = knBot; thL = thTop; knL = knTop; }
     } else if (act === 'header') {
       const j = Math.sin(k * Math.PI);
       r.root.position.y += j * .45 * scale; armOut = .7; shL = -.6; shR = -.6; headNod = k > .3 && k < .6 ? .5 : 0; lean = headNod * .6; knL = .6 * j; knR = .9 * j;
@@ -1421,6 +1452,11 @@ ${WEAR_GLSL}
     [thL, thR, knL, knR, shL, shR, elb, elbR, armOut, armOutR, lean, roll, hipsDrop, headNod, spread, pelvis, twist] = tg;
     r.hips.position.y = .99 - hipsDrop + bob;
     r.root.rotation.z = roll;
+    if (act === 'dive' || act === 'rise') {
+      // rotation autour de l'axe du corps à hauteur d'épaisseur (et pas des pieds) : il repose sur le flanc
+      const pv = .14 * scale, ox = pv * Math.sin(roll), oy = pv * (1 - Math.cos(roll)), ya = r.root.rotation.y;
+      r.root.position.x += ox * Math.cos(ya); r.root.position.z -= ox * Math.sin(ya); r.root.position.y += oy;
+    }
     r.hips.rotation.y = pelvis;
     r.torsoP.rotation.x = lean; r.torsoP.rotation.y = twist + hy * .25;
     r.head.rotation.x = -lean * .5 + headNod; r.head.rotation.y = hy * .75 - pelvis * .5;

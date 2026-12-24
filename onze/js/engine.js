@@ -27,7 +27,7 @@ const MATE_AI = { n: 'Équipiers', react: .17, noise: .12, err: .92, boost: 0, p
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
 const TK_T = .18; // délai entre le début du tacle debout et l'arrivée du pied
 const ACT_DUR = { dive: .9, slide: .75, tackle: .5, fall: .85, bump: .4 };
-const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff'];
+const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff', 'rise'];
 
 // consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
 export const SHOUTS = {
@@ -266,7 +266,7 @@ export class Match {
     if (ph === 'replay') { this._replayTick(); return; }
     this.time += DT;
     if (ph === 'incident') { incidentTick(this); this._move(); this._ballPhysics(); this._record(); return; }
-    if (ph === 'goal') { this._celebrate(); this._move(); this._ballPhysics(); this._refTick(); this._record(); this.stopTimer -= DT; if (this.stopTimer <= 0) this._afterGoal(); return; }
+    if (ph === 'goal') { for (const pl of this.players) if (pl.act && pl.act !== 'celeb' && !pl.sent) this._actTick(pl); this._celebrate(); this._move(); this._ballPhysics(); this._refTick(); this._record(); this.stopTimer -= DT; if (this.stopTimer <= 0) this._afterGoal(); return; }
     if (ph === 'shootout') { this._shootoutTick(); return; }
     // horloge
     if (ph === 'play' || (ph === 'setpiece' && this.sp && this.sp.t < 1.5)) this._clock();
@@ -506,18 +506,30 @@ export class Match {
     }
   }
 
+  // ---------- durée des gestes ----------
+  // après un plongeon, le gardien ne se remet pas debout d'un coup : il se relève (appui, genou, debout)
+  _actTick(pl) {
+    if (!pl.act) return;
+    pl.actT += DT;
+    if (pl.actT < pl.actDur) return;
+    if (pl.act === 'dive') { pl.act = 'rise'; pl.actT = 0; pl.actDur = .75; pl.vx *= .2; pl.vy *= .2; return; }
+    if (pl.act === 'slide') pl.stun = Math.max(pl.stun, .35);
+    if (pl.act === 'rise') pl.stun = Math.max(pl.stun, .12);
+    pl.act = '';
+  }
+
   // ---------- décision individuelle ----------
   _think(pl) {
     const t = this.teams[pl.ti], b = this.ball;
     if (pl.cd > 0) pl.cd -= DT;
     if (pl.stun > 0) pl.stun -= DT;
     if (pl.evade > 0) pl.evade -= DT;
-    if (pl.act) { pl.actT += DT; if (pl.actT >= pl.actDur) { if (pl.act === 'slide' || pl.act === 'dive') { pl.stun = Math.max(pl.stun, .35); } pl.act = ''; } }
+    this._actTick(pl);
     if (pl.ctrl && this.phase !== 'pre' && !(this.phase === 'setpiece' && this.sp && this.sp.taker !== pl && pl.ctrl.mode === 'team')) {
       // le joueur humain décide lui-même, sauf réception automatique
       if (this.phase === 'setpiece' && this.sp?.taker !== pl) { /* placement auto */ } else return;
     }
-    if (pl.act === 'slide' || pl.act === 'dive' || pl.act === 'fall' || pl.act === 'celeb') return;
+    if (pl.act === 'slide' || pl.act === 'dive' || pl.act === 'fall' || pl.act === 'celeb' || (pl.act === 'rise' && pl.actT < .4)) return;
     pl.sprint = false;
     if (this.phase === 'setpiece' || this.phase === 'pre') { this._goTo(pl, pl.tx, pl.ty, .75); return; }
     if (pl.role === 'G') { this._gk(pl, t); return; }
@@ -1006,6 +1018,7 @@ export class Match {
   }
   _gkHolding(pl, t) {
     pl.dvx = 0; pl.dvy = 0;
+    if (pl.act === 'dive' || pl.act === 'rise') { pl.hold = Math.min(pl.hold, .5); return; }
     pl.hold += DT;
     if (pl.ctrl && pl.ctrl.mode === 'team') return;
     if (pl.hold < 1.4 + this.r() * .02) return;
@@ -1667,6 +1680,7 @@ export class Match {
       }
       if (pl.stun > 0) max *= .45;
       if (pl.jockey) max *= .62;
+      if (pl.act === 'rise') max *= .5;
       if (pl.act === 'tackle' && pl.lunge && pl.actT < TK_T) { pl.vx = pl.lunge.x; pl.vy = pl.lunge.y; }
       else if (pl.act === 'slide') {
         const k = 1 - pl.actT / pl.actDur;
@@ -1675,7 +1689,7 @@ export class Match {
         const k = pl.actT < .45 ? 1 : 0;
         pl.vx = pl.diveV.x * k; pl.vy = pl.diveV.y * k;
         pl.z = pl.actT < .45 ? Math.sin(pl.actT / .45 * Math.PI) * pl.actH * 1.1 : 0;
-      } else if (pl.act === 'fall' || pl.act === 'down') { pl.vx *= .9; pl.vy *= .9; }
+      } else if (pl.act === 'fall' || pl.act === 'down' || (pl.act === 'rise' && pl.actT < .4)) { pl.vx *= .85; pl.vy *= .85; }
       else if (pl.act === 'skill' && pl.skillKind === 'cut' && pl.actT < .2) { /* impulsion conservée */ }
       else {
         let dvx = pl.dvx, dvy = pl.dvy;
@@ -1727,7 +1741,17 @@ export class Match {
     if (b.owner) {
       const o = b.owner;
       if (b.hands) {
-        b.x = o.x + Math.cos(o.face) * .35; b.y = o.y + Math.sin(o.face) * .35; b.z = 1.1; b.vx = o.vx; b.vy = o.vy; b.vz = 0;
+        let fx = Math.cos(o.face) * .35, fy = Math.sin(o.face) * .35, z = 1.1;
+        if (o.act === 'dive' || o.act === 'rise') {
+          // serré contre la poitrine, au sol à côté de lui, puis remonté quand il se relève
+          const sm = x => { const u = clamp(x, 0, 1); return u * u * (3 - 2 * u); };
+          const up = o.act === 'rise' ? sm((o.actT / (o.actDur || .75) - .3) / .65) : 0;
+          const e = o.act === 'dive' ? sm((o.actT - .04) / .22) : 1, low = o.act === 'dive' ? sm((o.actT - .42) / .2) : 1;
+          const lat = (o.actDir || 1) * (.35 + .85 * e) * (1 - up);
+          fx = fx * up; fy = fy * up + lat;
+          z = (1 - up) * ((o.z || 0) + (1 - low) * (1.1 - .6 * e) + low * .3) + up * 1.1;
+        }
+        b.x = o.x + fx; b.y = o.y + fy; b.z = z; b.vx = o.vx; b.vy = o.vy; b.vz = 0;
         return;
       }
       const spf = clamp(o.spd / o.maxSpd, 0, 1);
@@ -1907,7 +1931,7 @@ export class Match {
     const ownShot = b.lk && b.lk.shot && b.lk.pl && this.time - b.lk.t < 1.5 && hyp(b.vx, b.vy) > 9;
     const lofted = b.lk && b.lk.pl && (b.lk.type === 'lob' || (b.lk.type === 'cross' && b.lk.kind !== 'cut')) && this.time - b.lk.t < .16 && b.vz > 2;
     for (const pl of this.players) {
-      if (pl.sent || pl.cd > 0 || pl.act === 'dive' && pl !== sv?.gk || pl.act === 'fall') continue;
+      if (pl.sent || pl.cd > 0 || pl.act === 'dive' && pl !== sv?.gk || pl.act === 'fall' || (pl.act === 'rise' && pl.actT < .3)) continue;
       // tir qui bat le gardien : il ne le touche pas (sauf s'il n'y avait aucun arrêt à faire)
       if (sv && sv.gk === pl && !sv.will && !sv.done && sv.onTarget) continue;
       // un coéquipier s'écarte d'une frappe qui part au but (il ne la coupe pas)
@@ -2226,7 +2250,9 @@ export class Match {
     const dx = gx - x, dy = -y, dl = hyp(dx, dy) || 1;
     for (const pl of this.players) {
       if (pl.sent) continue;
-      pl.ai.run = 0; pl.queued = null; pl.act = ''; pl.stun = 0;
+      pl.ai.run = 0; pl.queued = null; pl.stun = 0;
+      // un gardien au sol finit son plongeon et se relève normalement (sauf au coup d'envoi, où tout le monde est replacé)
+      if (type === 'kickoff' || (pl.act !== 'dive' && pl.act !== 'rise')) pl.act = '';
       const mine = pl.ti === ti;
       const tt = this.teams[pl.ti];
       const s = tt.slots[pl.slot] || tt.slots[0];
@@ -2284,7 +2310,7 @@ export class Match {
     }
     // placement immédiat pour le coup d'envoi
     if (type === 'kickoff') for (const pl of this.players) if (!pl.sent) { pl.x = pl.tx; pl.y = pl.ty; pl.vx = pl.vy = 0; pl.face = pl.ti === 0 ? (this.teams[0].dir > 0 ? 0 : Math.PI) : (this.teams[1].dir > 0 ? 0 : Math.PI); if (pl === taker) pl.face = this.teams[pl.ti].dir > 0 ? Math.PI * .75 : -Math.PI * .25; }
-    if (type === 'penalty' || type === 'corner' || type === 'goalkick') { taker.x = taker.tx; taker.y = taker.ty; }
+    if ((type === 'penalty' || type === 'corner' || type === 'goalkick') && taker.act !== 'dive' && taker.act !== 'rise') { taker.x = taker.tx; taker.y = taker.ty; }
     const names = { throw: 'Touche', corner: 'Corner', goalkick: 'Six mètres', freekick: 'Coup franc', penalty: 'Penalty', kickoff: 'Coup d\'envoi' };
     this.emit('setpiece', { kind: type, label: names[type], ti });
     if (type === 'corner') this.say('Corner pour ' + t.name + '.');
