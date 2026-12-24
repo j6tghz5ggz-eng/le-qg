@@ -148,6 +148,7 @@ function fanGeometry(lv, hiC) {
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   return geo;
 }
+const GAZE_SX = 1; // sens horizontal de l'iris dans la texture du visage
 const REF_STYLE = { tuck: 'rentre', fit: 'normal', socks: 'moyen', boot: 'cuir', bc: 0, ba: 0 };
 export class Renderer3D {
   constructor(cv, opts = {}) {
@@ -798,7 +799,11 @@ ${WEAR_GLSL}
     patchLook(skinM, this, { skin: true }); patchLook(headM, this, { skin: true, key: 'h' }); patchLook(headBM, this, { skin: true, key: 'hb' });
     // expressions par tête : paupières, bouche, grimace
     this.faceA = {};
-    for (const k of ['head', 'headB']) { const im = this.parts[k]; im.geometry = im.geometry.clone(); this.faceA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 4), 4); im.geometry.setAttribute('iFace', this.faceA[k]); }
+    this.gazeA = {};
+    for (const k of ['head', 'headB']) {
+      const im = this.parts[k]; im.geometry = im.geometry.clone(); this.faceA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 4), 4); im.geometry.setAttribute('iFace', this.faceA[k]);
+      this.gazeA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 2), 2); im.geometry.setAttribute('iGaze', this.gazeA[k]);
+    }
     for (const k of ['glove', 'sole', 'collar']) patchLook(P_[k].material, this);
     patchLook(P_.boot.material, this, { trim: 'boot' }); this.trimA.boot = addTrim(P_.boot, P_.boot.instanceMatrix.count);
     patchLook(hairM, this);
@@ -832,6 +837,26 @@ ${WEAR_GLSL}
     this.cardM.matrixAutoUpdate = false; this.cardM.visible = false; this.scene.add(this.cardM);
     this.nameSlots = [new Map(), new Map()];
   }
+  // ---------- derby : tifo géant aux couleurs du club qui reçoit, dans la tribune derrière le but ----------
+  _tifo(m) {
+    if (this.tifo) { this.scene.remove(this.tifo.mesh); this.tifo.mesh.geometry.dispose(); this.tifo.mesh.material.map?.dispose(); this.tifo.mesh.material.dispose(); this.tifo = null; }
+    if (!m.cfg?.derby) return;
+    const t = m.teams[0], k = t.kit || {}, c1 = k.s || '#2a6cff', c2 = k.s2 || k.sh || '#ffffff';
+    const [cv, g] = canvas(1024, 384);
+    g.fillStyle = c1; g.fillRect(0, 0, 1024, 384);
+    g.fillStyle = c2; for (let i = -6; i < 20; i++) { g.beginPath(); g.moveTo(i * 90, 384); g.lineTo(i * 90 + 45, 384); g.lineTo(i * 90 + 45 + 180, 0); g.lineTo(i * 90 + 180, 0); g.closePath(); g.globalAlpha = .28; g.fill(); }
+    g.globalAlpha = 1;
+    g.beginPath(); g.arc(512, 170, 118, 0, Math.PI * 2); g.fillStyle = c2; g.fill(); g.lineWidth = 14; g.strokeStyle = c1; g.stroke();
+    g.fillStyle = c1; g.font = '900 96px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((t.short || t.name || '').slice(0, 3).toUpperCase(), 512, 176);
+    g.fillStyle = c2; g.font = '900 64px system-ui, sans-serif'; g.fillText(m.cfg.derbyName ? String(m.cfg.derbyName).toUpperCase() : 'CETTE VILLE EST À NOUS', 512, 340);
+    const map = tex(cv);
+    const { rowsL, riseL, runL, endOff } = STAND, d = rowsL * runL, hgt = rowsL * riseL, tilt = Math.atan2(hgt, d), len = Math.hypot(d, hgt) * .92;
+    const s = -(t.dir || 1), x0 = s * (endOff + d / 2), y0 = .8 + hgt / 2 + .55;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(44, len), new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, toneMapped: false, color: '#d8d8d8' }));
+    mesh.position.set(x0, y0, 0); mesh.rotation.order = 'YXZ'; mesh.rotation.y = -s * Math.PI / 2; mesh.rotation.x = -(Math.PI / 2 - tilt);
+    this.scene.add(mesh);
+    this.tifo = { mesh, k: 1, y0, x0, h: len, tilt, s };
+  }
   // ---------- habiller et dessiner une personne (match, intro, vestiaire) ----------
   beginParts() { const c = this._cnt || (this._cnt = {}); for (const k in this.parts) c[k] = 0; this._numA = [this.parts.num0.geometry.attributes.aNum, this.parts.num1.geometry.attributes.aNum]; this._nameA = [this.parts.name0.geometry.attributes.aNum, this.parts.name1.geometry.attributes.aNum]; }
   endParts() {
@@ -840,6 +865,7 @@ ${WEAR_GLSL}
     for (const a of [...(this._numA || []), ...(this._nameA || [])]) if (a) a.needsUpdate = true;
     if (this.trimA) for (const k in this.trimA) this.trimA[k].needsUpdate = true;
     if (this.faceA) for (const k in this.faceA) this.faceA[k].needsUpdate = true;
+    if (this.gazeA) for (const k in this.gazeA) this.gazeA[k].needsUpdate = true;
   }
   _put(key, obj, c, trim) { return this._putM(key, obj.matrixWorld, c, trim); }
   _putM(key, mat, c, trim) {
@@ -909,6 +935,8 @@ ${WEAR_GLSL}
     else { put('hand', r.handL, skin); put('hand', r.hand, skin); }
     const hk = hasBeard(pl) ? 'headB' : 'head', hi = put(hk, r.head, skin), fa = this.faceA && this.faceA[hk];
     if (fa && hi < fa.count) { const f = this._face(pl); fa.setXYZW(hi, f[0], f[1], f[2], f[3]); }
+    const ga = this.gazeA && this.gazeA[hk];
+    if (ga && hi < ga.count) { const g = this._gaze(pl); ga.setXY(hi, g[0], g[1]); }
     const hs = hairStyle(pl);
     if (hs >= 0) put('hair' + hs, r.head, HAIRS[pl.hair] || HAIRS[0]);
     put('neck', r.neck, skin);
@@ -916,6 +944,18 @@ ${WEAR_GLSL}
   // visage selon ce que fait le joueur : clignements, paroles (lèvres calées sur le texte affiché, sans voix),
   // humeur (joie, colère, tristesse, fermeté), cri de joie, dispute, douleur, effort.
   // Résultat : [paupières, bouche ouverte, colère (sourcils froncés), sourire (négatif : triste)]
+  // regard : vers la cible du joueur (arbitre pendant une contestation), sinon le ballon, sinon la caméra
+  _gaze(pl) {
+    const T = pl.lookW || this._gazeT || this.cam.position;
+    const M = this._mg || (this._mg = new THREE.Matrix4()), v = this._vg || (this._vg = new THREE.Vector3());
+    M.copy(this.rig.head.matrixWorld).invert(); v.copy(T).applyMatrix4(M);
+    const ex = v.x, ey = v.y - .05, ez = v.z, hz = Math.hypot(ex, ez);
+    const h = (hash('g' + (pl.id ?? pl.name ?? pl.num)) % 1000) / 1000, t = this.t || 0;
+    // petites saccades pour que le regard vive
+    const jx = Math.sin(t * 1.3 + h * 17) * Math.sin(t * .7 + h * 5) * .12, jy = Math.sin(t * 1.1 + h * 11) * .06;
+    let gx = ez > -.1 ? Math.atan2(ex, Math.max(ez, .02)) / .75 : Math.sign(ex) * .9, gy = Math.atan2(ey, Math.max(hz, .05)) / .6;
+    return [Math.max(-1, Math.min(1, gx * GAZE_SX + jx)), Math.max(-1, Math.min(1, gy + jy))];
+  }
   _face(pl) {
     const t = this.t || 0, h = (hash('e' + (pl.id ?? pl.name ?? pl.num)) % 1000) / 1000;
     const per = 2.6 + h * 2.4, ph = (t + h * 13.7) % per;
@@ -933,7 +973,10 @@ ${WEAR_GLSL}
       }
     }
     const lineOf = L => { const s = L[Math.floor(h * L.length)]; return lipAt(s, ((t + h * 7) * LIP_CPS) % s.length); };
-    if (a === 'celeb' || a === 'siu') { mouth = .72 + .22 * Math.sin(t * 9 + h * 5); blink = 0; smile = 1; }
+    // il crie (« À moi ! », « Va ! ») : bouche grande ouverte sur les syllabes, sourcils tendus
+    if (pl.yellT && this.m && pl.yellT > this.m.time) { const e = 1 - (pl.yellT - this.m.time); return [0, e < .75 ? .45 + .5 * Math.abs(Math.sin(e * 9)) : .2, .55, 0]; }
+    if (a === 'celeb' || a === 'siu' || a === 'cheer') { mouth = .72 + .22 * Math.sin(t * 9 + h * 5); blink = 0; smile = 1; }
+    else if (a === 'hug' || a === 'bow') { mouth = .35 + .25 * Math.sin(t * 6 + h * 4); smile = 1; }
     else if (a === 'argue' || a === 'protest' || (a === 'pushed' && pl.ti != null && !pl.down)) { mouth = .08 + lineOf(PROTESTS) * .95; grim = .75; smile = -.35; }
     else if (a === 'shove' || a === 'restrain' || a === 'separate') { mouth = .1 + lineOf(PROTESTS) * .7; grim = .6; smile = -.2; }
     else if (a === 'card') { mouth = lineOf(REF_LINES) * .7; grim = .4; }
@@ -965,6 +1008,7 @@ ${WEAR_GLSL}
   setMatch(m) {
     this.m = m;
     this.anim = [];
+    this._tifo(m);
     // maillots
     const shirtTex = (t, k) => {
       const [c, g] = canvas(1024, 512);
@@ -1220,11 +1264,24 @@ ${WEAR_GLSL}
       const a = -Math.PI / 2 + Math.sin(inc.t * .35) * .45, dist = 7 + Math.min(10, rad * 1.2);
       look = W(cx, cy, .9); pos = W(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, 3 + dist * .22); fov = asp < 1 ? 54 : 40;
     } else if (mode === 'replay') {
-      const a = this.t * .18;
-      look = W(bx, by, .8); pos = W(bx + Math.cos(a) * 14, by + Math.sin(a) * 14 - 4, 4.5); fov = 42;
+      // ralenti en plusieurs angles : plan large, derrière le but, gros plan sur le buteur
+      const R = m.replay, gi = m.goalInfo, sgx = gi ? this.m.teams[gi.ti].dir * P.HL : Math.sign(bx || 1) * P.HL;
+      if (R.cam === 'goal') {
+        const s = Math.sign(sgx);
+        look = W(bx, by * .9, .9); pos = W(sgx + s * 6.5, by * .25 + 2.5, 3.1); fov = asp < 1 ? 56 : 44;
+      } else if (R.cam === 'close') {
+        const sc = gi && V.players.find(p => p.id === gi.id && p.ti === gi.ti) || null;
+        const fx = sc ? sc.x : bx, fy = sc ? sc.y : by, d = Math.hypot(sgx - fx, -fy) || 1, ux = (sgx - fx) / d, uy = -fy / d;
+        look = W(fx * .65 + bx * .35, fy * .65 + by * .35, 1.05); pos = W(fx - ux * 3.2 - uy * 2.4, fy - uy * 3.2 + ux * 2.4, 1.45); fov = asp < 1 ? 50 : 36;
+      } else {
+        const a = this.t * .18;
+        look = W(bx, by, .8); pos = W(bx + Math.cos(a) * 14, by + Math.sin(a) * 14 - 4, 4.5); fov = 42;
+      }
     } else if (mode === 'celeb') {
-      const sc = m.players.find(p => p.act === 'celeb') || m.players[0];
-      look = W(sc.x, sc.y, 1.2); pos = W(sc.x - (sc.vx || 1) * .8, sc.y - 9, 3.2); fov = 40;
+      const sc = m.celebBy || m.players.find(p => p.act === 'celeb') || m.players[0];
+      // le groupe se forme : on recule un peu pour avoir tout le monde
+      const grp = m.celebT > 1.9 ? 1 : 0, bw = m.celebGroup === 'bow' ? 1 : 0;
+      look = W(sc.x, sc.y, bw ? 1 : 1.2); pos = W(sc.x - (sc.vx || 1) * .8, sc.y - (bw ? -Math.sign(sc.y || 1) * 8 : 9 + grp * 2), 3.2 + grp * .6 + bw * 1.4); fov = bw ? (asp < 1 ? 60 : 50) : 40;
     } else if (mode === 'fk') {
       // coup franc direct : derrière le ballon, face au but
       const kk = m.sp.kk, gx = kk.gx, dx = gx - bx, dy = kk.ay * .3 - by, dl = Math.hypot(dx, dy) || 1;
@@ -1235,7 +1292,8 @@ ${WEAR_GLSL}
     }
     ({ pos, fov } = this._safeCam(pos, look, fov));
     const k = 1 - Math.pow(mode === 'replay' || mode === 'celeb' ? .02 : .006, dt);
-    if (this._lastMode !== mode) { this.camPos.copy(pos); this.camLook.copy(look); this._lastMode = mode; }
+    const cut = mode === 'replay' ? m.replay.cut : 0;
+    if (this._lastMode !== mode || this._lastCut !== cut) { this.camPos.copy(pos); this.camLook.copy(look); this._lastMode = mode; this._lastCut = cut; }
     this.camPos.lerp(pos, k); this.camLook.lerp(look, k * 1.4);
     this.cam.position.copy(this.camPos);
     if (this.shake > 0) { this.cam.position.x += (Math.random() - .5) * this.shake; this.cam.position.y += (Math.random() - .5) * this.shake; this.shake *= Math.pow(.02, dt); }
@@ -1462,6 +1520,37 @@ ${WEAR_GLSL}
       } else { // poing rageur
         shL = .15; armOut = .25; shR = -2.55 + Math.sin(w * 8) * .28; elbR = -1.2; armOutR = .2; spread = .14; knL = knR = .2; hipsDrop = .06; headNod = -.28; lean = -.08;
       }
+    } else if (act === 'hug') {
+      // accolade : bras autour des épaules des coéquipiers, on se penche dans le groupe et on sautille ensemble
+      const w = this.t * 7 + (pl.slot || 0), e = Math.min(1, pl.actT / .35);
+      shL = shR = -1.4 * e; armOut = .62 * e; elb = -1.05 * e; lean = .28 * e; headNod = .12 * e;
+      r.root.position.y += Math.max(0, Math.sin(w)) * .06 * scale * e; knL = knR = .18 + Math.max(0, -Math.sin(w)) * .12; hipsDrop = .03; spread = .12;
+    } else if (act === 'cheer') {
+      // saut de joie, bras en l'air (synchronisé quand toute l'équipe saute ensemble)
+      const ph = (pl.actT + (this.m?.celebGroup === 'jump' ? 0 : (pl.slot || 0) * .17)) / .62, c = ph % 1, air = c < .25 ? 0 : Math.sin((c - .25) / .75 * Math.PI), crouch = c < .25 ? Math.sin(c / .25 * Math.PI) : 0;
+      r.root.position.y += air * .34 * scale; hipsDrop = .14 * crouch; knL = knR = .55 * crouch + .2 * air; thL = thR = -.3 * crouch - .15 * air;
+      shL = -2.55 - .2 * air; shR = -2.45 - .25 * air; armOut = .42; elb = -.25; headNod = -.22; lean = .06 * crouch;
+    } else if (act === 'bow') {
+      // salut collectif vers la tribune : bras levés, puis on se plie en deux tous ensemble
+      const c = (pl.actT % 1.7) / 1.7, dn = c < .3 ? 0 : c < .55 ? (c - .3) / .25 : c < .8 ? 1 : 1 - (c - .8) / .2, ez = dn * dn * (3 - 2 * dn);
+      lean = 1.05 * ez; headNod = .45 * ez; shL = shR = -2.6 * (1 - ez) + .55 * ez; armOut = .35 + .2 * (1 - ez); elb = -.15; hipsDrop = .06 * ez; knL = knR = .12 * ez;
+    } else if (act === 'claim') {
+      // sortie aérienne : appel accroupi, envol bras tendus au-dessus de la tête, genou levé pour se protéger ; ballon serré à la retombée
+      const t2 = pl.actT || 0, air = t2 > .08 && t2 < .58 ? Math.sin((t2 - .08) / .5 * Math.PI) : 0, crouch = t2 < .08 ? t2 / .08 : t2 > .58 ? Math.max(0, 1 - (t2 - .58) / .2) * .7 : 0;
+      const got = this.m?.ball.owner === pl && this.m?.ball.hands, down = got && t2 > .5 ? Math.min(1, (t2 - .5) / .2) : 0;
+      hipsDrop = .2 * crouch; knL = .6 * crouch + .25 * air; thL = -.3 * crouch - .15 * air; knR = .6 * crouch + 1.5 * air; thR = -.3 * crouch - 1.15 * air;
+      shL = shR = (-1.3 - 1.55 * Math.max(air, t2 < .58 ? .6 : 0)) * (1 - down) - 1.25 * down; elb = -.2 - .5 * down; armOut = .12 - .2 * down; lean = .1 * crouch - .12 * air; headNod = -.35 * air; look = .3;
+    } else if (act === 'gthrow') {
+      // relance à la main : roulée à terre (élan bas, bras qui balaie) ou à bras levé (bras armé derrière la tête puis fouetté)
+      const t2 = pl.actT || 0, wind = Math.min(1, t2 / .3), go = t2 > .3 ? Math.min(1, (t2 - .3) / .18) : 0, rel = t2 > .48 ? Math.max(0, 1 - (t2 - .48) / .22) : 1;
+      if (pl.thrRoll) {
+        hipsDrop = (.15 + .25 * wind) * rel; thL = -.7 * wind * rel; knL = .9 * wind * rel; thR = .35 * wind * rel; knR = .5 * wind * rel; lean = (.2 + .45 * wind) * rel;
+        shR = (1.3 * wind - 2.1 * go) * rel; elbR = -.1; armOutR = .1; shL = -.6 * wind * rel; elb = -.4; armOut = .35; twist = (.35 * wind - .6 * go) * rel;
+      } else {
+        thL = -.45 * wind * rel; knL = .3 * wind * rel; thR = .25 * wind * rel; knR = .25; lean = (-.15 * wind + .45 * go) * rel;
+        shR = (-2.6 * wind + 1.4 * go) * rel; elbR = (-1.5 * wind + 1.4 * go) * rel - .1; armOutR = .25; shL = -1.2 * wind * rel; elb = -.3; armOut = .3; twist = (.5 * wind - .8 * go) * rel;
+      }
+      look = .4;
     } else if (act === 'hold' || (pl.role === 'G' && this.m?.ball.owner === pl && this.m?.ball.hands)) {
       shL = -1.25; shR = -1.25; elb = -.7; armOut = -.1;
     } else if (act === 'sit' || act === 'sitTalk') {
@@ -1513,7 +1602,7 @@ ${WEAR_GLSL}
     if (pl.jockey && !act) { hipsDrop = .1; knL = knR = .5; thL = thL * .5 - .25; thR = thR * .5 - .25; lean = .22; armOut = .4; }
     // il suit le ballon des yeux (le porteur regarde devant lui, un peu vers le sol)
     let hy = 0;
-    const vb = this._vb, celebHead = act === 'celeb' || act === 'siu' || act === 'jump' || act === 'sit' || act === 'sitTalk' || act === 'down' || act === 'walkoff';
+    const vb = this._vb, celebHead = act === 'celeb' || act === 'siu' || act === 'jump' || act === 'hug' || act === 'cheer' || act === 'bow' || act === 'sit' || act === 'sitTalk' || act === 'down' || act === 'walkoff';
     if (vb && look > 0 && !celebHead) {
       const own = this.m?.ball.owner === pl;
       if (own) headNod += .12;
@@ -1566,7 +1655,17 @@ ${WEAR_GLSL}
     drawScreen(this, m, this.flashT > 0 ? (Math.floor(this.t * 2.5) % 2 ? 'BUT !' : ' ') : V.replay ? 'RALENTI' : '');
     for (const f of this.flags) f.rotation.y = Math.sin(this.t * 3 + f.position.x) * .3;
     this._netUpdate(dt);
-    // joueurs
+    if (this.tifo) {
+      // le tifo couvre la tribune au coup d'envoi puis on le roule vers le bas
+      const tf = this.tifo, up = m.phase === 'pre' && m.time < 1 ? 1 : Math.max(0, 1 - Math.max(0, m.time - 14) / 2.5);
+      tf.k += (up - tf.k) * Math.min(1, dt * 3); tf.mesh.visible = tf.k > .01; tf.mesh.scale.y = Math.max(.001, tf.k); tf.mesh.position.y = tf.y0 - (1 - tf.k) * tf.h * .5 * Math.sin(tf.tilt);
+      tf.mesh.position.x = tf.x0 - (1 - tf.k) * tf.h * .5 * Math.cos(tf.tilt) * tf.s;
+    }
+    // joueurs (les yeux suivent le ballon)
+    const gz = this._gazeV || (this._gazeV = new THREE.Vector3());
+    gz.copy(W(V.ball.x, V.ball.y, Math.max(.15, V.ball.z || 0))); this._gazeT = gz;
+    const refW = this._refW || (this._refW = new THREE.Vector3());
+    if (m.refP) refW.copy(W(m.refP.x, m.refP.y, 1.65));
     this.beginParts();
     let bi = 0;
     const blobM = this._bm || (this._bm = new THREE.Matrix4());
@@ -1575,6 +1674,7 @@ ${WEAR_GLSL}
     V.players.forEach((pl, i) => {
       if (pl.sent) return;
       this._pose(pl, i, dt);
+      pl.lookW = m.refP && /^(argue|protest|card|pushed|shove|restrain)$/.test(pl.act) ? refW : null; // on conteste en regardant l'arbitre
       this.putPerson(pl, this.lookOf(pl, m.teams[pl.ti].kit, pl.ti));
       // ombres douces
       const n = this.blobPer;

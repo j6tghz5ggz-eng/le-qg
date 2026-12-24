@@ -752,6 +752,7 @@ function preMatch(g, d, left) {
       const devs = [['auto', 'Auto'], ...input.devices(false)];
       cards += `<div class="card"><h3>Manettes</h3><div class="col">${hs.map((h, k) => `<div class="row"><span style="width:12px;height:12px;border-radius:50%;background:${USER_COLORS[k]}"></span><span class="sp"><b>${esc(h.name)}</b> <span class="xs mut">${h.mode === 'team' ? 'équipe' : 'joueur'} · ${esc(cl(h.ti ? m.a : m.h).short)}</span></span><select data-in="dev" data-arg="${h.i}" aria-label="Commande de ${esc(h.name)}" style="max-width:170px">${devs.map(([v, n]) => `<option value="${v}"${(C.profiles[h.i].dev || DEV_DEF[k]) === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`).join('')}</div><p class="xs mut" style="margin-top:6px">Un clavier se partage à deux : ZQSD à gauche, flèches à droite. Une manette par joueur en plus.</p></div>`;
     }
+    if (K.isDerby(m.h, m.a)) cards = `<div class="card derby"><h3>🔥 ${esc(K.derbyName(C, m.h, m.a))}</h3><p class="sm">Le match que toute la ville attend : tifo géant, tribunes en feu, chants plus forts. Une victoire compte double pour les supporters et le vestiaire, une défaite fera parler toute la semaine.</p></div>` + cards;
     const opp = mu ? (mgrTi ? H : A) : pros[0] ? (pros[0].ti ? H : A) : A;
     const oppBest = opp.xi.slice().sort((a, b) => ovr(b) - ovr(a)).slice(0, 3);
     cards += `<div class="card"><h3>Adversaire à surveiller</h3><div class="list">${oppBest.map(p => `<div class="li" style="padding:5px 8px">${posTag(p.pos)}<span class="sp sm">${esc(K.fullName(p))}</span>${ovrTag(ovr(p))}</div>`).join('')}</div><p class="xs mut" style="margin-top:6px">Système : ${esc(opp.tac.formation)} · ${['', 'défensif', 'équilibré', 'offensif', ''][(opp.tac.mentality || 0) + 2] || 'équilibré'}</p></div>`;
@@ -819,6 +820,7 @@ function simulateG(g, d, pros) {
   finishGroup(g, d, res, null);
 }
 
+const derbyCfg = m => K.isDerby(m.h, m.a) ? { derby: true, derbyName: K.derbyName(C, m.h, m.a) } : {};
 function playG(g, d, pros, hs, st, lone) {
   const m = g.m;
   const H = K.lineupFor(C, m.h), A = K.lineupFor(C, m.a);
@@ -838,7 +840,7 @@ function playG(g, d, pros, hs, st, lone) {
     if (R() < chance) bench.push({ side: h.ti, pid: h.x.p.id, min: 56 + Math.floor(R() * 20), name: h.name });
     else notes.push(`Le coach n'a pas fait entrer ${h.name}.`);
   }
-  const cfg = { home: sideOf(H, kh), away: sideOf(A, ka), users, knockout: !!m.ko };
+  const cfg = { home: sideOf(H, kh), away: sideOf(A, ka), users, knockout: !!m.ko, ...derbyCfg(m) };
   if (mu && st.coach) cfg.coach = { side: mu.club === m.h ? 0 : 1 };
   if (devs) cfg.devs = devs;
   if (!users.length) cfg.control = { mode: 'none' };
@@ -869,7 +871,7 @@ function playLoneSub(g, d, x, H, A, kh, ka) {
   mine.xi[idx] = me;
   mine.bench = mine.bench.filter(p => p.id !== me.id);
   const who = C.profiles.length > 1 ? me.fn + ' est entré' : 'Tu es entré';
-  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'pro', side: ti, proId: me.id }, users: [{ side: ti, mode: 'pro', proId: me.id, name: me.fn }], knockout: !!m.ko, startMinute: sm, startScore: part.score }, {
+  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'pro', side: ti, proId: me.id }, users: [{ side: ti, mode: 'pro', proId: me.id, name: me.fn }], knockout: !!m.ko, startMinute: sm, startScore: part.score, ...derbyCfg(m) }, {
     kind: 'career', meId: me.id,
     onEnd: res => finishGroup(g, d, mergePart(res, part, sm, outP, ti, me.id), `${who} en jeu à la ${sm}e minute.`),
     onQuit: mm => finishGroup(g, d, mergePart(completeRest(mm, m), part, sm, outP, ti, me.id), null)
@@ -918,8 +920,10 @@ async function finishGroup(g, d, res, note) {
     const pr = res.players.find(x => x.id === u.pid && x.min > 0) || null;
     if (pr && res.sim) pr.sim = true;
     const out = K.playerMatchDone(C, pr, res.winner === ti);
+    if (K.isDerby(m.h, m.a)) out.derby = K.derbyDone(C, res.winner === ti, res.winner < 0);
     outs.push({ i, ti, pr, out, lvl0 });
   }
+  if (K.isDerby(m.h, m.a)) for (const o of outs) if (o.mgr) o.derby = K.withProfile(C, o.i, () => K.derbyDone(C, res.winner === o.ti, res.winner < 0));
   K.useProfile(C, k0);
   const winnerName = res.winner === 0 ? cl(m.h).name : res.winner === 1 ? cl(m.a).name : null;
   K.applyResult(C, m, res);
@@ -960,14 +964,41 @@ function postMatch(dn, next, more) {
   const goals = t => res.goals.filter(x => x.ti === t).map(x => `${esc(x.name || name(x.id))} ${x.min}'`).join(', ');
   const rival = new Set(outs.map(o => o.ti)).size > 1;
   const title = rival ? (draw ? 'Match nul' : `Victoire de ${esc(res.winner === 0 ? H.name : A.name)}`) : won ? 'Victoire !' : draw ? 'Match nul' : 'Défaite';
+  const derbyTxt = outs.map(o => o.derby || o.out?.derby).filter(Boolean).slice(0, 2).map(esc).join(' '), iv = interviewOf(dn);
   show(`<div class="page"><div class="top"><h1>${title}</h1></div>
     <div class="hero" style="--c1:${H.c1};--c2:${A.c1}"><div class="shade"></div>
      <p class="c"><span class="chip">${esc(K.compName(C, m.comp))}</span></p>
      <div class="vs"><div>${badge(H, 52)}<br><b>${esc(H.name)}</b><div class="xs">${goals(0)}</div></div><div class="x num">${res.score[0]} - ${res.score[1]}${res.shoot || res.pens ? `<div class="xs">tab ${(res.shoot || res.pens).join('-')}</div>` : ''}</div><div>${badge(A, 52)}<br><b>${esc(A.name)}</b><div class="xs">${goals(1)}</div></div></div>
      ${m.ko && winnerName ? `<p class="c sm">${esc(winnerName)} se qualifie.</p>` : ''}</div>
     ${note ? `<p class="mut" style="margin-top:10px">${esc(note)}</p>` : ''}
-    <div class="grid" style="margin-top:12px">${outs.filter(o => !o.mgr).map(perfCard).join('')}</div>
-    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-act="ok" style="min-width:200px">${more ? 'Match suivant ▶' : 'Résultats de la journée ▶'}</button></div></div>`, { ok: next });
+    ${derbyTxt ? `<p class="sm" style="margin-top:10px">🔥 ${derbyTxt}</p>` : ''}
+    <div class="grid" style="margin-top:12px">${iv ? ivCard(iv) : ''}${outs.filter(o => !o.mgr).map(perfCard).join('')}</div>
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-act="ok" style="min-width:200px">${more ? 'Match suivant ▶' : 'Résultats de la journée ▶'}</button></div></div>`, {
+    ok: next,
+    iv: v => {
+      if (!iv || iv.done) return;
+      const tone = iv.a[+v][1], fb = K.withProfile(C, iv.i, () => K.interviewAnswer(C, tone, iv.x));
+      iv.done = { ans: iv.a[+v][0], fb }; save();
+      const el = document.getElementById('ivCard'); if (el) el.outerHTML = ivCard(iv);
+    }
+  });
+}
+// interview d'après-match : un journaliste tend le micro au premier humain qui a joué (ou au coach)
+function interviewOf(dn) {
+  const { m, res, outs } = dn;
+  if (res.sim || dn.iv === false) return null;
+  if (dn.iv) return dn.iv;
+  const o = outs.find(x => x.mgr) || outs.find(x => x.pr && !x.pr.sim);
+  if (!o) return (dn.iv = false, null);
+  const x = { won: res.winner === o.ti, draw: res.winner < 0, derby: K.isDerby(m.h, m.a), g: o.pr?.g || 0, r: o.pr?.r || 6.5 };
+  const q = K.withProfile(C, o.i, () => K.interviewFor(C, x));
+  const u = C.profiles[o.i];
+  return (dn.iv = { i: o.i, x, ...q, name: u.kind === 'manager' ? u.name : K.fullName(pl(u.pid)) });
+}
+function ivCard(iv) {
+  return `<div class="card" id="ivCard"><h3>🎤 Interview d'après-match</h3><p class="xs mut" style="margin:0 0 6px">${esc(iv.who)}${C.profiles.length > 1 ? ' · à ' + esc(iv.name) : ''}</p><p>« ${esc(iv.q)} »</p>${iv.done
+    ? `<p class="sm" style="margin:8px 0 0"><b>${esc(iv.done.ans)}</b></p><p class="sm mut" style="margin:6px 0 0">${esc(iv.done.fb)}</p>`
+    : `<div class="col" style="gap:6px">${iv.a.map((a, k) => `<button class="btn" data-act="iv" data-arg="${k}" style="justify-content:flex-start;text-align:left;height:auto;padding:9px 12px">${esc(a[0])}</button>`).join('')}</div>`}</div>`;
 }
 
 // fin de journée : tous les résultats, le président, les classements

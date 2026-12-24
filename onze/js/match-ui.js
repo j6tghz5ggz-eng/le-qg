@@ -164,7 +164,8 @@ export async function startMatch(cfg, ctx) {
   const m = new Match(cfg);
   input.setPlayers(cfg.devs || m.users.map((_, i) => i === 0 ? 'auto' : ['kbR', 'pad1', 'pad2', 'pad3'][i - 1]));
   const r = await getRenderer();
-  r.setWeather(cfg.weather || pickWeather()); r.setMatch(m); r.setCamera(camFor(m));
+  const wx = cfg.weather || pickWeather();
+  r.setWeather(wx); audio.setWeather(wx); audio.setDerby(!!cfg.derby); r.setMatch(m); r.setCamera(camFor(m));
   $('#boot').hidden = true;
   G = { m, r, ctx, cfg, paused: false, overlay: false, subT: 0, sayT: 0, t: 0, ended: false };
   G.comm = new Commentator(m, { on: S.comm !== false, subtitle: $('#comm') }); G.comm.mute = !S.sound;
@@ -307,9 +308,33 @@ function fpsMeter(dt, reset) {
   el.classList.toggle('slow', f < 40);
   el.hidden = false; FPS.n = 0; FPS.t = 0;
 }
+// le jeu rame (surtout sur téléphone) : on le dit une fois et on propose d'alléger
+const PW = { n: 0, t: 0, low: 0, asked: false };
+function perfWatch(dt, m) {
+  if (PW.asked || !G.r || m.phase !== 'play' || dt > .25) return;
+  PW.n++; PW.t += dt;
+  if (PW.t < 6) return;
+  const f = PW.n / PW.t, lim = isTouch() ? 25 : 28; PW.n = 0; PW.t = 0;
+  PW.low = f < lim ? PW.low + 1 : 0;
+  if (PW.low < 2) return;
+  if (!G.r || !('autoQ' in G.r)) return; // vue 2D : rien à alléger
+  const r = G.r, q = S.quality === 'auto' ? autoQuality() : S.quality, el = $('#perfTip');
+  if (!el) return;
+  let msg, yes, label;
+  if (r.autoQ === false) { msg = `Ça rame un peu (${Math.round(f)} images/s). Laisser le jeu ajuster la qualité tout seul ?`; label = 'Ajuster'; yes = () => { r.autoQ = true; S.quality = 'auto'; saveSettings(); toast('Qualité automatique : le jeu s\'allège dans quelques secondes.', 2600); }; }
+  else if (q !== 'bas') { msg = `Ça rame encore (${Math.round(f)} images/s). Passer en qualité Basse pour les prochains matchs ?`; label = 'Qualité basse'; yes = () => { S.quality = 'bas'; saveSettings(); toast('Qualité basse dès le prochain match.', 2600); }; }
+  else if (S.gfx === '3d') { msg = `Ton appareil peine en 3D (${Math.round(f)} images/s). Passer en vue 2D, très légère, au prochain match ?`; label = 'Vue 2D'; yes = () => { S.gfx = '2d'; saveSettings(); toast('Vue 2D dès le prochain match.', 2600); }; }
+  else return;
+  PW.asked = true;
+  el.innerHTML = `<span>${esc(msg)}</span><button class="btn sm pri" data-pt="y">${label}</button><button class="btn sm ghost" data-pt="n">Non merci</button>`;
+  el.hidden = false;
+  el.onclick = e => { const b = e.target.closest('[data-pt]'); if (!b) return; if (b.dataset.pt === 'y') yes(); el.hidden = true; };
+  clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 12000);
+}
 function tick(dt) {
   const m = G.m;
   fpsMeter(dt);
+  perfWatch(dt, m);
   const running = !G.paused && !G.overlay && !waitRotate();
   if (running) {
     const sts = input.pollAll();
@@ -448,6 +473,13 @@ function onEvent(e) {
       break;
     }
     case 'whistle': if (e.n === 3) audio.roar(.5, 2); break;
+    case 'yell': {
+      // le gardien crie : petite bulle discrète en haut de l'écran
+      const f = $('#yell'); if (!f) break;
+      f.textContent = `🧤 ${e.name} : « ${e.txt} »`; f.hidden = false; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+      clearTimeout(f._t); f._t = setTimeout(() => { f.hidden = true; }, 1400);
+      break;
+    }
     case 'kickfb': {
       // frappe chronométrée : retour immédiat
       const f = $('#kflash'); f.textContent = e.txt; f.className = 'kflash ' + (e.q === 'parfait' ? 'g' : e.q === 'bien' ? 'y' : 'r'); f.hidden = false;

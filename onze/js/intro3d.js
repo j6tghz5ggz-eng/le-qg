@@ -282,6 +282,7 @@ export class IntroScene {
     for (let i = 0; i < fc.count; i++) { const on = Math.random() < rate ? 1 : fc.array[i * 3] * .55; fc.array[i * 3] = fc.array[i * 3 + 1] = fc.array[i * 3 + 2] = on < .04 ? 0 : on; }
     fc.needsUpdate = true;
     R.beginParts();
+    { const b = this.ball; R._gazeT = b ? (this._gz || (this._gz = new THREE.Vector3())).copy(W(b[0], b[1], Math.max(.15, b[2]))) : null; }
     const blobM = R._bm || (R._bm = new THREE.Matrix4());
     let bi = 0;
     this.nameM.visible = false;

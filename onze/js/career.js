@@ -727,6 +727,70 @@ export function objective(c) {
 }
 export function objText(c) { return objective(c).txt; }
 
+// ---------- derbies ----------
+// chaque club a son rival historique (clubs appariés deux à deux dans leur championnat) ; les deux plus grands forment le Classique
+export function rivalOf(id) { const mm = /^(.*)-(\d+)$/.exec(String(id || '')); return mm ? mm[1] + '-' + (+mm[2] ^ 1) : null; }
+export function isDerby(a, b) { return !!a && !!b && rivalOf(a) === b; }
+export function derbyName(c, a, b) {
+  if (!isDerby(a, b)) return '';
+  const ia = +String(a).split('-').pop(), ib = +String(b).split('-').pop(), ca = C(c, a), cb = C(c, b);
+  return Math.min(ia, ib) === 0 && ca?.div === 1 ? 'Le Classique' : `Derby ${ca?.short || ''}-${cb?.short || ''}`;
+}
+// enjeu : le derby compte double pour les supporters, le vestiaire et le président
+export function derbyDone(c, won, draw) {
+  const u = c.user;
+  if (c.kind === 'manager') {
+    const sq = squad(c, u.club), d = won ? 5 : draw ? 0 : -5;
+    for (const p of sq) p.morale = clamp(p.morale + d, 0, 100);
+    u.conf = clamp(u.conf + (won ? 4 : draw ? 0 : -4), 0, 100);
+    return won ? 'Derby gagné : le président jubile (confiance +4), moral +5.' : draw ? 'Derby nul : personne n\'est content.' : 'Derby perdu : la pilule passe mal (confiance −4, moral −5).';
+  }
+  u.fans = clamp(u.fans + (won ? 4 : draw ? 0 : -2), 0, 100);
+  const p = me(c); if (p) p.morale = clamp((p.morale ?? 70) + (won ? 5 : draw ? 0 : -4), 0, 100);
+  return won ? 'Derby gagné : les supporters t\'adorent (popularité +4).' : draw ? 'Derby nul.' : 'Derby perdu : les supporters râlent (popularité −2).';
+}
+
+// ---------- interview d'après-match ----------
+// question selon le match (résultat, buts, note, derby) ; trois tons de réponse : collectif, sûr de soi, piquant
+export function interviewFor(c, x) {
+  const mgr = c.kind === 'manager', J = ['Léa, Radio Onze', 'Marc, Le Quotidien du Foot', 'Inès, Onze TV', 'Hugo, Tribune Sport'][(c.day + c.season) % 4];
+  let q;
+  if (x.derby && x.won) q = mgr ? 'Vous remportez le derby ! Un message pour les supporters ?' : 'Le derby est pour vous ! Qu\'est-ce que ça représente ?';
+  else if (x.derby && !x.won && !x.draw) q = mgr ? 'Perdre le derby, ça fait mal. Comment l\'expliquez-vous ?' : 'Derby perdu. Comment tu le vis ?';
+  else if (!mgr && x.g >= 2) q = (x.g >= 3 ? 'Un triplé' : 'Un doublé') + ' ce soir ! Tu peux nous raconter ?';
+  else if (!mgr && x.r >= 8) q = 'Énorme match de ta part. C\'est quoi le secret ?';
+  else if (!mgr && x.r < 6) q = 'Soirée compliquée pour toi. Que s\'est-il passé ?';
+  else if (x.won) q = mgr ? 'Belle victoire. Qu\'est-ce qui a fait la différence ?' : 'La victoire au bout. Content ?';
+  else if (x.draw) q = mgr ? 'Un nul : point gagné ou deux points perdus ?' : 'Match nul. Un sentiment mitigé ?';
+  else q = mgr ? 'Défaite ce soir. Qu\'est-ce qui n\'a pas marché ?' : 'La défaite. Qu\'est-ce qui a manqué ?';
+  const res = x.won ? 0 : x.draw ? 1 : 2, pick = L => L[res];
+  const a = mgr ? [
+    [pick(['« Tout le mérite revient aux joueurs, ils ont tout donné. »', '« On reste soudés, ce point peut compter. »', '« Je protège mes joueurs, la responsabilité est collective. »']), 'team'],
+    [pick(['« Le plan a marché, je l\'avais préparé toute la semaine. »', '« J\'assume mes choix, on a été solides. »', '« Je sais ce qu\'il faut corriger, on va se relever. »']), 'self'],
+    [x.won ? '« On ne fait que commencer, les autres sont prévenus. »' : '« L\'arbitrage ce soir, il faudra en parler. »', 'spicy']
+  ] : [
+    [pick(['« C\'est le collectif qui gagne, merci aux coéquipiers. »', '« On a tout donné ensemble, on prend ce point. »', '« On perd ensemble, on se relèvera ensemble. »']), 'team'],
+    [x.won || x.r >= 7.5 ? '« Je savais que j\'allais peser sur ce match. »' : x.r >= 6.8 ? '« J\'ai fait mon match, il a manqué un peu de réussite. »' : '« Je vais travailler, je reviendrai plus fort. »', 'self'],
+    [x.won ? (x.derby ? '« La ville est à nous, ils peuvent le noter. »' : '« Qu\'on me donne le brassard, je suis prêt. »') : x.derby ? '« Ils ont eu de la chance, le prochain derby sera pour nous. »' : '« Certains n\'étaient pas au niveau ce soir. »', 'spicy']
+  ];
+  return { who: J, q, a };
+}
+export function interviewAnswer(c, tone, x) {
+  const u = c.user;
+  if (c.kind === 'manager') {
+    const sq = squad(c, u.club), mor = d => { for (const p of sq) p.morale = clamp(p.morale + d, 0, 100); };
+    if (tone === 'team') { mor(3); return 'Le vestiaire apprécie (moral +3).'; }
+    if (tone === 'self') { u.conf = clamp(u.conf + 2, 0, 100); return 'Le président aime ton assurance (confiance +2).'; }
+    if (x.won) { mor(2); u.conf = clamp(u.conf + 1, 0, 100); return 'La phrase fait la une. Les joueurs sont gonflés à bloc (moral +2).'; }
+    u.conf = clamp(u.conf - 3, 0, 100); return 'La commission de discipline n\'apprécie pas (confiance −3).';
+  }
+  const p = me(c);
+  if (tone === 'team') { u.trust = clamp((u.trust ?? 50) + 3, 0, 100); return 'Le coach et les coéquipiers apprécient (confiance +3).'; }
+  if (tone === 'self') { u.fans = clamp(u.fans + 2, 0, 100); if (p) p.morale = clamp((p.morale ?? 70) + 3, 0, 100); return 'Les supporters aiment ton caractère (popularité +2, moral +3).'; }
+  if (x.won || x.derby) { u.fans = clamp(u.fans + 4, 0, 100); u.trust = clamp((u.trust ?? 50) - 2, 0, 100); return 'Buzz garanti (popularité +4), le coach te trouve un peu excessif (confiance −2).'; }
+  u.trust = clamp((u.trust ?? 50) - 5, 0, 100); return 'Le vestiaire n\'a pas aimé (confiance −5).';
+}
+
 // conférence de presse (choix -> effets)
 export const PRESS = [
   { q: 'On vous dit favori pour ce match. Pression ?', a: [['Nous sommes prêts, on va gagner.', { morale: 4, conf: 1, risk: true }], ['Chaque match est difficile, respect à l\'adversaire.', { morale: 1 }], ['Les favoris, ça n\'existe pas.', { morale: 0, fans: -1 }]] },

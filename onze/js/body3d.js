@@ -376,6 +376,14 @@ const FACE_WARP = `
    float bm = smoothstep(0.537, 0.553, wUv.y) * (1.0 - smoothstep(0.594, 0.614, wUv.y)) * smoothstep(0.095, 0.08, bu);
    float inner = smoothstep(0.082, 0.024, bu);
    wUv.y += (vFace.z * 0.011 - max(-vFace.w, 0.0) * 0.016) * inner * bm;
+ }
+ vec2 eUv = wUv;
+ // regard : l'iris glisse dans l'œil (le contour reste en place)
+ for (int k = 0; k < 2; k++) {
+   float cx = k == 0 ? 0.2012 : 0.2988;
+   vec2 q = vec2((eUv.x - cx) / 0.0275, (eUv.y - 0.5165) / 0.0255);
+   float m = 1.0 - smoothstep(0.62, 0.95, length(q));
+   wUv -= vec2(vGaze.x * 0.0275, vGaze.y * 0.0255) * 0.34 * m;
  }`;
 // expressions (attribut par tête iFace : x = paupières, y = bouche ouverte, z = colère, w = sourire). Coordonnées des yeux et de la
 // bouche dans la texture du visage (512 × 256, u = 0,25 au centre du visage)
@@ -383,7 +391,7 @@ const FACE_FX = `
   float fLid = 0.0;
   #ifdef USE_MAP
   {
-    vec2 fuv = wUv; vec3 fc = vFace.xyz;
+    vec2 fuv = eUv; vec3 fc = vFace.xyz;
     float bl = clamp(max(fc.x, fc.z * 0.45), 0.0, 1.0);
     if (bl > 0.02) for (int k = 0; k < 2; k++) {
       float cx = k == 0 ? 0.2012 : 0.2988;
@@ -408,8 +416,8 @@ const FACE_FX = `
   #endif`;
 export function faceMaterial(mat) {
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 iFace; varying vec4 vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vFace = iFace;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vFace;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 iFace; varying vec4 vFace; attribute vec2 iGaze; varying vec2 vGaze;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vFace = iFace; vGaze = iGaze;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vFace; varying vec2 vGaze;')
       .replace('#include <map_fragment>', '#ifdef USE_MAP\n' + FACE_WARP + '\n vec4 fT = texture2D(map, wUv);\n#else\n vec4 fT = vec4(1.0, 0.0, 0.0, 1.0);\n#endif')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.12, clamp(fT.g * (1.0 - fT.b) + fT.b, 0.0, 1.0));\n roughnessFactor = mix(roughnessFactor, 0.32, (1.0 - fT.a) * 0.6);\n roughnessFactor = mix(roughnessFactor, 0.55, fLid);')
       .replace('#include <lights_fragment_end>', SKIN_SSS)

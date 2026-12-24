@@ -169,7 +169,7 @@ function quickSetup() {
   const card = (cl, k) => `<button class="li${QS.pick === k ? ' sel' : ''}" data-act="pick" data-arg="${k}" style="padding:12px">${badge(cl, 44)}<span class="sp"><span class="xs mut">${k === 'home' ? 'Domicile' : 'Extérieur'}</span><br><b style="font:800 22px var(--fc)">${esc(cl.name)}</b><br><span class="sm">${stars(cl.strength)} <span class="mut">${cl.strength}</span></span></span></button>`;
   show(`<div class="page">${topBar('Match rapide')}
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))">${card(H, 'home')}${card(A, 'away')}</div>
-    <div class="row w" style="margin:12px 0"><button class="btn sm" data-act="swap">⇄ Inverser</button><button class="btn sm" data-act="rand">Tirage au sort</button></div>
+    <div class="row w" style="margin:12px 0"><button class="btn sm" data-act="swap">⇄ Inverser</button><button class="btn sm" data-act="rand">Tirage au sort</button><button class="btn sm" data-act="derby">🔥 Derby</button>${K.isDerby(QS.home, QS.away) ? `<span class="chip" style="background:rgba(255,80,50,.25)">${esc(K.derbyName({ world: w }, QS.home, QS.away))} : tifo et tribunes en feu</span>` : ''}</div>
     <div class="card" style="margin-bottom:12px"><h3>Choisir ${QS.pick === 'home' ? 'l\'équipe à domicile' : 'l\'équipe à l\'extérieur'}</h3>
       <div class="tabs" style="margin:0 0 10px">${LEAGUES.map(l => `<button data-act="lg" data-arg="${l.id}" aria-current="${l.id === QS.lg}">${esc(l.name)}</button>`).join('')}</div>
       <div class="list" style="max-height:300px;overflow:auto">${clubs.map(cl => `<button class="li${cl.id === (QS.pick === 'home' ? QS.home : QS.away) ? ' sel' : ''}" data-act="club" data-arg="${cl.id}">${badge(cl, 28)}<span class="sp">${esc(cl.name)} <span class="xs mut">${cl.div === 2 ? 'D2' : ''}</span></span><span class="sm">${stars(cl.strength)}</span></button>`).join('')}</div></div>
@@ -196,6 +196,7 @@ function quickSetup() {
     prem: v => { QS.players.splice(+v, 1); quickSetup(); },
     pnone: () => { QS.players = []; quickSetup(); },
     ko: v => { QS.ko = v === '1'; quickSetup(); },
+    derby: () => { const r = K.rivalOf(QS.home); if (r && w.clubs[r]) { QS.away = r; quickSetup(); } else toast('Ce club n\'a pas de rival.'); },
     diff: v => { S.diff = +v; saveSettings(); quickSetup(); },
     half: v => { S.half = +v; saveSettings(); quickSetup(); },
     gfx: v => { S.gfx = v; saveSettings(); attractOn = false; stopAttract(); disposeRenderer(); quickSetup(); },
@@ -216,7 +217,8 @@ function playQuick() {
   const [h, a] = pairFor(w, QS.home, QS.away);
   attractOn = false;
   const users = QS.players.map((p, i) => ({ side: p.side, mode: 'team', name: 'J' + (i + 1) }));
-  startMatch({ home: h, away: a, users, control: users.length ? undefined : { mode: 'none' }, devs: QS.players.map(p => p.dev), knockout: QS.ko },
+  const derby = K.isDerby(QS.home, QS.away) ? { derby: true, derbyName: K.derbyName({ world: w }, QS.home, QS.away) } : {};
+  startMatch({ home: h, away: a, users, control: users.length ? undefined : { mode: 'none' }, devs: QS.players.map(p => p.dev), knockout: QS.ko, ...derby },
     { kind: 'quick', onEnd: () => quickSetup(), onQuit: () => quickSetup() });
 }
 

@@ -173,6 +173,11 @@ body:not(.inmatch) .comm{display:none}
 .kpow .kz{position:absolute;left:82%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.55)}
 .kickp .kfb{font-size:12px;font-weight:700;margin-top:6px;min-height:15px;color:#cfe}
 .kickp .kfb.g{color:#45e08a}.kickp .kfb.y{color:#ffe14d}.kickp .kfb.r{color:#ff8d8d}
+.perftip{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:min(560px,92vw);padding:8px 12px;border-radius:12px;background:rgba(8,16,24,.9);border:1px solid rgba(255,255,255,.18);font-size:14px;z-index:30}
+.perftip span{flex:1 1 220px}
+.yell{position:absolute;left:50%;top:17%;transform:translateX(-50%);font:700 15px var(--fs,system-ui);padding:4px 12px;border-radius:999px;background:rgba(10,18,26,.72);border:1px solid rgba(255,255,255,.18);pointer-events:none;white-space:nowrap}
+.yell.on{animation:yellIn .25s ease-out}
+@keyframes yellIn{from{opacity:0;transform:translate(-50%,6px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 .kflash{position:absolute;left:50%;top:30%;transform:translateX(-50%);font:800 22px var(--fc);letter-spacing:.04em;text-transform:uppercase;padding:6px 14px;border-radius:10px;background:rgba(8,20,14,.8);pointer-events:none}
 .kflash.g{color:#45e08a}.kflash.y{color:#ffe14d}.kflash.r{color:#ff8d8d}
 @media (max-width:560px),(max-aspect-ratio:4/5){.kickp{top:calc(var(--sat) + 170px);width:132px}.kball{width:56px;height:56px}}
@@ -343,6 +348,7 @@ body.inlocker .rotate{display:none!important}
 .li.cel .ci{font-size:26px;width:36px;text-align:center}
 .card h4{font:800 15px var(--fc);letter-spacing:.03em;text-transform:uppercase;margin:14px 0 6px;color:var(--acc2)}
 .stylepv{flex:none;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.08),rgba(0,0,0,.15));border-radius:12px;padding:8px 6px}
+.card.derby{border:1px solid rgba(255,90,60,.55);background:linear-gradient(135deg,rgba(255,70,40,.16),rgba(255,180,40,.06))}
 .swatch{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.25);padding:0;cursor:pointer}
 .swatch.sel{border-color:#fff;box-shadow:0 0 0 3px var(--acc)}
 @media (max-width:560px){.stylepv svg{width:90px;height:152px}}
@@ -380,6 +386,8 @@ table.pad{width:100%;border-collapse:collapse}table.pad th{font:700 11px var(--f
     <div class="hint" id="hint" hidden></div>
     <div class="kickp" id="kickp" hidden><div class="kt" id="kT"></div><div class="kball" id="kBall"><i id="kDot"></i></div><div class="ke" id="kE"></div><div class="kpow"><i id="kPow"></i><b class="kz"></b></div><div class="kfb" id="kFb"></div></div>
     <div class="kflash" id="kflash" hidden></div>
+    <div class="yell" id="yell" hidden></div>
+    <div class="perftip" id="perfTip" hidden></div>
     <button class="pausebtn" id="pauseBtn" aria-label="Pause">II</button>
     <div id="shout" hidden></div>
   </div>

@@ -13,7 +13,7 @@ const SONGS = [
    [5, .75, 'o'], [4, .25, 'e'], [2, 1, 'a'], [2, .5, 'o'], [4, .5, 'e'], [0, 2, 'a']]
 ];
 export class Audio {
-  constructor() { this.on = true; this.ctx = null; this.home = 0; this.active = false; }
+  constructor() { this.on = true; this.ctx = null; this.home = 0; this.active = false; this.weather = 'clair'; this.derby = 0; this.wx = null; }
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { }); return; }
     try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) { return; }
@@ -51,14 +51,68 @@ export class Audio {
     this.crowdBp = mur.bp;
     this.level = .12;
     this.mood = { ten: 0, dan: 0 }; this.nextChant = 12 + Math.random() * 10; this.song = null; this.chatT = 0;
+    if (this.weather) this.setWeather(this.weather);
   }
   setOn(v) { this.on = v; if (this.master) this.master.gain.value = v ? .8 : 0; }
   ambience(active) {
     this.active = active;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.crowdG.gain.setTargetAtTime(active ? this.level : 0, t, .4);
+    this.crowdG.gain.setTargetAtTime(active ? this.level * (1 + this.derby * .3) : 0, t, .4);
+    if (this.wx) this.wx.g.gain.setTargetAtTime(active ? 1 : 0, t, .6);
     if (!active) this._stopSong();
+  }
+  // derby : public plus bruyant, chants plus fréquents
+  setDerby(on) { this.derby = on ? 1 : 0; if (this.ctx && this.active) this.crowdG.gain.setTargetAtTime(this.level * (1 + this.derby * .3), this.ctx.currentTime, .4); }
+  // météo : pluie (crépitement aigu et gouttes), vent (souffle grave par rafales) ; la neige étouffe tout
+  setWeather(w) {
+    this.weather = w;
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    if (this.wx) { const o = this.wx; o.g.gain.setTargetAtTime(0, t, .4); setTimeout(() => o.srcs.forEach(s => { try { s.stop(); } catch (_) { } }), 1500); this.wx = null; }
+    const g = c.createGain(); g.gain.value = 0; g.connect(this.master);
+    const srcs = [], loop = (buf, type, f, q, vol) => {
+      const s = c.createBufferSource(); s.buffer = buf; s.loop = true;
+      const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const gg = c.createGain(); gg.gain.value = vol;
+      s.connect(fl); fl.connect(gg); gg.connect(g); s.start(0, Math.random()); srcs.push(s); return { fl, gg };
+    };
+    const wind = loop(this.noise, 'lowpass', w === 'neige' ? 260 : 380, .6, w === 'pluie' ? .5 : w === 'neige' ? .55 : .16);
+    if (w === 'pluie' && !this.white2) { const l = c.sampleRate * 2, b = c.createBuffer(1, l, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < l; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < .002 ? 3 : 1); this.white2 = b; }
+    const rain = w === 'pluie' ? loop(this.white2, 'highpass', 2600, .5, .07) : null;
+    if (rain) loop(this.white2, 'bandpass', 6500, .8, .05);
+    this.wx = { g, srcs, wind, rain, gust: 0 };
+    if (this.active) g.gain.setTargetAtTime(1, t, .8);
+  }
+  // rebond du ballon (plus mat sur terrain détrempé)
+  bounce(v = 4) {
+    if (!this.ctx || !this.on) return;
+    const c = this.ctx, t = c.currentTime, vol = Math.min(.32, .05 + v * .022);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(62, t + .09);
+    this._env(o, .003, vol, .1); o.start(t); o.stop(t + .16);
+    const n = c.createBufferSource(); n.buffer = this.white;
+    const f = c.createBiquadFilter(); f.type = this.weather === 'pluie' ? 'highpass' : 'lowpass'; f.frequency.value = this.weather === 'pluie' ? 1800 : 900;
+    n.connect(f); this._env(f, .002, vol * (this.weather === 'pluie' ? .9 : .5), this.weather === 'pluie' ? .16 : .05); n.start(t); n.stop(t + .2);
+  }
+  // un cri sur le terrain : une voix rauque, une syllabe par mot, sans paroles
+  yell(txt = '') {
+    if (!this.ctx || !this.on) return;
+    const c = this.ctx, n = Math.min(3, Math.max(1, txt.split(/\s+/).filter(Boolean).length));
+    for (let i = 0; i < n; i++) {
+      const t = c.currentTime + i * .2, o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(190 + Math.random() * 30, t); o.frequency.linearRampToValueAtTime(150, t + .17);
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = i === n - 1 ? 750 : 520; f.Q.value = 3;
+      const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.09, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .18);
+      o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + .2);
+    }
+  }
+  // le ballon dans les filets
+  net() {
+    if (!this.ctx || !this.on) return;
+    const c = this.ctx, t = c.currentTime, n = c.createBufferSource(); n.buffer = this.noise; n.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(600, t + .5);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .03); g.gain.exponentialRampToValueAtTime(.001, t + .6);
+    n.connect(f); f.connect(g); g.connect(this.master); n.start(t); n.stop(t + .7);
+    for (let i = 0; i < 4; i++) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 180 + i * 47; const tt = t + .05 + i * .06; const gg = c.createGain(); gg.gain.setValueAtTime(0, tt); gg.gain.linearRampToValueAtTime(.025, tt + .005); gg.gain.exponentialRampToValueAtTime(.0005, tt + .05); o.connect(gg); gg.connect(this.master); o.start(tt); o.stop(tt + .07); }
   }
   _env(node, a, peak, dec, dest) {
     const g = this.ctx.createGain(), t = this.ctx.currentTime;
@@ -83,7 +137,14 @@ export class Audio {
     const M = this.mood, k = 1 - Math.exp(-dt * 2.2);
     M.ten += (ten - M.ten) * k; M.dan += (dan - M.dan) * k;
     const L = this.L;
-    L.mur.g.gain.setTargetAtTime(1 + M.ten * .4 + M.dan * .25, t, .3);
+    // le score : on gagne, ça pousse ; on perd, le stade se tait (et siffle si c'est lourd en fin de match)
+    const away = m.teams[1 - this.home], diff = Math.max(-3, Math.min(3, (home.score || 0) - (away.score || 0))), min = m.minute ? m.minute() : 0, late = min > 75 ? 1 : 0;
+    const sk = 1 + (diff > 0 ? diff * .08 + late * .1 : diff * .1 - (diff <= -2 ? late * .15 : 0)) + this.derby * .25;
+    M.sk = sk; M.diff = diff;
+    L.mur.g.gain.setTargetAtTime((1 + M.ten * .4 + M.dan * .25) * sk, t, .3);
+    if (diff <= -2 && late && m.phase === 'play') { this.jeerT = (this.jeerT ?? 12) - dt; if (this.jeerT <= 0) { this.jeerT = 16 + Math.random() * 14; this.whistles(1.3, .45); } }
+    // vent : rafales lentes
+    if (this.wx) { const W = this.wx; W.gust -= dt; if (W.gust <= 0) { W.gust = 1.5 + Math.random() * 4; W.wind.gg.gain.setTargetAtTime((this.weather === 'clair' ? .1 : .35) + Math.random() * (this.weather === 'clair' ? .12 : .45), t, 1.2); W.wind.fl.frequency.setTargetAtTime(260 + Math.random() * 260, t, 1.5); } }
     L.mur.bp.frequency.setTargetAtTime(450 + M.dan * 120, t, .5);
     L.swell.g.gain.setTargetAtTime(Math.pow(M.ten, 1.4) * 1.6, t, .25);
     L.swell.bp.frequency.setTargetAtTime(520 + M.ten * 520, t, .4);
@@ -93,6 +154,7 @@ export class Audio {
     // chants et rythmes quand le jeu est calme
     if (!this.song) {
       this.nextChant -= dt * (m.phase === 'play' ? 1 : .5);
+      this.nextChant -= dt * ((M.diff > 0 ? M.diff * .35 : M.diff * .2) + this.derby * .6) * (m.phase === 'play' ? 1 : .5);
       if (this.nextChant <= 0 && M.ten < .4 && M.dan < .4) { this.nextChant = 30 + Math.random() * 35; Math.random() < .6 ? this.chant() : this.clapChant(); }
     } else if (t > this.song.end) this.song = null;
   }
@@ -268,8 +330,17 @@ export class Audio {
     const H = this.home, crowd = this.crowdBus && this.active;
     switch (e.type) {
       case 'kick': this.kick(e.pow || 10); break;
-      case 'whistle': this.whistle(e.n || 1); if (crowd && e.n === 3) this.applause(3.5, .2); break;
+      case 'whistle': this.whistle(e.n || 1);
+        if (crowd && e.n === 3) {
+          // fin du match : ovation, applaudissements polis ou sifflets selon le résultat
+          const d = this.mood?.diff || 0;
+          if (d > 0) { this.applause(5, .26); this.roar(.8, 3); } else if (d === 0) this.applause(3, .17); else { this.boo(2.2); this.whistles(2, .7); }
+        }
+        break;
+      case 'bounce': if (e.v > 2.2) this.bounce(e.v); break;
+      case 'yell': this.yell(e.txt); break;
       case 'goal':
+        this.net();
         if (e.so) { this.roar(.8, 2); break; }
         this._stopSong();
         if (e.ti === H || e.ti === undefined) {

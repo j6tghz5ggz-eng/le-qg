@@ -196,7 +196,7 @@ export class LockerScene {
     const ti = this.spec.ti, kit = this.spec.team.kit;
     const blobM = R._bm || (R._bm = new THREE.Matrix4());
     let bi = 0;
-    R.beginParts();
+    R.beginParts(); R._gazeT = null; // dans le vestiaire, on regarde le coach (la caméra)
     const all = [...this.people, this.coach];
     all.forEach((pl, i) => {
       if (pl.act === 'sit' && this.talkId === pl.id) pl.act = 'sitTalk';

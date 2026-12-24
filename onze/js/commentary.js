@@ -20,6 +20,7 @@ const mine = new Set(); // phrases du commentateur en cours (pour ne couper que 
 // {n} joueur, {t} équipe, {o} équipe adverse, {s} score, {g} gardien, {k} vitesse
 const L = {
   kickoff: ['Coup d\'envoi ! {t} contre {o}, c\'est parti.', 'Le ballon roule, on y va entre {t} et {o} !', 'C\'est parti ! Belle ambiance pour ce {t} contre {o}.'],
+  kickoffD: ['Coup d\'envoi de ce derby ! {t} contre {o}, toute la ville retient son souffle.', 'Le tifo est magnifique, les tribunes tremblent : le derby est lancé !', 'C\'est LE match de l\'année ici : {t} contre {o}, c\'est parti !'],
   kickoff2: ['Reprise de la seconde période.', 'C\'est reparti pour quarante-cinq minutes !', 'Le ballon est remis en jeu pour la deuxième mi-temps.'],
   goal: ['BUT ! {n} ! {s}', 'Et c\'est au fond ! {n} trouve le chemin des filets ! {s}', 'BUUUT ! Quelle réalisation de {n} ! {s}', '{n} ne tremble pas, et c\'est le but ! {s}', 'Le stade explose ! {n} ! {s}'],
   goalHead: ['Coup de tête de {n}, et but ! {s}', 'Une tête imparable de {n} ! {s}', '{n} s\'élève plus haut que tout le monde, but ! {s}'],
@@ -185,7 +186,7 @@ export class Commentator {
       case 'offside': this.line('offside', {}, 1, 4); break;
       case 'setpiece': {
         const v = this._vars(e.ti);
-        if (e.kind === 'kickoff') { if (this.kickHalf !== m.half) { this.kickHalf = m.half; this.line(m.half > 1 ? 'kickoff2' : 'kickoff', this._vars(0), 2); } }
+        if (e.kind === 'kickoff') { if (this.kickHalf !== m.half) { this.kickHalf = m.half; this.line(m.half > 1 ? 'kickoff2' : m.cfg?.derby ? 'kickoffD' : 'kickoff', this._vars(0), 2); } }
         else if (e.kind === 'corner') this.line('corner', v, 1, 4);
         else if (e.kind === 'penalty') this.line('penalty', v, 2);
         else if (e.kind === 'freekick') {
