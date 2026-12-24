@@ -34,7 +34,10 @@ const TRIM = {
   sleeve: 'float tm = step(vObjP.y, -0.145);',
   shorts: 'float tm = max(step(0.95, abs(vObjN.x)) * step(vObjP.y, 0.07), step(0.082, vObjP.y));',
   shin: 'float tm = max(step(-0.075, vObjP.y) * step(vObjP.y, -0.05), step(-0.035, vObjP.y) * step(vObjP.y, -0.018));',
-  sleg: 'float tm = step(0.95, abs(vObjN.x)) * step(-0.19, vObjP.y);'
+  sleg: 'float tm = step(0.95, abs(vObjN.x)) * step(-0.19, vObjP.y);',
+  sockLo: 'float tm = step(-0.205, vObjP.y);',
+  sockHi: 'float tm = max(step(-0.375, vObjP.y) * step(vObjP.y, -0.36), step(-0.345, vObjP.y));',
+  boot: 'float tm = step(vObjP.z, -0.036) * step(-0.036, vObjP.y);'
 };
 
 // éclairage de contour (couleur selon l'ambiance) et option peau / liseré

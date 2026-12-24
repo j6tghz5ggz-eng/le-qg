@@ -1,5 +1,6 @@
 // Onze : logique des carrières (joueur et manager). Saisons, calendrier, coupes, simulation rapide,
 // mercato, contrats, progression, centre de formation, finances, conseil d'administration, récompenses.
+import { BOOT_MODELS, BOOT_COLORS, TUCKS, FITS, SOCKS } from './kitstyle.js';
 import {
   R, rng, clamp, buildWorld, makePlayer, bestEleven, ovr, ovrAt, valueOf, wageOf, FORMATIONS, LINE, posGroup,
   LEAGUES, CUPS, TRAITS, TRAITS_BY_POS, ATTRS, numberSquad, pickNat, setNextId, nextId, defaultTactics, blankStats, fmtM, colorDist, hexLum
@@ -828,6 +829,15 @@ export function celebLock(c, k) {
   return '';
 }
 export function setCeleb(c, k) { if (celebLock(c, k)) return false; me(c).celeb = k; return true; }
+// style du joueur (crampons, maillot, chaussettes) et courses d'élan sur coups de pied arrêtés
+const STYLE_OK = { boot: v => BOOT_MODELS[v], bc: v => v >= 0 && v < BOOT_COLORS.length, ba: v => v >= 0 && v < BOOT_COLORS.length, tuck: v => TUCKS[v], fit: v => FITS[v], socks: v => SOCKS[v] };
+export function setStyle(c, k, v) {
+  if (!STYLE_OK[k]) return false;
+  if (k === 'bc' || k === 'ba') v = +v;
+  if (!STYLE_OK[k](v)) return false;
+  const p = me(c); p.style = { ...(p.style || {}), [k]: v }; return true;
+}
+export function setRun(c, kind, key) { const p = me(c); if (kind === 'pen') p.penRun = key; else p.fkRun = key; return true; }
 // numéro de maillot : s'il est pris, les deux joueurs échangent
 export function setNumber(c, n) {
   n = Math.round(+n); if (!(n >= 1 && n <= 99)) return false;

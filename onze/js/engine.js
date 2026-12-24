@@ -2465,7 +2465,7 @@ export class Match {
     R.on = true; R.frames = Math.min(R.n, 200); R.f = 0; R.speed = .6;
     R.start = (R.head - R.frames + 300) % 300;
     this.phase = 'replay';
-    this.rv = { ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, rx: 0, ry: 0 }, players: this.players.map(p => ({ ti: p.ti, num: p.num, role: p.role, skin: p.skin, hair: p.hair, h: p.h, sent: p.sent, name: p.name, x: 0, y: 0, z: 0, face: 0, spd: 0, act: '', actT: 0, actDir: 0, actH: 0, ctrl: false })) };
+    this.rv = { ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, rx: 0, ry: 0 }, players: this.players.map(p => ({ id: p.id, p: p.p, ti: p.ti, num: p.num, role: p.role, skin: p.skin, hair: p.hair, h: p.h, sent: p.sent, name: p.name, x: 0, y: 0, z: 0, face: 0, spd: 0, act: '', actT: 0, actDir: 0, actH: 0, ctrl: false })) };
     this.emit('replay');
   }
   skipReplay() { if (this.phase === 'replay') this._endReplay(); }

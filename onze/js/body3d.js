@@ -123,13 +123,20 @@ export function bodyGeos(detail = 1) {
   const S = detail > 1 ? 22 : detail < 1 ? 10 : 16; // segments autour
   const G = {};
   // torse : taille, poitrine, épaules larges, encolure
-  G.torso = lathe(curve([[.168, -.3], [.16, -.2], [.155, -.13], [.166, -.02], [.19, .1], [.202, .18], [.196, .232], [.155, .266], [.085, .282], [.07, .285]], 16), S + 4, .6, .92, { y: .2, v: .9 });
+  // deux versions : maillot rentré (l'élastique du short passe par-dessus) ou sorti (il tombe sur le short)
+  G.torso = lathe(curve([[.145, -.335], [.147, -.29], [.151, -.21], [.155, -.13], [.166, -.02], [.19, .1], [.202, .18], [.196, .232], [.155, .266], [.085, .282], [.07, .285]], 18), S + 4, .6, .92, { y: .2, v: .9 });
+  G.torsoU = lathe(curve([[.223, -.41], [.214, -.36], [.193, -.29], [.17, -.22], [.16, -.15], [.166, -.02], [.19, .1], [.202, .18], [.196, .232], [.155, .266], [.085, .282], [.07, .285]], 18), S + 4, .6, .92, { y: .2, v: .9 });
   // short : ceinture et bassin (les jambes du short suivent les cuisses)
   G.shorts = lathe(curve([[.142, .1], [.156, .06], [.18, .0], [.19, -.05], [.17, -.085]], 8), S, .64);
   G.shortLeg = lathe([[.101, -.205], [.104, -.17], [.106, -.05], [.1, .04], [.075, .07]], S - 4, .92);
   // cuisse (genou à -0,46) et mollet en chaussette (cheville à -0,44)
   G.thigh = lathe(curve([[.058, -.47], [.066, -.38], [.083, -.22], [.09, -.1], [.086, .0], [.06, .035]], 10), S - 4, .95);
   G.shin = lathe(curve([[.04, -.445], [.042, -.36], [.058, -.2], [.068, -.12], [.062, -.04], [.058, .01], [.045, .03]], 10), S - 4, .95);
+  // chaussettes basses (roulées à mi-mollet) et hautes (par-dessus le genou, sur la cuisse)
+  G.sockLo = lathe(curve([[.044, -.447], [.046, -.36], [.06, -.24], [.066, -.205], [.07, -.185], [.069, -.165], [.063, -.155]], 9), S - 4, .95);
+  G.sockHi = lathe(curve([[.061, -.49], [.064, -.46], [.069, -.41], [.075, -.36], [.078, -.34], [.076, -.325], [.068, -.318]], 8), S - 4, .95);
+  // col chaussette des crampons montants
+  G.collar = lathe(curve([[.05, -.005], [.052, .03], [.049, .07], [.046, .095], [.043, .102]], 5), S - 6, .95);
   // bras : manche courte, bras nu, avant-bras, main
   G.sleeve = lathe(curve([[.063, -.17], [.065, -.12], [.065, -.05], [.058, -.008], [.038, .014], [.0, .022]], 8), S - 4, .92);
   G.uarm = lathe(curve([[.047, -.31], [.052, -.24], [.057, -.14], [.058, -.09], [.045, -.06]], 7), S - 6);

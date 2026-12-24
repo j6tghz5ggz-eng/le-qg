@@ -8,6 +8,30 @@ import {
 import { S, $, esc, fr1, modal, closeModal, toast, badge, posTag, ovrTag, bar, stars, seg, setActs, confirmBox } from './ui-kit.js';
 import { startMatch, tacticsHTML, tacticsActs, input } from './match-ui.js';
 import { USER_COLORS } from './input.js';
+import { BOOT_MODELS, BOOT_COLORS, TUCKS, FITS, SOCKS, SOCK_RULE, TUCK_RULE, styleOf, bootLook } from './kitstyle.js';
+import { PEN_RUNS, FK_RUNS } from './kicks.js';
+import { SKINS } from './data.js';
+
+// aperçu 2D du style choisi, aux couleurs du club
+function styleSvg(st, kit, skin) {
+  const f = FITS[st.fit], w = f.x * (st.fit === 'ample' ? 1.04 : 1), b = bootLook(st), sk = skin;
+  const cx = 60, sh = 27 * w, wa = (st.fit === 'moulant' ? 19 : st.fit === 'ample' ? 25 : 22), hem = st.tuck === 'libre' ? 112 : 101, hw = st.tuck === 'libre' ? wa + 4 : wa - 1;
+  const shirt = `<path d="M${cx - sh} 44 Q${cx} 36 ${cx + sh} 44 L${cx + wa + 1} 78 L${cx + hw} ${hem} L${cx - hw} ${hem} L${cx - wa - 1} 78 Z" fill="${kit.s}" stroke="rgba(0,0,0,.25)"/>`
+    + `<path d="M${cx - sh} 44 l-${10 * f.sl} ${20 * f.sly} l${8 * f.sl} 4 l4 -12 Z M${cx + sh} 44 l${10 * f.sl} ${20 * f.sly} l-${8 * f.sl} 4 l-4 -12 Z" fill="${kit.s}" stroke="${kit.s2}" stroke-width="1.5"/>`
+    + `<path d="M${cx - 6} 40 L${cx} 47 L${cx + 6} 40" fill="none" stroke="${kit.s2}" stroke-width="2"/>`;
+  const shorts = `<path d="M${cx - 23} 100 L${cx + 23} 100 L${cx + 26} 132 L${cx + 3} 132 L${cx} 118 L${cx - 3} 132 L${cx - 26} 132 Z" fill="${kit.sh}" stroke="rgba(0,0,0,.25)"/><rect x="${cx - 23}" y="99" width="46" height="4" fill="${kit.s2}" opacity=".8"/>`;
+  const arms = `<rect x="${cx - sh - 12}" y="64" width="8" height="34" rx="4" fill="${sk}"/><rect x="${cx + sh + 4}" y="64" width="8" height="34" rx="4" fill="${sk}"/>`;
+  let legs = '';
+  for (const x of [cx - 14, cx + 6]) {
+    legs += `<rect x="${x}" y="130" width="9" height="56" rx="4" fill="${sk}"/>`;
+    const top = st.socks === 'haut' ? 140 : st.socks === 'bas' ? 170 : 153;
+    legs += `<rect x="${x - .5}" y="${top}" width="10" height="${188 - top}" rx="3" fill="${kit.so}"/><rect x="${x - .5}" y="${top}" width="10" height="${st.socks === 'bas' ? 4 : 3}" fill="${kit.s2}"/>`;
+    if (b.collar) legs += `<rect x="${x - .5}" y="180" width="10" height="9" rx="2" fill="${b.c}"/>`;
+    legs += `<path d="M${x - 2} 188 h12 q8 0 10 6 v3 h-22 Z" fill="${b.c}" stroke="rgba(0,0,0,.3)"/><rect x="${x - 2}" y="188" width="4" height="8" fill="${b.a}"/><rect x="${x - 2}" y="196" width="22" height="2.5" fill="${b.sole}"/>`;
+  }
+  const body = st.tuck === 'libre' ? shorts + shirt : shirt + shorts;
+  return `<svg viewBox="0 0 120 202" width="120" height="202" aria-hidden="true"><circle cx="${cx}" cy="22" r="13" fill="${sk}"/><rect x="${cx - 5}" y="32" width="10" height="9" fill="${sk}"/>${arms}${legs}${body}</svg>`;
+}
 
 let C = null, HOME = null, TAB = 'home';
 const SUB = { sq: 'pos', mk: 'search', f: { pos: 'tous', maxAge: 40, minOvr: 0, budget: true, lg: 'tous', q: '' }, comp: null, sel: null };
@@ -414,6 +438,21 @@ const TABS = {
     const starRow = (k, label) => { const v = p[k] || 1, cst = K.starCost(v); return `<div class="attr"><span>${label}</span><span class="v stars5">${'★'.repeat(v)}<span class="mut">${'★'.repeat(5 - v)}</span></span><button class="btn sm" data-act="star" data-arg="${k}" ${v < 5 && u.sp >= cst ? '' : 'disabled'}>${v < 5 ? '+★ · ' + cst : 'Max'}</button></div>`; };
     const cur = p.celeb || '';
     const form = (u.form || []).slice(-6);
+    const sty = styleOf({ id: p.id, p: { style: p.style } });
+    const club = cl(K.clubOf(C)), kit = club ? K.kitFor(club, false) : { s: '#2a6cff', sh: '#ffffff', so: '#2a6cff', s2: '#ffffff' };
+    const chip = (k, v, n, d) => `<button class="li cel${sty[k] === v ? ' sel' : ''}" data-act="sty" data-arg="${k}:${v}"><span class="sp"><b>${esc(n)}</b><br><span class="xs mut">${esc(d)}</span></span>${sty[k] === v ? '<span class="chip ok">Choisi</span>' : ''}</button>`;
+    const sw = (k) => `<div class="row w" style="gap:6px">${BOOT_COLORS.map(([n, c], i) => `<button class="swatch${sty[k] === i ? ' sel' : ''}" data-act="sty" data-arg="${k}:${i}" title="${esc(n)}" aria-label="${esc(n)}" style="background:${c}"></button>`).join('')}</div>`;
+    const runList = (tbl, kind, curK) => `<div class="celebs">${Object.entries(tbl).map(([k, e]) => `<button class="li cel${curK === k ? ' sel' : ''}" data-act="run" data-arg="${kind}:${k}"><span class="sp"><b>${esc(e.n)}</b><br><span class="xs mut">${esc(e.d)}</span></span>${curK === k ? '<span class="chip ok">Choisie</span>' : ''}</button>`).join('')}</div>`;
+    const styleCard = `<div class="card"><h3>Ton style</h3><p class="xs mut" style="margin-top:-4px">Ce que ton joueur porte sur le terrain en 3D. Marques et modèles inventés.</p>
+         <div class="row" style="align-items:flex-start;gap:14px"><div class="stylepv">${styleSvg(sty, kit, SKINS[p.skin ?? 1] || SKINS[1])}</div><div class="sp">
+         <h4>Crampons</h4><div class="celebs">${Object.entries(BOOT_MODELS).map(([k, e]) => chip('boot', k, e.n, e.d)).join('')}</div>
+         <p class="xs mut" style="margin:8px 0 4px">Couleur</p>${sw('bc')}<p class="xs mut" style="margin:8px 0 4px">Talon</p>${sw('ba')}</div></div>
+         <h4>Maillot</h4><div class="celebs">${Object.entries(TUCKS).map(([k, e]) => chip('tuck', k, e.n, e.d)).join('')}</div><p class="xs mut" style="margin:4px 0 0">${esc(TUCK_RULE)}</p>
+         <h4>Coupe du maillot</h4><div class="celebs">${Object.entries(FITS).map(([k, e]) => chip('fit', k, e.n, e.d)).join('')}</div>
+         <h4>Chaussettes</h4><div class="celebs">${Object.entries(SOCKS).map(([k, e]) => chip('socks', k, e.n, e.d)).join('')}</div><p class="xs mut" style="margin:4px 0 0">${esc(SOCK_RULE)}</p></div>
+       <div class="card"><h3>Courses d'élan</h3><p class="xs mut" style="margin-top:-4px">Ton geste avant de frapper. Il change un peu la puissance ou la précision.</p>
+         <h4>Penalty</h4>${runList(PEN_RUNS, 'pen', PEN_RUNS[p.penRun] ? p.penRun : 'classique')}
+         <h4>Coup franc direct</h4>${runList(FK_RUNS, 'fk', FK_RUNS[p.fkRun] ? p.fkRun : 'classique')}</div>`;
     return {
       html: `<div class="grid">
        <div class="card"><div class="row"><div><b style="font:800 64px/1 var(--fc);color:var(--acc2)">${ovr(p)}</b><div class="pos ${g}" style="display:inline-block">${p.pos}</div></div><div class="sp"><b style="font:800 26px/1 var(--fc)">${esc(K.fullName(p))}</b><div class="sm mut">${esc(NAT[p.nat] || p.nat)} · ${p.age} ans · pied ${p.foot === 'G' ? 'gauche' : 'droit'} · ${p.h} cm</div><div class="sm">Gestes ${'★'.repeat(p.sm)} · Mauvais pied ${'★'.repeat(p.wf)}</div></div></div>
@@ -430,6 +469,7 @@ const TABS = {
          ${u.lvl < 3 ? '<p class="sm mut">Débloqués au niveau 3.</p>' : `<p class="xs mut">Nouveau style : ${tc} points.</p><div class="list">${avail.map(t => `<div class="li"><span class="sp"><b>${esc(TRAITS[t].n)}</b><br><span class="xs mut">${esc(TRAITS[t].d)}</span></span><button class="btn sm" data-act="trait" data-arg="${t}" ${u.sp >= tc ? '' : 'disabled'}>Acheter</button></div>`).join('')}</div>`}</div>
        <div class="card"><h3>Ta célébration</h3><p class="xs mut" style="margin-top:-4px">Ton joueur la fait en 3D quand il marque.</p>
          <div class="celebs">${Object.entries(K.CELEBS).map(([k, e]) => { const lock = K.celebLock(C, k); return `<button class="li cel${cur === k ? ' sel' : ''}" data-act="celeb" data-arg="${k}" ${lock ? 'disabled' : ''}><span class="ci">${e.i}</span><span class="sp"><b>${esc(e.n)}</b><br><span class="xs mut">${lock ? '🔒 ' + esc(lock) : esc(e.d)}</span></span>${cur === k ? '<span class="chip ok">Choisie</span>' : ''}</button>`; }).join('')}</div></div>
+       ${styleCard}
       </div>`,
       acts: {
         attr: k => { if (K.spendAttr(C, k)) rerender(); },
@@ -437,6 +477,8 @@ const TABS = {
         plus: async t => { if (K.upgradeTrait(C, t)) { toast(TRAITS[t].n + ' passe en version + !'); await save(); rerender(); } },
         star: async k => { if (K.buyStar(C, k)) { toast(k === 'sm' ? 'Gestes techniques : une étoile de plus !' : 'Mauvais pied : une étoile de plus !'); await save(); rerender(); } },
         celeb: async k => { if (K.setCeleb(C, k)) { toast('Célébration : ' + K.CELEBS[k].n); await save(); rerender(); } },
+        sty: async a => { const [k, v] = a.split(':'); if (K.setStyle(C, k, v)) { await save(); rerender(); } },
+        run: async a => { const [kind, k] = a.split(':'); const T = kind === 'pen' ? PEN_RUNS : FK_RUNS; if (!T[k]) return; K.setRun(C, kind, k); toast((kind === 'pen' ? 'Penalty' : 'Coup franc') + ' : ' + T[k].n); await save(); rerender(); },
         num: () => { },
         setNum: async () => { const v = +($('#screen input[data-in=num]')?.value || 0); const r = K.setNumber(C, v); if (!r) { toast(v === 1 ? 'Le n° 1 est réservé aux gardiens.' : 'Choisis un numéro entre 1 et 99.'); return; } toast(r === true ? 'Tu portes désormais le n° ' + v + '.' : `Tu prends le n° ${v} ; ${r.fn} ${r.ln} récupère ton ancien numéro.`, 3600); await save(); rerender(); }
       }

@@ -10,6 +10,7 @@ import { buildStadium, drawScreen, dressBench, STAND, standTop } from './stadium
 import { FX, ballTexture } from './fx3d.js';
 import { fabricNormal, patchLook, addTrim } from './look3d.js';
 import { WEAR_GLSL, GrassShells, CLOUD_GLSL, lightBeams } from './turf3d.js';
+import { styleOf, bootLook, FITS } from './kitstyle.js';
 import { bodyGeos, hairGeo, hairMaterial, skinMaterial, HAIR_STYLES, faceTexture, faceMaterial, hairTexture, bootColor, hairStyle, hasBeard, mergeGeos } from './body3d.js';
 import { LIP_CPS, lipText, lipAt, MOODS, PROTESTS, REF_LINES } from './lips.js';
 
@@ -147,6 +148,7 @@ function fanGeometry(lv, hiC) {
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   return geo;
 }
+const REF_STYLE = { tuck: 'rentre', fit: 'normal', socks: 'moyen', boot: 'cuir', bc: 0, ba: 0 };
 export class Renderer3D {
   constructor(cv, opts = {}) {
     this.cv = cv;
@@ -773,6 +775,7 @@ ${WEAR_GLSL}
     const kitM = o => M({ roughness: .66, ...o });
     this.parts = {
       torso0: mk(G.torso, kitM({ color: '#fff' }), 26), torso1: mk(G.torso, kitM({ color: '#fff' }), 26), torsoG: mk(G.torso, kitM({ color: '#fff' }), 8),
+      calf: mk(G.shin, skinM, N * 2), sockLo: mk(G.sockLo, kitM({ roughness: .8 }), N * 2), sockHi: mk(G.sockHi, kitM({ roughness: .8 }), N * 2), collar: mk(G.collar, M({ roughness: .55 }), N * 2),
       sleeve: mk(G.sleeve, kitM(), N * 2), shorts: mk(G.shorts, kitM(), N), sleg: mk(G.shortLeg, kitM(), N * 2),
       thigh: mk(G.thigh, skinM, N * 2), shin: mk(G.shin, kitM({ roughness: .8 }), N * 2),
       boot: mk(G.boot, M({ roughness: .35 }), N * 2), sole: mk(G.sole, M({ roughness: .6 }), N * 2),
@@ -782,22 +785,25 @@ ${WEAR_GLSL}
       name0: mk(nameG, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .35 }), 26, false), name1: mk(nameG, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .35 }), 26, false)
     };
     HAIR_STYLES.forEach((st, i) => { this.parts['hair' + i] = mk(hairGeo(st), hairM, N); });
+    // maillots sortis : même matière que les maillots rentrés (même texture de club)
+    for (const k of ['0', '1', 'G']) this.parts['torsoU' + k] = mk(G.torsoU, this.parts['torso' + k].material, k === 'G' ? 8 : 26);
     // tissu, liserés, contour lumineux et peau
     const P_ = this.parts, fab = std ? fabricNormal() : null;
     const fabric = (m, rx, ry) => { if (!fab) return; const t = fab.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); m.normalMap = t; m.normalScale = new THREE.Vector2(.55, .55); };
     for (const k of ['torso0', 'torso1', 'torsoG']) { fabric(P_[k].material, 7, 3); patchLook(P_[k].material, this); }
     this.trimA = {};
-    for (const [k, rx, ry] of [['sleeve', 3, 1.2], ['shorts', 5, 1], ['sleg', 3, 1.5], ['shin', 2, 3]]) {
+    for (const [k, rx, ry] of [['sleeve', 3, 1.2], ['shorts', 5, 1], ['sleg', 3, 1.5], ['shin', 2, 3], ['sockLo', 2, 1.6], ['sockHi', 2, 1.2]]) {
       fabric(P_[k].material, rx, ry); patchLook(P_[k].material, this, { trim: k }); this.trimA[k] = addTrim(P_[k], P_[k].instanceMatrix.count);
     }
     patchLook(skinM, this, { skin: true }); patchLook(headM, this, { skin: true, key: 'h' }); patchLook(headBM, this, { skin: true, key: 'hb' });
     // expressions par tête : paupières, bouche, grimace
     this.faceA = {};
     for (const k of ['head', 'headB']) { const im = this.parts[k]; im.geometry = im.geometry.clone(); this.faceA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 4), 4); im.geometry.setAttribute('iFace', this.faceA[k]); }
-    for (const k of ['boot', 'glove', 'sole']) patchLook(P_[k].material, this);
+    for (const k of ['glove', 'sole', 'collar']) patchLook(P_[k].material, this);
+    patchLook(P_.boot.material, this, { trim: 'boot' }); this.trimA.boot = addTrim(P_.boot, P_.boot.instanceMatrix.count);
     patchLook(hairM, this);
     const white = new THREE.Color('#ffffff');
-    for (const k in this.parts) if (!/^(num|name|torso[01])/.test(k)) this.parts[k].setColorAt(0, white);
+    for (const k in this.parts) if (!/^(num|name|torsoU?[01])/.test(k)) this.parts[k].setColorAt(0, white);
     // gabarit articulé (une seule structure réutilisée pour chaque joueur)
     const O = () => new THREE.Object3D();
     const r = this.rig = { root: O(), hips: O(), torsoP: O(), torso: O(), neck: O(), head: O(), hair: O(), num: O(), name: O(), shL: O(), shR: O(), elL: O(), elR: O(), uaL: O(), uaR: O(), faL: O(), faR: O(), hipL: O(), hipR: O(), knL: O(), knR: O(), thL: O(), thR: O(), shnL: O(), shnR: O(), anL: O(), anR: O(), btL: O(), btR: O(), shorts: O(), ball: O() };
@@ -835,17 +841,18 @@ ${WEAR_GLSL}
     if (this.trimA) for (const k in this.trimA) this.trimA[k].needsUpdate = true;
     if (this.faceA) for (const k in this.faceA) this.faceA[k].needsUpdate = true;
   }
-  _put(key, obj, c, trim) {
+  _put(key, obj, c, trim) { return this._putM(key, obj.matrixWorld, c, trim); }
+  _putM(key, mat, c, trim) {
     const im = this.parts[key], i = this._cnt[key]++;
     if (i >= im.instanceMatrix.count) return i;
-    im.setMatrixAt(i, obj.matrixWorld);
+    im.setMatrixAt(i, mat);
     const col = this._col || (this._col = new THREE.Color());
     if (c) { col.set(c); im.setColorAt(i, col); }
     const ta = this.trimA && this.trimA[key];
     if (ta) { col.set(trim || c || '#ffffff'); ta.setXYZ(i, col.r, col.g, col.b); }
     return i;
   }
-  // tenue d'un joueur d'après le maillot de son équipe
+  // tenue d'un joueur d'après le maillot de son équipe (le style vient de styleOf)
   lookOf(pl, kit, ti) {
     const gk = pl.role === 'G';
     const shirt = gk ? kit.gk : kit.s, shorts = gk ? kit.gk2 || '#222' : kit.sh, socks = gk ? kit.gk : kit.so || kit.s;
@@ -858,20 +865,43 @@ ${WEAR_GLSL}
   putPerson(pl, L) {
     const r = this.rig, put = (k, o, c, t) => this._put(k, o, c, t);
     const skin = SKINS[pl.skin] || SKINS[1];
-    put(L.torso, r.torso, L.torso === 'torsoG' ? L.shirt : null);
+    // style : maillot rentré ou sorti, coupe, chaussettes, crampons
+    const st = L.style || styleOf(pl), fit = FITS[st.fit] || FITS.normal, suit = !!L.trousers;
+    const tk = st.tuck === 'libre' && !suit ? L.torso.replace('torso', 'torsoU') : L.torso;
+    const M1 = this._m1 || (this._m1 = new THREE.Matrix4()), M2 = this._m2 || (this._m2 = new THREE.Matrix4()), M3 = this._m3 || (this._m3 = new THREE.Matrix4());
+    const fitted = fit !== FITS.normal && !suit;
+    if (fitted) {
+      // coupe : on élargit ou on resserre le maillot dans son propre repère (numéro et nom suivent)
+      M1.makeScale(fit.x, 1, fit.z); M2.copy(r.torso.matrixWorld).multiply(M1);
+      M3.copy(M2).multiply(M1.copy(r.torso.matrixWorld).invert());
+      this._putM(tk, M2, /G$/.test(tk) ? L.shirt : null);
+    } else put(tk, r.torso, /G$/.test(tk) ? L.shirt : null);
     if (L.num != null && L.ti != null) {
-      const ni = put('num' + L.ti, r.num); if (this._numA[L.ti]) this._numA[L.ti].array[ni] = L.num % 100;
-      if (pl.name && this.nameTex) { const nj = put('name' + L.ti, r.name); if (this._nameA[L.ti]) this._nameA[L.ti].array[nj] = this._nameSlot(L.ti, pl); }
+      const ni = fitted ? this._putM('num' + L.ti, M1.copy(M3).multiply(r.num.matrixWorld)) : put('num' + L.ti, r.num); if (this._numA[L.ti]) this._numA[L.ti].array[ni] = L.num % 100;
+      if (pl.name && this.nameTex) { const nj = fitted ? this._putM('name' + L.ti, M1.copy(M3).multiply(r.name.matrixWorld)) : put('name' + L.ti, r.name); if (this._nameA[L.ti]) this._nameA[L.ti].array[nj] = this._nameSlot(L.ti, pl); }
     }
     put('shorts', r.shorts, L.shorts, L.shortsTrim || L.shorts); put('sleg', r.hipL, L.trousers || L.shorts, L.trousers || L.shortsTrim); put('sleg', r.hipR, L.trousers || L.shorts, L.trousers || L.shortsTrim);
     const legC = L.trousers || skin;
     put('thigh', r.hipL, legC); put('thigh', r.hipR, legC);
-    put('shin', r.knL, L.trousers || L.socks, L.trousers || L.sockTrim); put('shin', r.knR, L.trousers || L.socks, L.trousers || L.sockTrim);
-    const bc = L.boots || bootColor(pl);
-    put('boot', r.anL, bc); put('boot', r.anR, bc);
-    const sc = L.boots ? '#222' : hexLum(bc) > .6 ? '#d0d0d0' : '#f0f0f0';
+    if (suit) { put('shin', r.knL, L.trousers, L.trousers); put('shin', r.knR, L.trousers, L.trousers); }
+    else if (st.socks === 'bas') {
+      // chaussettes baissées : mollet nu au-dessus, revers à mi-mollet
+      put('calf', r.knL, skin); put('calf', r.knR, skin);
+      put('sockLo', r.knL, L.socks, L.sockTrim); put('sockLo', r.knR, L.socks, L.sockTrim);
+    } else if (st.socks === 'haut') {
+      put('shin', r.knL, L.socks, L.socks); put('shin', r.knR, L.socks, L.socks);
+      put('sockHi', r.hipL, L.socks, L.sockTrim); put('sockHi', r.hipR, L.socks, L.sockTrim);
+    } else { put('shin', r.knL, L.socks, L.sockTrim); put('shin', r.knR, L.socks, L.sockTrim); }
+    let bc, ba, sc, col = false;
+    if (L.boots) { bc = ba = L.boots; sc = '#222'; }
+    else { const b = bootLook(st); bc = b.c; ba = b.a; sc = b.sole; col = b.collar; }
+    put('boot', r.anL, bc, ba); put('boot', r.anR, bc, ba);
     put('sole', r.anL, sc); put('sole', r.anR, sc);
-    put('sleeve', r.shL, L.shirt, L.long ? L.shirt : L.trim); put('sleeve', r.shR, L.shirt, L.long ? L.shirt : L.trim);
+    if (col) { put('collar', r.anL, bc); put('collar', r.anR, bc); }
+    if (fit !== FITS.normal && !L.long) {
+      M1.makeScale(fit.sl, fit.sly, fit.sl);
+      this._putM('sleeve', M2.copy(r.shL.matrixWorld).multiply(M1), L.shirt, L.trim); this._putM('sleeve', M2.copy(r.shR.matrixWorld).multiply(M1), L.shirt, L.trim);
+    } else { put('sleeve', r.shL, L.shirt, L.long ? L.shirt : L.trim); put('sleeve', r.shR, L.shirt, L.long ? L.shirt : L.trim); }
     const armC = L.long ? L.shirt : skin;
     put('uarm', r.shL, armC); put('uarm', r.shR, armC);
     put('farm', r.elL, armC); put('farm', r.elR, armC);
@@ -1561,7 +1591,7 @@ ${WEAR_GLSL}
     this.cardM.visible = false;
     if (rf && !V.replay) {
       this._pose(rf, 22, dt);
-      this.putPerson(rf, { torso: 'torsoG', shirt: '#16181c', shorts: '#0e0f12', socks: '#0e0f12', boots: '#111' });
+      this.putPerson(rf, { torso: 'torsoG', shirt: '#16181c', shorts: '#0e0f12', socks: '#0e0f12', boots: '#111', style: REF_STYLE });
       blobM.makeScale(1.1, 1, 1.1); blobM.setPosition(rf.x, .015, -rf.y); this.blobs.setMatrixAt(bi++, blobM);
       if (rf.card) {
         // le carton, tenu bien haut au bout du bras
