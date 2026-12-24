@@ -149,7 +149,7 @@ function fanGeometry(lv, hiC) {
 export class Renderer3D {
   constructor(cv, opts = {}) {
     this.cv = cv;
-    this.q = QUALITY[opts.quality] || QUALITY.moyen;
+    this.q = QUALITY[opts.quality] || QUALITY.moyen; this.qName = QUALITY[opts.quality] ? opts.quality : 'moyen';
     this.qname = opts.quality || 'moyen';
     this.amb = AMB[opts.ambiance] || AMB.nuit;
     this.camMode = opts.camera || 'tv';
@@ -755,6 +755,9 @@ ${WEAR_GLSL}
       fabric(P_[k].material, rx, ry); patchLook(P_[k].material, this, { trim: k }); this.trimA[k] = addTrim(P_[k], P_[k].instanceMatrix.count);
     }
     patchLook(skinM, this, { skin: true }); patchLook(headM, this, { skin: true, key: 'h' }); patchLook(headBM, this, { skin: true, key: 'hb' });
+    // expressions par tête : paupières, bouche, grimace
+    this.faceA = {};
+    for (const k of ['head', 'headB']) { const im = this.parts[k]; im.geometry = im.geometry.clone(); this.faceA[k] = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 3), 3); im.geometry.setAttribute('iFace', this.faceA[k]); }
     for (const k of ['boot', 'glove', 'sole']) patchLook(P_[k].material, this);
     patchLook(hairM, this);
     const white = new THREE.Color('#ffffff');
@@ -794,6 +797,7 @@ ${WEAR_GLSL}
     for (const k in P_) { P_[k].count = c[k]; P_[k].instanceMatrix.needsUpdate = true; if (P_[k].instanceColor) P_[k].instanceColor.needsUpdate = true; }
     for (const a of [...(this._numA || []), ...(this._nameA || [])]) if (a) a.needsUpdate = true;
     if (this.trimA) for (const k in this.trimA) this.trimA[k].needsUpdate = true;
+    if (this.faceA) for (const k in this.faceA) this.faceA[k].needsUpdate = true;
   }
   _put(key, obj, c, trim) {
     const im = this.parts[key], i = this._cnt[key]++;
@@ -837,10 +841,25 @@ ${WEAR_GLSL}
     put('farm', r.elL, armC); put('farm', r.elR, armC);
     if (L.gloves) { put('glove', r.handL, L.gloves); put('glove', r.hand, L.gloves); }
     else { put('hand', r.handL, skin); put('hand', r.hand, skin); }
-    put(hasBeard(pl) ? 'headB' : 'head', r.head, skin);
+    const hk = hasBeard(pl) ? 'headB' : 'head', hi = put(hk, r.head, skin), fa = this.faceA && this.faceA[hk];
+    if (fa && hi < fa.count) { const f = this._face(pl); fa.setXYZ(hi, f[0], f[1], f[2]); }
     const hs = hairStyle(pl);
     if (hs >= 0) put('hair' + hs, r.head, HAIRS[pl.hair] || HAIRS[0]);
     put('neck', r.neck, skin);
+  }
+  // visage selon ce que fait le joueur : clignements, cri de joie, dispute, douleur, effort
+  _face(pl) {
+    const t = this.t || 0, h = (hash('e' + (pl.id ?? pl.name ?? pl.num)) % 1000) / 1000;
+    const per = 2.6 + h * 2.4, ph = (t + h * 13.7) % per;
+    let blink = ph < .14 ? Math.sin(ph / .14 * Math.PI) : 0, mouth = 0, grim = 0;
+    const a = pl.act, talk = Math.abs(Math.sin(t * 13 + h * 40)) * .55 + Math.abs(Math.sin(t * 7.3 + h * 9)) * .3;
+    if (a === 'celeb' || a === 'siu') { mouth = .72 + .22 * Math.sin(t * 9 + h * 5); blink = 0; }
+    else if (a === 'argue' || a === 'protest' || a === 'shove' || a === 'restrain' || a === 'separate' || a === 'pushed' && pl.ti != null && !pl.down) { mouth = .12 + talk * .6; grim = .55; }
+    else if (a === 'talk' || a === 'card') mouth = talk * .5;
+    else if (a === 'down' || a === 'fall' || a === 'sit') { grim = 1; mouth = .28 + .08 * Math.sin(t * 3 + h); blink = Math.max(blink, .55); }
+    else if (a === 'kick' || a === 'volley' || a === 'tackle' || a === 'slide' || a === 'header' || a === 'jump' || a === 'dive') { mouth = .32; grim = .35; }
+    else if ((pl.spd ?? Math.hypot(pl.vx || 0, pl.vy || 0)) > 6.3) mouth = .2;
+    return [blink, mouth, grim];
   }
   _nameSlot(ti, pl) {
     const mp = this.nameSlots[ti], key = pl.id ?? pl.name;
@@ -1508,15 +1527,24 @@ ${WEAR_GLSL}
     const v = W(x, y, z).project(this.cam);
     return { x: (v.x + 1) / 2 * this.cv.clientWidth, y: (1 - v.y) / 2 * this.cv.clientHeight, on: v.z < 1 };
   }
+  // qualité automatique : on mesure ~2,5 s d'images (en ignorant les à-coups isolés : chargement, onglet en arrière-plan),
+  // puis on baisse la netteté, les effets, la fréquence des ombres ; on remonte la netteté quand tout est fluide
   _perf(dt) {
+    if (this.shadowEvery > 1) { this._shF = (this._shF || 0) + 1; if (this._shF % this.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true; }
     if (!this.autoQ) return;
+    if (dt > .2) return;
     this.fps.push(dt);
     if (this.fps.length < 150) return;
-    const avg = this.fps.reduce((a, b) => a + b, 0) / this.fps.length; this.fps = [];
-    const pr = this.renderer.getPixelRatio();
-    if (avg > 1 / 30 && pr <= .8 && this.post) { this.post.dispose(); this.post = null; } // trop lent : on coupe les effets
-    else if (avg > 1 / 42 && pr > .8) { this.renderer.setPixelRatio(Math.max(.75, pr - .25)); this.resize(); }
-    else if (avg < 1 / 58 && pr < Math.min(window.devicePixelRatio || 1, this.q.dpr)) { this.renderer.setPixelRatio(Math.min(this.q.dpr, pr + .25)); this.resize(); }
+    const s = this.fps.sort((a, b) => a - b), avg = s.slice(0, Math.floor(s.length * .95)).reduce((a, b) => a + b, 0) / Math.floor(s.length * .95); this.fps = [];
+    const pr = this.renderer.getPixelRatio(), r = this.renderer;
+    if (avg > 1 / 30 && pr <= .8 && this.post) { this.post.dispose(); this.post = null; this.perfStep = 'sans effets'; } // trop lent : on coupe les effets
+    else if (avg > 1 / 30 && pr <= .8 && r.shadowMap.enabled && !(this.shadowEvery > 1)) { r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true; this.shadowEvery = 4; this.perfStep = 'ombres allégées'; }
+    else if (avg > 1 / 42 && pr > .8) { r.setPixelRatio(Math.max(.75, pr - .25)); this.resize(); }
+    else if (avg < 1 / 58 && pr < Math.min(window.devicePixelRatio || 1, this.q.dpr)) { r.setPixelRatio(Math.min(this.q.dpr, pr + .25)); this.resize(); }
+  }
+  perfInfo() {
+    const n = { bas: 'Basse', moyen: 'Moyenne', eleve: 'Haute' }[this.qName] || this.qName || '';
+    return n + (this.autoQ ? ' auto' : '') + ' · ×' + (+this.renderer.getPixelRatio().toFixed(2)) + (this.perfStep ? ' · ' + this.perfStep : '');
   }
   resize() {
     const w = this.cv.clientWidth, h = this.cv.clientHeight;

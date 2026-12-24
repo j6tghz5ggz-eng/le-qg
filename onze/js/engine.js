@@ -1436,7 +1436,7 @@ export class Match {
     const inBox = Math.abs(gx - pl.x) < P.BOXD && Math.abs(pl.y) < P.BOXW / 2;
     let sig = (.012 + (1 - skill / 100) * .07) * this._errMul(pl);
     sig *= 1 + Math.max(0, power - .78) * 1.8;
-    sig *= 1 + d / 70;
+    sig *= 1 + d / 45; // de loin, on cadre beaucoup moins
     if (finesse) sig *= tv(pl, 'finesse', .62, .82);
     if (inBox) sig *= tv(pl, 'renard', .78, 1);
     if (setPiece) sig *= tv(pl, 'coupfranc', .7, 1);
@@ -1491,13 +1491,18 @@ export class Match {
     if (onTarget) { shooter.s.sot++; this.teams[shooter.ti].st.sot++; }
     const tHit = hit * .05;
     const react = clamp(.24 - gk.A.gb * .0012, .09, .25) * (this.teams[gk.ti].hasUser ? 1 : this.teams[gk.ti].ai.gk ?? this.teams[gk.ti].ai.err);
-    const dist = hyp(iy - gk.y, Math.max(0, iz - 1.2) * .8);
-    const dive = 3.6 + gk.A.gb * .05 + (tv(gk, 'chat', .6, 0));
+    // un vrai plongeon couvre 3 m environ en 0,7 s : un tir bien placé dans un coin bat le gardien.
+    // À ras de terre loin du corps, il faut descendre : c'est plus long qu'un ballon à hauteur des mains
+    const lat = Math.abs(iy - gk.y), low = iz < .45 && lat > 1.4 ? .35 : 0;
+    const dist = hyp(lat, Math.max(0, iz - 1.2) * .8) + low;
+    const dive = 3.05 + gk.A.gb * .03 + (tv(gk, 'chat', .5, 0));
     const reach = .9 + dive * Math.max(0, tHit - react);
     const speed = hyp(this.ball.vx, this.ball.vy);
     let p = 0;
     if (onTarget || Math.abs(ly) < P.GW / 2 + .8) {
-      if (dist <= reach) p = clamp(.97 - Math.pow(dist / reach, 2) * .45 - Math.max(0, speed - 24) * .012 + (gk.A.gb - 70) * .004, .05, .98);
+      // marge du gardien : de loin il a le temps d'arriver, de près le moindre écart suffit
+      const spare = reach - dist;
+      if (spare >= 0) p = clamp((1 - Math.exp(-spare / .45)) * .98 - Math.max(0, speed - 22) * .012 + (gk.A.gb - 70) * .005, 0, .97);
       else p = 0;
     }
     const will = this.r() < p;
@@ -1903,6 +1908,8 @@ export class Match {
     const lofted = b.lk && b.lk.pl && (b.lk.type === 'lob' || (b.lk.type === 'cross' && b.lk.kind !== 'cut')) && this.time - b.lk.t < .16 && b.vz > 2;
     for (const pl of this.players) {
       if (pl.sent || pl.cd > 0 || pl.act === 'dive' && pl !== sv?.gk || pl.act === 'fall') continue;
+      // tir qui bat le gardien : il ne le touche pas (sauf s'il n'y avait aucun arrêt à faire)
+      if (sv && sv.gk === pl && !sv.will && !sv.done && sv.onTarget) continue;
       // un coéquipier s'écarte d'une frappe qui part au but (il ne la coupe pas)
       if (ownShot && pl.ti === b.lk.pl.ti) continue;
       // un ballon levé passe au-dessus du joueur qui presse (sauf s'il est collé, pied tendu)
@@ -1910,7 +1917,9 @@ export class Match {
       const d = hyp(pl.x - b.x, pl.y - b.y);
       const isGk = pl.role === 'G' && this._inOwnBox(pl, b.x, b.y);
       const maxZ = isGk ? 2.7 : 2.4;
-      const reach = isGk && b.z > .5 ? 1.2 : .75 + (pl.ctrl && this.chase ? (this.diff.hReach ?? .1) * (this.chase > 1 ? 1 : .55) : 0);
+      let reach = isGk && b.z > .5 ? 1.2 : .75 + (pl.ctrl && this.chase ? (this.diff.hReach ?? .1) * (this.chase > 1 ? 1 : .55) : 0);
+      // une frappe puissante ne se contre qu'avec le corps ou la jambe dans sa trajectoire
+      if (!isGk && ownShot && pl.ti !== b.lk.pl.ti) reach = Math.min(reach, .5);
       if (d < reach && b.z < maxZ && d < bd) { bd = d; best = pl; }
     }
     if (!best) return;
@@ -2042,7 +2051,7 @@ export class Match {
       const t = this.teams[pl.ti];
       t.st.off++;
       this.whistle();
-      this.emit('offside'); this.say('Hors-jeu de ' + pl.name + '.');
+      this.emit('offside', { ti: pl.ti }); this.say('Hors-jeu de ' + pl.name + '.');
       b.off = null;
       this._stop('freekick', 1 - pl.ti, pl.x, pl.y);
       return true;
@@ -2107,7 +2116,7 @@ export class Match {
     if (dogso && this.r() < (slide ? .55 : .3) * Math.min(1, R)) card = 'red';
     else if (dogso || this.r() < Math.min(.9, (slide ? (behind ? .45 : why === 'retard' ? .3 : .14) : (behind ? .18 : why === 'retard' ? .15 : .03)) * R * cr)) card = 'yellow';
     else if (slide && behind && this.r() < .03 * R) card = 'red';
-    this.emit('foul', { off: off.name });
+    this.emit('foul', { off: off.name, ti: off.ti });
     this.say(why === 'dos' ? off.name + ' arrive dans le dos de ' + vic.name + ' : faute.'
       : why === 'retard' ? off.name + ' arrive en retard sur ' + vic.name + ' : faute.'
       : why === 'masque' ? off.name + ' passe à travers ' + vic.name + ' pour chercher le ballon : faute.'

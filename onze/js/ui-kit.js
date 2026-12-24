@@ -11,7 +11,7 @@ export const fr1 = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR', { mini
 // ---------- réglages ----------
 // aide pour aller au ballon : anciens réglages oui/non -> niveaux 0, 1, 2
 export const chaseLevel = v => v === false ? 0 : v === true || v == null ? 1 : +v;
-const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', meteo: 'auto', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, chase: 2, cv: 2, ref: 1, scenes: true, brawls: 1, refTalk: true, replays: true, sound: true, touch: 'auto', ui: 'auto', shouts: 'on', coachVoice: true, comm: true, locker: 'always', htTalk: 0, intro: true, seen: false };
+const DEF = { gfx: '3d', quality: 'auto', amb: 'nuit', meteo: 'auto', cam: 'auto', half: 4, diff: 3, dv: 2, assist: 1, autoSwitch: true, chase: 2, cv: 2, ref: 1, scenes: true, brawls: 1, refTalk: true, replays: true, sound: true, touch: 'auto', ui: 'auto', shouts: 'on', coachVoice: true, comm: true, fps: false, locker: 'always', htTalk: 0, intro: true, seen: false };
 export const S = (() => {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('onze.settings') || '{}') || {}; } catch (_) { }

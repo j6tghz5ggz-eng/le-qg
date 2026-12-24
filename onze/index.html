@@ -159,6 +159,9 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
 .comm{position:absolute;bottom:calc(var(--sab, 0px) + 14px);left:50%;transform:translateX(-50%);max-width:min(620px,62vw);color:#fff;font-weight:600;font-size:14px;line-height:1.3;text-align:center;padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.42);opacity:0;transition:opacity .3s;pointer-events:none;text-shadow:0 1px 2px #000}
 .comm.on{opacity:.92}
 body:not(.inmatch) .comm{display:none}
+.fpsm{position:absolute;top:calc(var(--sat) + 56px);right:calc(var(--sar) + 10px);font:700 12px var(--fc);color:#dff5e8;background:rgba(0,0,0,.5);padding:3px 7px;border-radius:6px;pointer-events:none;white-space:nowrap}
+.fpsm.slow{color:#ffb38a}
+@media (max-width:560px),(max-aspect-ratio:4/5){.fpsm{top:calc(var(--sat) + 136px)}}
 .say.goal{border-left-color:var(--acc);font:800 22px var(--fc);font-style:italic}
 .goalfx{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 .goalfx b{font:800 clamp(70px,18vw,170px)/1 var(--fc);font-style:italic;color:#fff;text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 0 #000;transform:scale(.6);opacity:0}
@@ -349,6 +352,7 @@ table.pad{width:100%;border-collapse:collapse}table.pad th{font:700 11px var(--f
     <div class="bug"><div class="tm"><i id="hC"></i><span class="hb" id="hB"></span><span id="hN">DOM</span></div><div class="sc num" id="hS">0 - 0</div><div class="tm"><span id="aN">EXT</span><span class="hb" id="aB"></span><i id="aC"></i></div><div class="clk num" id="hT">00:00</div></div>
     <div class="say" id="say"></div>
     <div class="comm" id="comm"></div>
+    <div class="fpsm num" id="fpsm" hidden></div>
     <div class="goalfx" id="goalfx"><b>BUT !</b></div>
     <div class="rep" id="rep" hidden>RALENTI</div>
     <div class="cardfx" id="cardfx" hidden><div class="cds"><i class="cd y"></i><i class="cd r"></i></div><div class="ctx"><b id="cardT"></b><span id="cardN"></span></div></div>

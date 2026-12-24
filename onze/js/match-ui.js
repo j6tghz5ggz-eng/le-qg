@@ -144,7 +144,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && G &
 // ctx : { kind: 'quick' | 'career', title, onEnd(result, match), onQuit(match), userTi }
 export async function startMatch(cfg, ctx) {
   attract = null;
-  audio.init(); audio.setOn(S.sound);
+  audio.init(); audio.setOn(S.sound); audio.home = 0; // le public soutient l'équipe qui reçoit
+  fpsMeter(0, true);
   closeModal();
   const scr = $('#screen'); scr.innerHTML = ''; scr.hidden = true; scr.className = '';
   $('#boot').hidden = false; $('#boot').querySelector('p').textContent = 'Entrée des joueurs…';
@@ -291,8 +292,22 @@ const PLAY_PH = new Set(['play', 'setpiece', 'shootout', 'pre']);
 // téléphone à la verticale : le match attend que l'écran soit tourné (sauf choix « jouer à la verticale »)
 const portraitMQ = matchMedia('(orientation: portrait) and (pointer: coarse)');
 const waitRotate = () => portraitMQ.matches && !document.body.classList.contains('vok');
+// compteur d'images : moyenne sur une demi-seconde, qualité 3D en cours et netteté (rapport de pixels)
+const FPS = { n: 0, t: 0, el: null };
+function fpsMeter(dt, reset) {
+  const el = FPS.el || (FPS.el = $('#fpsm'));
+  if (!el) return;
+  if (!S.fps || reset) { el.hidden = !S.fps; FPS.n = 0; FPS.t = 0; if (!S.fps) return; }
+  FPS.n++; FPS.t += dt;
+  if (FPS.t < .5) return;
+  const f = Math.round(FPS.n / FPS.t), r = G && G.r, info = r && r.perfInfo ? r.perfInfo() : null;
+  el.textContent = f + ' i/s' + (info ? ' · ' + info : '');
+  el.classList.toggle('slow', f < 40);
+  el.hidden = false; FPS.n = 0; FPS.t = 0;
+}
 function tick(dt) {
   const m = G.m;
+  fpsMeter(dt);
   const running = !G.paused && !G.overlay && !waitRotate();
   if (running) {
     const sts = input.pollAll();
@@ -303,6 +318,7 @@ function tick(dt) {
     m.step(dt);
     G.t += dt;
     G.comm?.tick(dt);
+    audio.tick(dt, m);
     G.subT += dt; if (G.subT > 4) { G.subT = 0; m.aiSubs(); benchEntries(m); }
     for (const e of m.events) onEvent(e);
     m.events.length = 0;
@@ -544,6 +560,7 @@ function pauseMenu() {
       ${sides.map(i => `<div class="row"><button class="btn sp" data-act="tac" data-arg="${i}">Tactique${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''}</button><button class="btn sp" data-act="subs" data-arg="${i}">Remplacements${sides.length > 1 ? ' ' + esc(m.teams[i].short) : ''} (${m.teams[i].subsLeft})</button></div>`).join('')}
       <div class="card"><h3>Caméra</h3>${seg('cam', [['auto', 'Auto'], ['tv', 'Télé'], ['proche', 'Proche'], ['large', 'Large'], ['derriere', 'Derrière'], ['pro', 'Joueur']], S.cam)}
         <div class="row w" style="margin-top:10px"><span class="mut sm">Son</span>${seg('snd', [['1', 'Activé'], ['0', 'Coupé']], S.sound ? '1' : '0')}</div>
+        <div class="row w" style="margin-top:10px"><span class="mut sm">Images/s</span>${seg('fps', [['1', 'Afficher'], ['0', 'Masquer']], S.fps ? '1' : '0')}</div>
         <div class="row w" style="margin-top:10px"><span class="mut sm">Commentaire</span>${seg('comm', [['1', 'Oui'], ['0', 'Non']], S.comm !== false ? '1' : '0')}</div>
         <div class="row w" style="margin-top:10px"><span class="mut sm">Aide pour aller au ballon</span>${seg('chase', [['0', 'Aucune'], ['1', 'Normale'], ['2', 'Forte']], String(m.chase))}</div></div>
       <div class="row"><button class="btn sp" data-act="help">Commandes</button>${canFullscreen() && !isStandalone() ? `<button class="btn sp" data-act="fs">${isFullscreen() ? 'Quitter le plein écran' : 'Plein écran'}</button>` : ''}</div>
@@ -558,6 +575,7 @@ function pauseMenu() {
       snd: v => { S.sound = v === '1'; saveSettings(); audio.setOn(S.sound); if (G.comm) G.comm.mute = !S.sound; pauseMenu(); },
       comm: v => { S.comm = v === '1'; saveSettings(); G.comm?.setOn(S.comm); pauseMenu(); },
       chase: v => { S.chase = +v; saveSettings(); m.chase = +v; pauseMenu(); },
+      fps: v => { S.fps = v === '1'; saveSettings(); fpsMeter(0, true); pauseMenu(); },
       help: () => helpModal(pauseMenu),
       fs: async () => { await toggleFullscreen(); setTimeout(pauseMenu, 300); },
       quit: async () => {
