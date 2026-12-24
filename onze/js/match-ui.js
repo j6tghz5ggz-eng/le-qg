@@ -7,6 +7,7 @@ import { Commentator } from './commentary.js';
 import { sayLine, moodOf } from './lips.js';
 import { lockerPlan, openLocker, closeLocker } from './lockerroom.js';
 import { REPLIES } from './incident.js';
+import { effectName } from './kicks.js';
 import { Renderer2D } from './render2d.js';
 import { Input, USER_COLORS } from './input.js';
 import { Audio } from './audio.js';
@@ -447,6 +448,12 @@ function onEvent(e) {
       break;
     }
     case 'whistle': if (e.n === 3) audio.roar(.5, 2); break;
+    case 'kickfb': {
+      // frappe chronométrée : retour immédiat
+      const f = $('#kflash'); f.textContent = e.txt; f.className = 'kflash ' + (e.q === 'parfait' ? 'g' : e.q === 'bien' ? 'y' : 'r'); f.hidden = false;
+      clearTimeout(f._t); f._t = setTimeout(() => { f.hidden = true; }, 1300);
+      break;
+    }
   }
 }
 function say(txt, kind) {
@@ -461,10 +468,38 @@ const LBL = {
   def: { shoot: 'TACLE', pass: 'CHANGER', through: 'PRESSING', lob: 'GLISSÉ', sprint: 'SPRINT', skill: 'CONTENIR' },
   proMate: { shoot: 'TIR', pass: 'DEMANDE', through: 'APPEL', lob: 'CENTRE', sprint: 'SPRINT', skill: 'GESTE' },
   proDef: { shoot: 'TACLE', pass: '·', through: '·', lob: 'GLISSÉ', sprint: 'SPRINT', skill: 'CONTENIR' },
-  so: { shoot: 'TIR', pass: '·', through: '·', lob: '·', sprint: '·', skill: '·' }
+  so: { shoot: 'TIR', pass: '·', through: '·', lob: 'PIQUÉ', sprint: '·', skill: '·' },
+  fk: { shoot: 'TIR', pass: 'COURT', through: 'PROF.', lob: 'CENTRE', sprint: '·', skill: 'EFFET' },
+  pen: { shoot: 'TIR', pass: '·', through: '·', lob: 'PIQUÉ', sprint: '·', skill: '·' },
+  gk: { shoot: 'PLONGER', pass: 'PLONGER', through: 'PLONGER', lob: 'PLONGER', sprint: '·', skill: '·' }
 };
 const BTN_IDS = { shoot: 'bShoot', pass: 'bPass', through: 'bThrough', lob: 'bLob', sprint: 'bSprint', skill: 'bSkill' };
 function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $('#' + id).textContent = v; } }
+// panneau des coups francs directs et des penaltys : effet, puissance, sang-froid
+function kickPanel(m) {
+  const el = $('#kickp'), sp = m.sp, kk = sp?.kk;
+  const on = kk && (m.phase === 'setpiece' || m.phase === 'shootout') && m.userOf(sp.taker) && kk.st !== 'done' && !(m.phase === 'setpiece' && !sp.ready);
+  // le mini-terrain cacherait l'anneau autour du ballon
+  const hideRadar = !!(kk && kk.st !== 'done' && (m.phase === 'setpiece' || m.phase === 'shootout'));
+  if (hudCache.kRad !== hideRadar) { hudCache.kRad = hideRadar; $('#radar').style.visibility = hideRadar ? 'hidden' : ''; }
+  if (!on) { if (!el.hidden) el.hidden = true; return; }
+  el.hidden = false;
+  const fk = kk.kind === 'fk';
+  const title = fk ? 'Coup franc · ' + Math.round(Math.hypot(kk.gx - sp.x, sp.y)) + ' m' : 'Penalty';
+  if (el._t !== title) { el._t = title; $('#kT').textContent = title; }
+  $('#kBall').hidden = !fk;
+  if (fk) { const R = $('#kBall').clientWidth * .36; $('#kDot').style.transform = `translate(${(kk.cx * R).toFixed(1)}px, ${(-kk.cy * R).toFixed(1)}px)`; }
+  const et = fk ? effectName(kk) : kk.chip ? 'Frappe piquée' : '';
+  if (el._e !== et) { el._e = et; $('#kE').textContent = et; }
+  $('#kPow').style.width = Math.round((kk.st === 'aim' ? 0 : kk.pow) * 100) + '%';
+  let fb = '', cls = '';
+  if (!fk) {
+    if (kk.st === 'aim') { const v = kk.ring; fb = v < .15 ? 'Sang-froid : MAINTENANT' : 'Sang-froid'; cls = v < .15 ? 'g' : v < .4 ? 'y' : ''; }
+    else { fb = 'Sang-froid : ' + (kk.fb || 'moyen'); cls = kk.fb === 'parfait' ? 'g' : kk.fb === 'bien' ? 'y' : 'r'; }
+  } else if (kk.st === 'run') { fb = 'TIR au contact !'; cls = 'y'; }
+  const k2 = fb + cls;
+  if (el._f !== k2) { el._f = k2; const f = $('#kFb'); f.textContent = fb; f.className = 'kfb ' + cls; }
+}
 function hud(dt) {
   const m = G.m, t0 = m.teams[0], t1 = m.teams[1];
   drawHeard();
@@ -492,6 +527,7 @@ function hud(dt) {
     if (ch) { tg.cw.hidden = false; tg.c.style.width = Math.round(Math.min(1, ch.t / (ch.b === 'shoot' ? 1.05 : .9)) * 100) + '%'; }
     else if (!tg.cw.hidden) tg.cw.hidden = true;
   });
+  kickPanel(m);
   // indications de coups de pied arrêtés
   let hint = '';
   const tku = m.phase === 'setpiece' && m.sp && m.sp.ready ? m.userOf(m.sp.taker) : null;
@@ -501,16 +537,19 @@ function hud(dt) {
     hint = {
       kickoff: T ? 'Coup d\'envoi : PASSE' : 'Coup d\'envoi : S (passe)',
       corner: T ? 'Corner : vise avec le joystick, CENTRE pour envoyer' : 'Corner : vise avec les flèches, A pour centrer',
-      freekick: T ? 'Coup franc : TIR pour frapper, PASSE pour jouer court' : 'Coup franc : D pour frapper, S pour jouer court',
-      penalty: T ? 'Penalty : oriente le joystick, maintiens TIR pour doser' : 'Penalty : oriente avec les flèches, maintiens D pour doser',
+      freekick: m.sp.kk ? (T ? 'Joystick : viser · GESTE + joystick : effet · maintiens TIR : puissance, puis TIR au contact · PASSE : jouer court' : 'Flèches : viser · F + flèches : effet · maintiens D : puissance, puis D au contact · S : jouer court')
+        : (T ? 'Coup franc : TIR pour frapper, PASSE pour jouer court' : 'Coup franc : D pour frapper, S pour jouer court'),
+      penalty: T ? 'Penalty : vise avec le joystick, appuie sur TIR quand l\'anneau est petit, maintiens pour la puissance · CENTRE : piqué' : 'Penalty : vise avec les flèches, appuie sur D quand l\'anneau est petit, maintiens pour la puissance · A : piqué',
       throw: T ? 'Touche : PASSE' : 'Touche : S',
       goalkick: T ? 'Six mètres : PASSE courte ou CENTRE long' : 'Six mètres : S court ou A long'
     }[m.sp.type] || '';
     if (multi && hint) hint = tku.name + ' · ' + hint;
   } else if (m.phase === 'shootout' && m.shoot && m.shoot.state === 'aim') {
     const su = m.userOf(m.shoot.tk), gu = m.userOf(m.shoot.gk);
-    if (su) hint = (multi ? su.name + ' · ' : '') + 'Tir au but : oriente puis maintiens TIR pour doser';
-    else if (gu) hint = (multi ? gu.name + ' · ' : '') + 'Gardien : penche le joystick du côté où tu veux plonger';
+    if (su) hint = (multi ? su.name + ' · ' : '') + 'Tir au but : vise, appuie sur TIR quand l\'anneau est petit, maintiens pour la puissance';
+    else if (gu) hint = (multi ? gu.name + ' · ' : '') + 'Gardien : décale-toi avec le joystick, penche-le et appuie sur un bouton pour plonger (pas trop tôt !)';
+  } else if (m.phase === 'setpiece' && m.sp?.kk?.kind === 'pen' && m.users.some(u => u.mode === 'team' && u.side !== m.sp.ti)) {
+    hint = 'Penalty adverse : décale-toi avec le joystick, penche-le et appuie sur un bouton pour plonger (pas trop tôt !)';
   }
   if (hudCache.hint !== hint) { hudCache.hint = hint; const h = $('#hint'); if (hint) { clearTimeout(h._t); h.textContent = hint; h.hidden = false; } else if (!h._t || h.textContent.length < 90) h.hidden = true; }
   // libellés des boutons tactiles selon la situation
@@ -518,7 +557,10 @@ function hud(dt) {
   if (isTouch() && tu) {
     const own = m.ball.owner, hs = tu.side;
     let set;
-    if (m.phase === 'shootout') set = 'so';
+    const kk = (m.phase === 'setpiece' || m.phase === 'shootout') && m.sp?.kk;
+    if (kk && m.userOf(m.sp.taker) === tu) set = kk.kind === 'fk' ? 'fk' : 'pen';
+    else if (kk && kk.kind === 'pen' && kk.gk && m.userOf(kk.gk) === tu) set = 'gk';
+    else if (m.phase === 'shootout') set = 'so';
     else if (tu.mode === 'pro') set = own && own.ti !== hs ? 'proDef' : own && own !== tu.ctrl ? 'proMate' : 'att';
     else set = (own ? own.ti === hs : (m.ball.last ? m.ball.last.ti === hs : true)) || m.phase === 'setpiece' ? 'att' : 'def';
     if (hudCache.btn !== set) { hudCache.btn = set; for (const k in BTN_IDS) $('#' + BTN_IDS[k]).textContent = LBL[set][k]; }

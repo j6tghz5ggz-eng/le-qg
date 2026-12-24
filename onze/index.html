@@ -161,6 +161,21 @@ tr.tap:hover td{background:rgba(255,255,255,.05)}
 body:not(.inmatch) .comm{display:none}
 .fpsm{position:absolute;top:calc(var(--sat) + 56px);right:calc(var(--sar) + 10px);font:700 12px var(--fc);color:#dff5e8;background:rgba(0,0,0,.5);padding:3px 7px;border-radius:6px;pointer-events:none;white-space:nowrap}
 .fpsm.slow{color:#ffb38a}
+.kickp{position:absolute;right:calc(var(--sar) + 12px);top:34%;width:150px;background:rgba(8,20,14,.82);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:9px 10px;pointer-events:none;text-align:center}
+.kickp .kt{font:800 13px var(--fc);letter-spacing:.04em;text-transform:uppercase;color:#ffe14d;margin-bottom:6px}
+.kball{position:relative;width:70px;height:70px;margin:0 auto 4px;border-radius:50%;background:radial-gradient(circle at 38% 34%,#fff 0,#e9eef0 45%,#b7c1c6 100%);box-shadow:inset -6px -8px 14px rgba(0,0,0,.25)}
+.kball::before,.kball::after{content:"";position:absolute;background:rgba(0,0,0,.18)}
+.kball::before{left:50%;top:6px;bottom:6px;width:1px}.kball::after{top:50%;left:6px;right:6px;height:1px}
+.kball i{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#ff4d5e;border:2px solid #fff;box-shadow:0 0 8px rgba(255,77,94,.8)}
+.kickp .ke{font-size:12px;font-weight:700;color:#dff5e8;min-height:15px;margin-bottom:6px}
+.kpow{position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.14);overflow:hidden}
+.kpow i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#45e08a,#ffe14d 70%,#ff4d5e)}
+.kpow .kz{position:absolute;left:82%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.55)}
+.kickp .kfb{font-size:12px;font-weight:700;margin-top:6px;min-height:15px;color:#cfe}
+.kickp .kfb.g{color:#45e08a}.kickp .kfb.y{color:#ffe14d}.kickp .kfb.r{color:#ff8d8d}
+.kflash{position:absolute;left:50%;top:30%;transform:translateX(-50%);font:800 22px var(--fc);letter-spacing:.04em;text-transform:uppercase;padding:6px 14px;border-radius:10px;background:rgba(8,20,14,.8);pointer-events:none}
+.kflash.g{color:#45e08a}.kflash.y{color:#ffe14d}.kflash.r{color:#ff8d8d}
+@media (max-width:560px),(max-aspect-ratio:4/5){.kickp{top:calc(var(--sat) + 170px);width:132px}.kball{width:56px;height:56px}}
 @media (max-width:560px),(max-aspect-ratio:4/5){.fpsm{top:calc(var(--sat) + 136px)}}
 .say.goal{border-left-color:var(--acc);font:800 22px var(--fc);font-style:italic}
 .goalfx{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
@@ -358,6 +373,8 @@ table.pad{width:100%;border-collapse:collapse}table.pad th{font:700 11px var(--f
     <div class="cardfx" id="cardfx" hidden><div class="cds"><i class="cd y"></i><i class="cd r"></i></div><div class="ctx"><b id="cardT"></b><span id="cardN"></span></div></div>
     <canvas id="radar" width="300" height="196"></canvas>
     <div class="hint" id="hint" hidden></div>
+    <div class="kickp" id="kickp" hidden><div class="kt" id="kT"></div><div class="kball" id="kBall"><i id="kDot"></i></div><div class="ke" id="kE"></div><div class="kpow"><i id="kPow"></i><b class="kz"></b></div><div class="kfb" id="kFb"></div></div>
+    <div class="kflash" id="kflash" hidden></div>
     <button class="pausebtn" id="pauseBtn" aria-label="Pause">II</button>
     <div id="shout" hidden></div>
   </div>

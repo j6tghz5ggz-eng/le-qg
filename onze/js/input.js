@@ -22,7 +22,7 @@ const PADMAP = { 0: 'pass', 1: 'shoot', 2: 'lob', 3: 'through', 7: 'sprint', 6: 
 // certaines manettes Nintendo sont lues par étiquette (A en bas) : on peut inverser A/B et X/Y
 const PADSWAP = { 0: 1, 1: 0, 2: 3, 3: 2 };
 export const USER_COLORS = ['#3da5ff', '#ff4d5e', '#ffd23d', '#45e08a'];
-const blank = () => ({ mx: 0, my: 0, held: {}, taps: {} });
+const blank = () => ({ mx: 0, my: 0, rx: 0, ry: 0, held: {}, taps: {} });
 
 export class Input {
   constructor() {
@@ -133,6 +133,9 @@ export class Input {
       if (on && !ph[i]) s.taps[b] = (s.taps[b] || 0) + 1;
       ph[i] = on; if (on) held[b] = true;
     }
+    // stick droit : point de contact du ballon sur coup franc
+    const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0;
+    s.rx = Math.hypot(rx, ry) > .25 ? rx : 0; s.ry = Math.hypot(rx, ry) > .25 ? ry : 0;
     const startOn = !!pad.buttons[9]?.pressed;
     if (startOn && !this.padStart[key]) this.onPause && this.onPause();
     this.padStart[key] = startOn;
@@ -153,6 +156,7 @@ export class Input {
         if (mx && my) { mx *= .7071; my *= .7071; }
       }
       let pad = null, key = p.dev;
+      s.rx = 0; s.ry = 0;
       if (p.dev.startsWith('pad')) pad = pads[+p.dev.slice(3)] || null;
       else if (p.dev === 'auto') { const k = pads.findIndex((_, j) => !claimed.has(j)); if (k >= 0) { pad = pads[k]; key = 'auto' + k; } }
       if (pad) { const [px, py] = this._pad(pad, key, s, held); if (px || py) { mx = px; my = py; } }

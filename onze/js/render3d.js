@@ -718,6 +718,41 @@ ${WEAR_GLSL}
     this.ring = this.rings[0];
     this.aim = new THREE.Mesh(new THREE.RingGeometry(.6, .8, 24), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: .8, depthWrite: false, toneMapped: false }));
     this.aim.rotation.x = -Math.PI / 2; this.aim.visible = false; this.scene.add(this.aim);
+    // coups francs et penaltys : réticule dans le but, début de trajectoire, anneau de sang-froid autour du ballon
+    const km = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    this.kAim = new THREE.Group();
+    const kr = new THREE.Mesh(new THREE.RingGeometry(.2, .27, 40), km('#ffe14d', .95)), kd = new THREE.Mesh(new THREE.CircleGeometry(.045, 12), km('#ffffff', .95));
+    const kh = new THREE.Mesh(new THREE.PlaneGeometry(.62, .035), km('#ffe14d', .8)), kv = new THREE.Mesh(new THREE.PlaneGeometry(.035, .62), km('#ffe14d', .8));
+    for (const o of [kr, kd, kh, kv]) { o.renderOrder = 12; this.kAim.add(o); }
+    this.kAimR = kr; this.kAim.rotation.y = Math.PI / 2; this.kAim.visible = false; this.scene.add(this.kAim);
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3));
+    this.kPrev = new THREE.Points(pg, new THREE.PointsMaterial({ color: '#ffffff', size: .2, sizeAttenuation: true, transparent: true, opacity: .9, depthWrite: false, toneMapped: false }));
+    this.kPrev.frustumCulled = false; this.kPrev.renderOrder = 11; this.kPrev.visible = false; this.scene.add(this.kPrev);
+    this.kRing = new THREE.Mesh(new THREE.RingGeometry(.93, 1, 56), km('#ffe14d', .95)); this.kRing.rotation.x = -Math.PI / 2; this.kRing.renderOrder = 12;
+    this.kRingIn = new THREE.Mesh(new THREE.RingGeometry(.3, .33, 40), km('#ffffff', .55)); this.kRingIn.rotation.x = -Math.PI / 2; this.kRingIn.renderOrder = 12;
+    this.kRing.visible = this.kRingIn.visible = false; this.scene.add(this.kRing, this.kRingIn);
+  }
+  // affichage de la visée des coups francs directs et des penaltys (tireur humain seulement)
+  _kickUi(m) {
+    const sp = m.sp, kk = sp?.kk;
+    const show = kk && (m.phase === 'setpiece' || m.phase === 'shootout') && sp.ready !== false && m.userOf(sp.taker) && (kk.st === 'aim' || kk.st === 'charge');
+    this.kAim.visible = this.kPrev.visible = this.kRing.visible = this.kRingIn.visible = false;
+    if (!show) return;
+    this.kAim.visible = true; this.kAim.position.copy(W(kk.gx, kk.ay, kk.az));
+    const pulse = kk.st === 'charge' ? 1 + kk.pow * .5 : 1 + Math.sin(this.t * 5) * .06;
+    this.kAim.scale.setScalar(pulse);
+    if (kk.kind === 'fk' && kk.prev) {
+      const a = this.kPrev.geometry.attributes.position;
+      for (let i = 0; i < 16; i++) { const v = W(kk.prev[i * 3], kk.prev[i * 3 + 1], kk.prev[i * 3 + 2]); a.setXYZ(i, v.x, v.y, v.z); }
+      a.needsUpdate = true; this.kPrev.visible = true;
+    }
+    if (kk.kind === 'pen') {
+      const v = kk.st === 'charge' ? kk.acc : kk.ring, b = m.ball;
+      this.kRing.visible = this.kRingIn.visible = true;
+      this.kRing.position.copy(W(b.x, b.y, .02)); this.kRingIn.position.copy(this.kRing.position);
+      this.kRing.scale.setScalar(.33 + v * 1.15);
+      this.kRing.material.color.set(v < .15 ? '#45e08a' : v < .4 ? '#ffe14d' : '#ff9d3d');
+    }
   }
 
   // ---------- joueurs ----------
@@ -1121,6 +1156,7 @@ ${WEAR_GLSL}
     if (V.replay) mode = 'replay';
     else if (m.phase === 'goal') mode = 'celeb';
     else if (m.phase === 'shootout' || (m.sp && m.sp.type === 'penalty' && m.phase === 'setpiece')) mode = 'penalty';
+    else if (m.phase === 'setpiece' && m.sp?.kk?.kind === 'fk' && m.sp.ready) mode = 'fk';
     else if (m.phase === 'incident' && m.inc && !m.inc.quick) mode = m.inc.cur && m.refP.card ? 'incC' : 'incG';
     if (mode === 'pro' && !m.ctrl) mode = 'tv';
     if (mode === 'pro' && (m.users?.length || 0) > 1) mode = 'tv';
@@ -1159,9 +1195,13 @@ ${WEAR_GLSL}
     } else if (mode === 'celeb') {
       const sc = m.players.find(p => p.act === 'celeb') || m.players[0];
       look = W(sc.x, sc.y, 1.2); pos = W(sc.x - (sc.vx || 1) * .8, sc.y - 9, 3.2); fov = 40;
+    } else if (mode === 'fk') {
+      // coup franc direct : derrière le ballon, face au but
+      const kk = m.sp.kk, gx = kk.gx, dx = gx - bx, dy = kk.ay * .3 - by, dl = Math.hypot(dx, dy) || 1;
+      look = W(gx - Math.sign(gx) * 2, kk.ay * .3 + by * .1, 1.3); pos = W(bx - dx / dl * 6, by - dy / dl * 6, 2.3); fov = asp < 1 ? 54 : 40;
     } else if (mode === 'penalty') {
       const s = Math.sign(bx) || 1;
-      look = W(s * P.HL, 0, 1.2); pos = W(bx - s * 9, 0, 3); fov = 40;
+      look = W(s * P.HL, 0, .95); pos = W(bx - s * 7.5, 0, 2.6); fov = asp < 1 ? 50 : 40;
     }
     ({ pos, fov } = this._safeCam(pos, look, fov));
     const k = 1 - Math.pow(mode === 'replay' || mode === 'celeb' ? .02 : .006, dt);
@@ -1411,6 +1451,13 @@ ${WEAR_GLSL}
       if (leftFoot) { thL = swing; knL = back > 0 ? 1.4 * back : .05; thR = -.2; knR = .35; } else { thR = swing; knR = back > 0 ? 1.4 * back : .05; thL = -.2; knL = .35; }
       armOut = 1.05; shL = -.55; shR = -.55; elb = -.25; lean = -.32;
       r.root.position.y += Math.sin(Math.min(1, k * 1.3) * Math.PI) * .16 * scale; roll = (leftFoot ? 1 : -1) * .22 * Math.sin(k * Math.PI);
+    } else if (act === 'wjump') {
+      // le mur saute au moment de la frappe, mains devant lui pour se protéger
+      const air = k < .16 || k > .82 ? 0 : Math.sin((k - .16) / .66 * Math.PI);
+      const crouch = k < .16 ? Math.sin(k / .16 * Math.PI / 2) : k > .82 ? Math.sin((1 - k) / .18 * Math.PI / 2) * .6 : 0;
+      r.root.position.y += air * .42 * scale;
+      hipsDrop = .2 * crouch; knL = knR = .65 * crouch + .35 * air; thL = thR = -.3 * crouch - .2 * air;
+      shL = shR = -.25; armOut = .05; elb = -1.25; lean = .12 * crouch + .05 * air; headNod = -.08 * air; look = .6;
     } else if (act === 'jump') {
       // saut en vrille : élan accroupi, envol bras levés, réception déjà jambes écartées
       const air = k < .22 || k > .86 ? 0 : Math.sin((k - .22) / .64 * Math.PI);
@@ -1479,9 +1526,9 @@ ${WEAR_GLSL}
     this._camera(dt, V);
     // profondeur de champ pour les ralentis et les scènes rapprochées (mise au point sur le sujet filmé)
     let focus = this.camPos.distanceTo(this.camLook);
-    this._cinematic = /^(replay|celeb|incC|incG|penalty)$/.test(this._lastMode) || !!this._camOverride;
+    this._cinematic = /^(replay|celeb|incC|incG|penalty|fk)$/.test(this._lastMode) || !!this._camOverride;
     if (this._camOverride) { const o = typeof this._camOverride === 'function' ? this._camOverride(m) : this._camOverride; this.cam.position.set(...o.pos); this.cam.lookAt(...o.look); focus = Math.hypot(o.pos[0] - o.look[0], o.pos[1] - o.look[1], o.pos[2] - o.look[2]); if (o.fov) { this.cam.fov = o.fov; this.cam.updateProjectionMatrix(); } }
-    if (this.post) this.post.dof(focus, this._dofForce ?? ({ replay: 1, celeb: .85, incC: 1, incG: .7, penalty: .4 }[this._lastMode] || 0));
+    if (this.post) this.post.dof(focus, this._dofForce ?? ({ replay: 1, celeb: .85, incC: 1, incG: .7, penalty: .4, fk: .3 }[this._lastMode] || 0));
     // public
     if (this.crowdU) { this.crowdU.uTime.value = this.t; this.crowdExcite = Math.max(0, this.crowdExcite - dt * .12); this.crowdU.uAmp.value = .04 + this.crowdExcite * .35; }
     if (this.adTex) this.adTex.offset.x = (this.t * .02) % 1;
@@ -1554,6 +1601,7 @@ ${WEAR_GLSL}
       const t = m.teams[m.sp.ti], gx = t.dir * P.HL;
       this.aim.visible = true; this.aim.position.copy(W(gx - t.dir * (10 - m.sp.aimX * 4 * t.dir), m.sp.aimY * 9 - Math.sign(m.sp.y) * 2, .05));
     }
+    this._kickUi(m);
     this.fx.update(dt, V, m);
     this.draw(this.scene, this.cam);
     this._perf(dt);
