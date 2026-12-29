@@ -25,6 +25,7 @@ function creerLecteur(v, o) {
       <button class="chrono" data-l="restant" aria-label="Durée"><span class="ici">0:00</span> / <span class="tout">${duree(v.duree)}</span></button><span class="chapitre"></span>
       <span class="vide"></span>
       <button data-l="auto" class="b-auto" role="switch"><i></i></button>
+      ${v.st ? `<button data-l="st" class="b-st" role="switch" aria-label="Sous-titres (c)">${ico("st")}</button>` : ""}
       <button data-l="reglages" class="b-regl" aria-label="Paramètres" aria-haspopup="menu">${ico("reglages")}</button>
       <button data-l="mini" class="b-mini" aria-label="Mini-lecteur (i)">${ico("mini")}</button>
       <button data-l="large" class="b-large" aria-label="Mode cinéma (t)">${ico("large")}</button>
@@ -33,6 +34,8 @@ function creerLecteur(v, o) {
   </div>`;
   const q = s => $(s, L), vid = q("video"), temps = q(".temps"), vol = q(".volume"), fin = q(".fin"), regl = q(".reglages");
   const arret = new AbortController(), on = (el, ev, f) => el.addEventListener(ev, f, { signal: arret.signal });
+  let urlSt; if (v.st) { urlSt = URL.createObjectURL(new Blob([v.st], { type: "text/vtt" })); vid.append(Object.assign(document.createElement("track"), { kind: "subtitles", label: v.langue || "Sous-titres", srclang: "fr", src: urlSt })); on(vid.lastChild, "load", () => { for (const c of vid.textTracks[0].cues || []) { c.snapToLines = false; c.line = 80; } }); }
+  const majSt = () => { if (!v.st) return; vid.textTracks[0].mode = M.e.soustitres ? "showing" : "hidden"; q(".b-st").setAttribute("aria-checked", M.e.soustitres); };
   const pinceau = lueur.getContext("2d"), chapitres = [...(v.texte || "").matchAll(/^((?:\d+:)?\d{1,2}:\d{2})\s+(.+)$/gm)].map(m => ({ t: secondes(m[1]), nom: m[2] }));
   let cache, compte, dernier = 0, vue = false, boucle, tape = 0, attente, appui, rapide = false, restant = false, force = false, veille, vapercu, tst, mini = false, vitesse = 1, avantT = 0, somme = 0;
   let debut = o.debut || M.reprise(v.id);
@@ -73,6 +76,7 @@ function creerLecteur(v, o) {
   const actions = {
     lire, plein, suivant: () => o.versSuivante(), large: () => o.surLarge(), mini: () => o.surMini(), agrandir: () => o.agrandir(), fermermini: () => o.fermerMini(),
     muet() { if (vid.muted || !vid.volume) { if (!vid.volume) vid.volume = .5; vid.muted = false; } else vid.muted = true; force = false; q(".activer").hidden = true; },
+    st() { if (!v.st) return dire("Aucun sous-titre pour cette vidéo"); M.regler("soustitres", !M.e.soustitres); majSt(); rejouer(".etiquette", M.e.soustitres ? "Sous-titres activés" : "Sous-titres désactivés"); },
     restant() { restant = !restant; majTemps(); },
     auto() { M.regler("auto", !M.e.auto); majAuto(); rejouer(".etiquette", M.e.auto ? "Lecture automatique activée" : "Lecture automatique désactivée"); },
     reglages() { if (regl.hidden || regl.classList.contains("libre")) pagePrinc(); else fermerRegl(); }, "r-retour": pagePrinc,
@@ -86,7 +90,7 @@ function creerLecteur(v, o) {
     retenter() { q(".panne").hidden = true; vid.load(); jouer(); }, revoir() { annuler(); vid.currentTime = 0; jouer(); }, rester: annuler,
   };
 
-  vid.volume = M.e.volume; vid.muted = M.e.muet; lueur.hidden = !M.e.lueur; majSon(); majLire(); majTemps(); majAuto();
+  vid.volume = M.e.volume; vid.muted = M.e.muet; lueur.hidden = !M.e.lueur; majSon(); majLire(); majTemps(); majAuto(); majSt();
   if (chapitres.length > 1) temps.style.setProperty("--marques", chapitres.filter(c => c.t).map(c => { const p = c.t / (v.duree || 1) * 100; return `linear-gradient(90deg,transparent calc(${p}% - 2px),#000 calc(${p}% - 2px),#000 calc(${p}% + 1px),transparent calc(${p}% + 1px))`; }).join(","));
   on(L, "click", e => { const b = e.target.closest("[data-l]"); if (b) { e.stopPropagation(); actions[b.dataset.l](b); } else if (!e.target.closest(".reglages")) fermerRegl(); });
   on(document, "pointerdown", e => { if (!e.target.closest(".reglages,.b-regl")) { const o = !regl.hidden; fermerRegl(); if (o && e.target === vid) tape = -1; } });
@@ -142,7 +146,7 @@ function creerLecteur(v, o) {
     if ((k === " " || k === "enter") && /^(BUTTON|A)$/.test(t)) return; if (k.startsWith("arrow") && t === "INPUT") return;
     if (e.shiftKey && k === "n") { e.preventDefault(); return o.versSuivante(); }
     if (mini && !/^[ kmi]$/.test(k)) return;
-    const i = VIT.indexOf(vitesse), f = { " ": lire, k: lire, j: () => sauter(-10), l: () => sauter(10), arrowleft: () => sauter(-5), arrowright: () => sauter(5), m: actions.muet, f: plein, t: () => o.surLarge(), i: () => mini ? o.agrandir() : o.surMini(), home: () => aller(0), end: () => aller(total()),
+    const i = VIT.indexOf(vitesse), f = { " ": lire, k: lire, j: () => sauter(-10), l: () => sauter(10), arrowleft: () => sauter(-5), arrowright: () => sauter(5), m: actions.muet, c: actions.st, f: plein, t: () => o.surLarge(), i: () => mini ? o.agrandir() : o.surMini(), home: () => aller(0), end: () => aller(total()),
       "<": () => reglerVit(VIT[Math.max(0, i - 1)]), ">": () => reglerVit(VIT[Math.min(VIT.length - 1, i + 1)]), ",": () => { if (vid.paused) vid.currentTime -= 1 / 24; }, ".": () => { if (vid.paused) vid.currentTime += 1 / 24; },
       arrowup: L.contains(c) && (() => reglerVol(vid.volume + .05)), arrowdown: L.contains(c) && (() => reglerVol(vid.volume - .05)) }[k] || (/^\d$/.test(k) && !e.shiftKey && (() => aller(total() * k / 10)));
     if (f) { e.preventDefault(); f(); }
@@ -152,5 +156,5 @@ function creerLecteur(v, o) {
     mini(x) { mini = x; fermerRegl(); annuler(); L.classList.toggle("mini", x); },
     // Déplacer une vidéo dans la page la met en pause : on la relance.
     poser(ou, avant) { const joue = !vid.paused; if (avant) ou.append(lueur); ou.append(L); if (joue) jouer(); },
-    fermer() { compter(); if (vue && !vid.ended) M.position(v.id, vid.currentTime); arret.abort(); clearInterval(boucle); clearInterval(compte); clearInterval(tst); clearTimeout(cache); clearTimeout(attente); clearTimeout(appui); if (veille) clearTimeout(veille.t); vid.pause(); vid.removeAttribute("src"); vid.load(); if (vapercu) vapercu.removeAttribute("src"); L.remove(); lueur.remove(); } };
+    fermer() { if (urlSt) URL.revokeObjectURL(urlSt); compter(); if (vue && !vid.ended) M.position(v.id, vid.currentTime); arret.abort(); clearInterval(boucle); clearInterval(compte); clearInterval(tst); clearTimeout(cache); clearTimeout(attente); clearTimeout(appui); if (veille) clearTimeout(veille.t); vid.pause(); vid.removeAttribute("src"); vid.load(); if (vapercu) vapercu.removeAttribute("src"); L.remove(); lueur.remove(); } };
 }

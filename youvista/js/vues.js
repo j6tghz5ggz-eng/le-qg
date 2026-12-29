@@ -3,7 +3,7 @@
 const LIENS_VOUS = [["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["studio/stats", "stats", "Statistiques"], ["studio/paliers", "cadeau", "Monétisation"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]];
 let route = { nom: "", id: "", p: new URLSearchParams() }, filtre = "Tous", triChaine = "recent", filtreSuite = "Tous", filtresOuverts = false;
 const vids = ids => ids.map(video).filter(Boolean);
-const longues = () => VIDEOS.filter(v => !v.flash), flashs = () => VIDEOS.filter(v => v.flash);
+const longues = () => VIDEOS.filter(v => !v.flash && listee(v)), flashs = () => VIDEOS.filter(v => v.flash && listee(v));
 const avatar = (c, k = "") => CHAINES[c].moi ? `<span class="pastille ${k}" style="background:hsl(${CHAINES[c].teinte} 60% 45%)" aria-hidden="true">${esc([...CHAINES[c].nom][0] || "?").toUpperCase()}</span>` : `<img class="pastille ${k}" src="videos/${CHAINES[c].image}.jpg" alt="" loading="lazy">`;
 const vues_ = v => pl(M.vues(v.id), "vue", "Aucune");
 const abonnes = c => pl(M.nbAbos(c), "abonné");
@@ -39,7 +39,7 @@ function riche(t) {
 }
 function chercher(q) {
   const mots = plat(q).split(/[^a-z0-9]+/).filter(Boolean); if (!mots.length) return [];
-  return VIDEOS.map(v => { const t = plat(v.titre), tout = [t, plat(CHAINES[v.chaine].nom), plat(v.cat), v.mots, plat(v.texte)].join(" "); return { v, n: mots.every(m => tout.includes(m)) ? 1 + mots.filter(m => t.includes(m)).length : 0 }; }).filter(x => x.n).sort((a, b) => b.n - a.n).map(x => x.v);
+  return VIDEOS.filter(listee).map(v => { const t = plat(v.titre), tout = [t, plat(CHAINES[v.chaine].nom), plat(v.cat), v.mots, plat(v.texte)].join(" "); return { v, n: mots.every(m => tout.includes(m)) ? 1 + mots.filter(m => t.includes(m)).length : 0 }; }).filter(x => x.n).sort((a, b) => b.n - a.n).map(x => x.v);
 }
 // Même catégorie et même chaîne d'abord ; ce qui a déjà été vu passe après.
 function aSuivre(v) {
@@ -74,7 +74,7 @@ const vues = {
       ${ch.length + l.length ? `<div class="resultats">${ch.map(c => `<div class="res-chaine"><a href="#/c/${c}">${avatar(c, "g")}</a><div><h3><a href="#/c/${c}">${esc(CHAINES[c].nom)}</a></h3><p class="meta">@${CHAINES[c].at} • ${abonnes(c)}</p><p class="meta">${esc(CHAINES[c].texte)}</p></div>${btnAbo(c)}</div>`).join("")}${lg.slice(0, 2).map(v => carte(v, { forme: "res" })).join("")}${rayon(fl)}${lg.slice(2).map(v => carte(v, { forme: "res" })).join("")}</div>` : rien("Aucun résultat trouvé", "Essayez d'autres mots clés ou supprimez les filtres de recherche.", "#/", "", "loupe")}`];
   },
   abonnements() {
-    const c = M.e.abos.filter(c => CHAINES[c]), l = VIDEOS.filter(v => c.includes(v.chaine)).sort((a, b) => b.le - a.le);
+    const c = M.e.abos.filter(c => CHAINES[c]), l = VIDEOS.filter(v => c.includes(v.chaine) && listee(v)).sort((a, b) => b.le - a.le);
     if (!c.length) return ["Abonnements", rien("Ne manquez aucune nouvelle vidéo", "Abonnez-vous à des chaînes pour retrouver leurs vidéos ici.", "#/", "Découvrir des chaînes")];
     return ["Abonnements", `<div class="chaines">${c.map(c => `<a href="#/c/${c}">${avatar(c, "m")}<span>${esc(CHAINES[c].nom)}</span></a>`).join("")}</div><h1>Les plus récentes</h1>${grille(l.filter(v => !v.flash))}${rayon(l.filter(v => v.flash))}`];
   },
@@ -99,7 +99,7 @@ const vues = {
   },
   c() {
     const c = Object.hasOwn(CHAINES, route.id) && CHAINES[route.id]; if (!c) return perdu();
-    const tout = VIDEOS.filter(v => v.chaine === route.id), lg = tout.filter(v => !v.flash), fl = tout.filter(v => v.flash), o = route.p.get("o") || (lg.length || !fl.length ? "videos" : "flashs");
+    const tout = VIDEOS.filter(v => v.chaine === route.id && listee(v)), lg = tout.filter(v => !v.flash), fl = tout.filter(v => v.flash), o = route.p.get("o") || (lg.length || !fl.length ? "videos" : "flashs");
     const tri = { recent: (a, b) => b.le - a.le, vues: (a, b) => M.vues(b.id) - M.vues(a.id), vieux: (a, b) => a.le - b.le }[triChaine], N = { recent: "Récentes", vues: "Populaires", vieux: "Anciennes" };
     const l = [...(o === "flashs" ? fl : lg)].sort(tri), ong = (k, t) => `<a href="#/c/${route.id}?o=${k}"${o === k ? ' aria-current="page"' : ""}>${t}</a>`;
     return [c.nom, `${c.moi ? `<div class="banniere" style="background:linear-gradient(120deg,hsl(${c.teinte} 60% 40%),hsl(${c.teinte + 60} 70% 50%))"></div>` : `<div class="banniere"><img src="videos/${c.image}.jpg" alt=""></div>`}
@@ -116,13 +116,13 @@ const vues = {
       <div class="f-actions">${btnF("aime", "aime", v)}${btnF("aimepas", "aime", v)}<button data-a="f-coms" data-id="${v.id}"><i>${ico("com")}</i><span>${M.nbComs(v.id) || "0"}</span></button><button data-a="partager" data-id="${v.id}"><i>${ico("partage")}</i><span>Partager</span></button><button data-a="carte-menu" data-id="${v.id}" data-ctx="" aria-label="Autres actions"><i>${ico("points")}</i></button></div></section>`).join("")}</div><div class="f-nav"><button class="rond" data-a="f-prec" aria-label="Flash précédent">${ico("haut")}</button><button class="rond" data-a="f-suiv" aria-label="Flash suivant">${ico("bas")}</button></div><aside class="tiroir" aria-label="Commentaires" hidden></aside>`];
   },
   v() {
-    const v = video(route.id); if (!v) return perdu(); const p = prendreListe(route.p.get("l") || ""), lp = p ? vids(p.v).filter(x => !x.flash) : [], c = CHAINES[v.chaine];
+    const v = video(route.id); if (!v || !regardable(v)) return perdu(); const p = prendreListe(route.p.get("l") || ""), lp = p ? vids(p.v).filter(x => !x.flash) : [], c = CHAINES[v.chaine];
     if (!["Tous", "De " + c.nom, "Similaires"].includes(filtreSuite)) filtreSuite = "Tous";
     return [v.titre, `<div class="regarder"><div class="scene"></div>
-      <div class="detail"><h1>${esc(v.titre)}</h1>
+      <div class="detail">${visDe(v) !== "public" || v.promo ? `<p class="marques-v">${visDe(v) !== "public" ? `<span>${VISIBILITES[visDe(v)][0].replace("Programmer", "Programmée")}</span>` : ""}${v.promo ? "<span>Communication commerciale</span>" : ""}</p>` : ""}<h1>${esc(v.titre)}</h1>
         <div class="barre"><a class="auteur" href="#/c/${v.chaine}">${avatar(v.chaine)}<span><strong>${esc(c.nom)}</strong><em data-nbabo="${v.chaine}">${abonnes(v.chaine)}</em></span></a>${btnClub(v.chaine)}${btnAbo(v.chaine)}
           <div class="boutons actions"><span class="duo">${btnAime(v)}</span><button class="gris" data-a="partager" data-id="${v.id}">${ico("partage")}Partager</button>${revDe(v.chaine).dons ? `<button class="gris" data-a="soutenir" data-id="${v.chaine}" data-quoi="dons">${ico("don")}Soutenir</button>` : ""}<button class="gris" data-a="garder" data-id="${v.id}">${ico("garder")}Enregistrer</button><button class="rond gris-r" data-a="carte-menu" data-id="${v.id}" data-ctx="page" aria-label="Autres actions" aria-haspopup="menu">${ico("points")}</button></div></div>
-        <div class="desc" data-a="desc"><p class="d-tete"><b class="nb-vues">${vues_(v)}</b> <b class="court">${ilYa(v.le)}</b><b class="exact">${new Intl.DateTimeFormat("fr", { day: "numeric", month: "short", year: "numeric" }).format(v.le)}</b> <a href="#/" data-a="cat" data-id="${v.cat}">#${v.cat}</a></p><div class="d-texte">${riche(v.texte) || "Aucune description n'a été ajoutée à cette vidéo."}</div>
+        <div class="desc" data-a="desc"><p class="d-tete"><b class="nb-vues">${vues_(v)}</b> <b class="court">${ilYa(v.le)}</b><b class="exact">${new Intl.DateTimeFormat("fr", { day: "numeric", month: "short", year: "numeric" }).format(v.le)}</b> <a href="#/" data-a="cat" data-id="${v.cat}">#${v.cat}</a></p><div class="d-texte">${riche(v.texte) || "Aucune description n'a été ajoutée à cette vidéo."}</div>${v.langue || v.licence ? `<p class="meta">${[v.langue && "Langue : " + esc(v.langue), v.licence === "cc" && "Licence Creative Commons, réutilisation autorisée"].filter(Boolean).join("<br>")}</p>` : ""}
           <div class="d-plus"><a class="d-chaine" href="#/c/${v.chaine}">${avatar(v.chaine, "m")}<span><strong>${esc(c.nom)}</strong><em class="meta" data-nbabo="${v.chaine}">${abonnes(v.chaine)}</em></span></a><div class="boutons"><a class="contour" href="#/c/${v.chaine}">${ico("abos")}Vidéos</a></div></div><button class="lien d-bouton" data-a="desc-b" aria-expanded="false">...plus</button></div>
         <section class="coms" data-coms="${v.id}" aria-label="Commentaires"></section></div>
       <aside class="suite">${p ? `<section class="file"><h2><a href="#/l/${p.id}">${esc(p.nom)}</a></h2><p class="meta">${esc(moi().nom)} - ${lp.indexOf(v) + 1}/${lp.length}</p><div>${lp.map((x, i) => carte(x, { forme: "mini", num: i + 1, lien: `#/v/${x.id}?l=${p.id}`, ici: x === v, ctx: "liste:" + p.id })).join("")}</div></section>` : ""}${puces(["Tous", "De " + c.nom, "Similaires"], filtreSuite, "filtre-suite")}<div class="suite-l">${suiteHtml(v)}</div></aside></div>`];
@@ -148,6 +148,7 @@ function unCom(c, vid, parent) {
 function rendreComs() {
   const s = $("[data-coms]"); if (!s) return; const id = s.dataset.coms, n = M.nbComs(id);
   const l = [...(M.e.com[id] || [])].sort((a, b) => !!b.epin - !!a.epin || (triComs === "top" ? M.nbAimesCom(b) - M.nbAimesCom(a) || (b.r || []).length - (a.r || []).length : 0) || b.le - a.le);
+  if (video(id).sansCom) { s.innerHTML = '<p class="meta coms-off">Les commentaires sont désactivés.</p>'; return; }
   s.innerHTML = `<div class="c-tete"><h2>${n ? `${n} commentaire${n > 1 ? "s" : ""}` : "0 commentaire"}</h2><button class="texte-b" data-a="com-tri" aria-haspopup="menu">${ico("tri")}Trier par</button>${revDe(video(id).chaine).supercom ? `<button class="texte-b" data-a="soutenir" data-quoi="supercom" data-id="${video(id).chaine}">${ico("supercom")}Super commentaire</button>` : ""}</div>${ecrire("neuf")}<p class="meta local">Vos commentaires sont visibles uniquement sur cet appareil pour l'instant.</p>${l.map(c => unCom(c, id)).join("")}`;
   const b = $('.f-actions [data-a="f-coms"][data-id="' + id + '"] span'); if (b) b.textContent = n;
   const t = $(".ecrire.actif textarea", s); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); grandir(t); }

@@ -138,39 +138,6 @@ function theme() { const t = M.e.theme === "appareil" ? clair.matches ? "clair" 
 clair.addEventListener("change", theme);
 
 // Mise en ligne : depuis un fichier ou avec un lien.
-let envoi = null;
-function boitePublier() { envoi = null; ouvrir("Mettre en ligne une vidéo", `<label class="depot"><i>${ico("envoi")}</i><strong>Glissez-déposez un fichier vidéo à mettre en ligne</strong><span class="meta">Il reste sur cet appareil pour l'instant.</span><input type="file" accept="video/*" class="invisible"><b class="bleu">Sélectionner un fichier</b></label><p class="ou">ou</p><form class="par-lien"><label class="champ-t"><span>Lien d'une vidéo déjà en ligne</span><input id="url" type="url" required placeholder="https://" inputmode="url"></label><p class="meta">YouTube, Dailymotion, Vimeo, Internet Archive ou lien direct .mp4. N'utilise aucun espace.</p><p class="erreur" role="alert"></p><button class="gris">Continuer</button></form>`, "publier"); }
-const attendre = (el, ev, ms) => new Promise((ok, non) => { const t = setTimeout(() => non(new Error("délai")), ms); el.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); el.addEventListener("error", () => { clearTimeout(t); non(new Error("lecture")); }, { once: true }); });
-async function analyser(src, local) {
-  const x = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src }); await attendre(x, "loadedmetadata", 15000);
-  if (!isFinite(x.duration)) { const p = attendre(x, "durationchange", 4000).catch(() => {}); x.currentTime = 1e7; await p; }
-  const d = isFinite(x.duration) ? x.duration : 0, r = { duree: d, flash: x.videoHeight > x.videoWidth && d <= 180, images: [] }; if (!x.videoWidth) throw new Error("lecture");
-  if (local) for (const p of [.1, .5, .85]) try { const s = attendre(x, "seeked", 6000); x.currentTime = Math.max(.01, d * p); await s; const k = document.createElement("canvas"), e = Math.min(1, 640 / Math.max(x.videoWidth, x.videoHeight)); k.width = x.videoWidth * e; k.height = x.videoHeight * e; k.getContext("2d").drawImage(x, 0, 0, k.width, k.height); r.images.push(k.toDataURL("image/jpeg", .8)); } catch { break; }
-  x.removeAttribute("src"); x.load(); return r;
-}
-async function choisir(f) {
-  if (!f) return; if (!f.type.startsWith("video/") && !/\.(mp4|mov|webm|m4v)$/i.test(f.name)) return dire("Ce fichier n'est pas une vidéo");
-  const moi = envoi = { blob: f }; ouvrir("Mettre en ligne une vidéo", `<div class="attente-e"><div class="rond-attente on"></div><p>Préparation de « ${esc(f.name)} »...</p></div>`, "publier"); const url = URL.createObjectURL(f);
-  try { const r = await analyser(url, true); if (envoi !== moi || !boite.open) return URL.revokeObjectURL(url); formulaire({ ...r, blob: f, src: url, img: r.images[1] || r.images[0] || "", titre: f.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").slice(0, 100), texte: "", cat: "Vlog" }); }
-  catch { URL.revokeObjectURL(url); if (envoi === moi) { boitePublier(); $(".par-lien .erreur").textContent = "Ce navigateur ne sait pas lire ce fichier. Essayez une vidéo au format MP4."; } }
-}
-function formulaire(f, modif) {
-  envoi = { ...f, modif }; const im = f.images || [];
-  ouvrir(modif ? "Modifier la vidéo" : "Détails", `<form class="details"><div><label class="champ-t"><span>Titre (obligatoire)</span><input id="d-titre" required maxlength="100" value="${esc(f.titre || "")}" placeholder="Ajoutez un titre décrivant votre vidéo"></label><label class="champ-t"><span>Description</span><textarea id="d-texte" rows="5" maxlength="5000" placeholder="Présentez votre vidéo à vos spectateurs">${esc(f.texte || "")}</textarea></label>
-    <h3>Miniature</h3><div class="minis">${im.map((s, i) => `<button type="button" data-a="miniature" data-i="${i}" aria-pressed="${s === f.img}" aria-label="Image ${i + 1}"><img src="${s}" alt=""></button>`).join("")}<label class="importer">${ico("plus")}Importer<input type="file" accept="image/*" class="invisible" data-image></label></div><label class="champ-t"><span>Catégorie</span><select id="d-cat">${CATEGORIES.map(c => `<option${c === f.cat ? " selected" : ""}>${c}</option>`).join("")}</select></label></div>
-    <aside><div class="d-image">${f.img ? `<img src="${esc(f.img)}" alt="">` : ico("play")}</div><p class="meta">${f.blob ? `Fichier : ${esc(f.blob.name || "")} (${mo(f.blob.size)})` : f.site ? `Lien ${esc(f.site)}, aucun espace utilisé` : ""}</p>${f.flash ? '<p class="meta">Vidéo verticale : elle sera publiée dans les Flashs.</p>' : ""}<p class="meta">Visibilité : cet appareil uniquement</p></aside>
-    <p class="erreur" role="alert"></p><div class="boutons fin-b"><button type="button" class="texte-b" data-a="fermer">Annuler</button><button class="bleu">${modif ? "Enregistrer" : "Publier"}</button></div></form>`, "publier grande");
-  if (!modif) $("#d-titre").select();
-}
-async function publier(form) {
-  const f = envoi, b = $(".bleu", form); b.disabled = true; b.textContent = "Enregistrement..."; const x = { titre: $("#d-titre").value.trim(), texte: $("#d-texte").value.trim(), cat: $("#d-cat").value, img: f.img || "" };
-  try {
-    if (f.modif) { await Coffre.modifier(f.id, x); boite.close(); afficher(false); return dire("Modifications enregistrées"); }
-    const v = await Coffre.ajouter({ id: "m-" + M.nouvelId(), chaine: M.e.actif, ...x, le: Date.now(), duree: f.duree || 0, flash: !!f.flash, blob: f.blob, embed: f.embed, lien: f.lien }); if (f.src) URL.revokeObjectURL(f.src); envoi = null;
-    M.notifier(`Votre vidéo « ${v.titre} » est en ligne`, v.id); refaire(); menus();
-    ouvrir("Vidéo publiée", `<div class="publiee"><a href="${lienDe(v)}">${image(v)}</a><strong>${esc(v.titre)}</strong><p class="meta">Elle est sur votre chaîne, visible sur cet appareil.</p></div><div class="boutons fin-b"><button class="texte-b" data-a="fermer">Fermer</button><a class="bleu" href="${lienDe(v)}">Regarder</a></div>`, "petite");
-  } catch (e) { b.disabled = false; b.textContent = f.modif ? "Enregistrer" : "Publier"; $(".erreur", form).textContent = e && e.name === "QuotaExceededError" ? "Il n'y a plus assez de place sur cet appareil. Supprimez une vidéo, ou ajoutez-la avec un lien." : "L'enregistrement a échoué. Le navigateur bloque peut-être le stockage (navigation privée)."; }
-}
 function supprimerVideo(id) { confirmer("Supprimer définitivement cette vidéo ?", `« ${esc(video(id).titre)} » et ses commentaires seront supprimés. Cette action est irréversible.`, "Supprimer définitivement", async () => { try { await Coffre.supprimer(id); } catch { return dire("La suppression a échoué"); } if (lecteur && lecteur.v.id === id) fermerLecteur(); M.purger(id); dire("Vidéo supprimée"); if (route.id === id) aller("#/studio"); else afficher(false); }); }
 
 const comDe = k => { const [a, b] = k.split("/"), l = M.coms($("[data-coms]").dataset.coms), c = l.find(c => c.id === a), r = b && (c.r || []).find(r => r.id === b); return { l, c, x: r || c, r }; };
@@ -195,7 +162,7 @@ const actions = {
   agrandir: () => aller(adresseLecteur), "m-fermer": fermerLecteur, "m-lire": () => { const x = lecteur.vid; if (x.paused) x.play().catch(() => {}); else x.pause(); },
   "f-son": () => flashsActifs.muet(), "f-prec": () => flashsActifs.pas(-1), "f-suiv": () => flashsActifs.pas(1), "f-coms": b => { const t = $(".tiroir"); if (!t.hidden) return actions["f-fermer"](); t.hidden = false; page.classList.add("avec-tiroir"); t.innerHTML = `<button class="rond t-x" data-a="f-fermer" aria-label="Fermer les commentaires">${ico("croix")}</button><section class="coms" data-coms="${b.dataset.id}"></section>`; rendreComs(); }, "f-fermer": () => { const t = $(".tiroir"); t.hidden = true; t.innerHTML = ""; page.classList.remove("avec-tiroir"); $(".defile").focus(); },
   comptes: x => { const b = x.closest(".menu-pop") ? ancre : x; fermerMenu(); ouvrirMenu(b, `<h2 class="m-titre">Comptes</h2>${M.comptes().map(c => `<button data-a="compte-va" data-id="${c}" aria-checked="${estMoi(c)}" role="menuitemradio">${avatar(c, "p")}<span>${esc(CHAINES[c].nom)}<em>@${CHAINES[c].at}, ${abonnes(c)}</em></span></button>`).join("")}<hr><button data-a="compte-plus">${ico("plus")}<span>Ajouter un compte</span></button>`, "compte"); },
-  "compte-va": b => { const c = b.dataset.id; fermerMenu(); if (estMoi(c)) return; M.changer(c); accueillir(); compteChange(); }, "compte-plus": () => { fermerMenu(); boiteProfil(true); }, ...actionsStudio, retour,
+  "compte-va": b => { const c = b.dataset.id; fermerMenu(); if (estMoi(c)) return; M.changer(c); accueillir(); compteChange(); }, "compte-plus": () => { fermerMenu(); boiteProfil(true); }, ...actionsStudio, ...actionsEnvoi, retour,
   editer: b => formulaire({ ...video(b.dataset.id) }, true), "suppr-video": b => supprimerVideo(b.dataset.id), miniature: b => { envoi.img = envoi.images[b.dataset.i]; $$(".minis button").forEach(x => x.setAttribute("aria-pressed", x === b)); $(".d-image").innerHTML = `<img src="${envoi.img}" alt="">`; },
   "com-annuler": b => { if (b.form.dataset.genre === "neuf") { const t = $("textarea", b.form); t.value = ""; grandir(t); t.blur(); b.form.classList.remove("actif"); } else { editeur = null; rendreComs(); } }, "com-aime": avisCom(1), "com-aimepas": avisCom(-1), "com-rep": b => { editeur = { g: "rep", k: b.dataset.k }; rendreComs(); }, "com-voir": b => { const k = b.dataset.k; repOuvertes.has(k) ? repOuvertes.delete(k) : repOuvertes.add(k); rendreComs(); },
   "com-tri": b => ouvrirMenu(b, [["top", "Top des commentaires"], ["recent", "Les plus récents d'abord"]].map(([k, t]) => ({ t, c: triComs === k, f: () => { triComs = k; rendreComs(); } }))),
@@ -212,7 +179,7 @@ document.addEventListener("change", e => {
   const c = e.target;
   if (c.dataset.liste) { const l = c.dataset.liste, id = c.dataset.id, o = l === "tard" ? M.tard(id) : M.dansListe(l, id), n = l === "tard" ? LISTES.tard.nom : M.liste(l).nom; dire(o ? `Enregistrée dans ${n}` : `Supprimée de ${n}`); }
   if (c.dataset.depuis) $(".copie input").value = c.dataset.base + (c.checked ? "?t=" + c.dataset.depuis : "");
-  if (c.matches(".depot input")) choisir(c.files[0]);
+  if (c.matches(".depot input")) choisir(c.files);
   if (c.matches("[data-image]") && c.files[0]) { const im = new Image(), u = URL.createObjectURL(c.files[0]); im.onload = () => { const k = document.createElement("canvas"), s = Math.min(1, 640 / Math.max(im.width, im.height)); k.width = im.width * s; k.height = im.height * s; k.getContext("2d").drawImage(im, 0, 0, k.width, k.height); envoi.img = k.toDataURL("image/jpeg", .85); URL.revokeObjectURL(u); $$(".minis button").forEach(x => x.setAttribute("aria-pressed", false)); $(".d-image").innerHTML = `<img src="${envoi.img}" alt="">`; }; im.onerror = () => { URL.revokeObjectURL(u); dire("Cette image ne peut pas être lue"); }; im.src = u; }
 });
 document.addEventListener("submit", async e => {
@@ -230,8 +197,8 @@ document.addEventListener("submit", async e => {
     if (r.embed) return formulaire(base); b.disabled = true; b.textContent = "Vérification..."; try { formulaire({ ...base, src: "", ...await analyser(r.src) }); } catch { if (er.isConnected) { b.disabled = false; b.textContent = "Continuer"; er.textContent = "Impossible de lire cette vidéo. Vérifiez que le lien est public."; } } }
   if (f.matches(".details")) publier(f);
 });
-for (const x of ["dragover", "drop", "dragleave"]) boite.addEventListener(x, e => { const d = $(".depot", boite); if (!d) return; e.preventDefault(); d.classList.toggle("dessus", x === "dragover"); if (x === "drop") choisir(e.dataTransfer.files[0]); });
-boite.addEventListener("close", () => { if (envoi && envoi.src && envoi.src.startsWith("blob:") && !envoi.modif) URL.revokeObjectURL(envoi.src); envoi = null; if (route.nom === "l") refaire(); });
+for (const x of ["dragover", "drop", "dragleave"]) boite.addEventListener(x, e => { const d = $(".depot", boite); if (!d) return; e.preventDefault(); d.classList.toggle("dessus", x === "dragover"); if (x === "drop") choisir(e.dataTransfer.files); });
+boite.addEventListener("close", () => { finirEnvoi(); if (route.nom === "l") refaire(); });
 
 // Recherche.
 function fermerIdees() { idees.hidden = true; document.body.classList.remove("cherche"); }
