@@ -1,0 +1,154 @@
+// Ce que chaque page affiche.
+let route = { nom: "", id: "", p: new URLSearchParams() }, filtre = "Tous", triChaine = "recent", filtreSuite = "Tous", filtresOuverts = false;
+const vids = ids => ids.map(video).filter(Boolean);
+const longues = () => VIDEOS.filter(v => !v.flash), flashs = () => VIDEOS.filter(v => v.flash);
+const avatar = (c, k = "") => CHAINES[c].moi ? `<span class="pastille ${k}" style="background:hsl(${Number(M.e.profil.teinte) || 0} 60% 45%)" aria-hidden="true">${esc([...CHAINES[c].nom][0] || "?").toUpperCase()}</span>` : `<img class="pastille ${k}" src="videos/${CHAINES[c].image}.jpg" alt="" loading="lazy">`;
+const vues_ = v => pl(M.vues(v.id), "vue", "Aucune");
+const abonnes = c => pl(M.e.abos.includes(c) ? 1 : 0, "abonné");
+const image = (v, k = "") => v.img ? `<img class="${k}" src="${esc(v.img)}" alt="" loading="lazy">` : `<span class="sans-image ${k}">${ico("play")}</span>`;
+const lienDe = v => v.flash ? `#/flash/${v.id}` : `#/v/${v.id}`;
+const puces = (l, actif, a) => `<div class="puces" role="group">${l.map(c => `<button data-a="${a}" data-id="${esc(c)}" aria-pressed="${c === actif}">${esc(c)}</button>`).join("")}</div>`;
+
+function carte(v, { lien = lienDe(v), forme = "", ctx = "", num = 0, ici = false } = {}) {
+  const h = M.e.histo.find(h => h.id === v.id), pc = h && v.duree ? Math.min(100, h.pos / v.duree * 100) : 0, c = CHAINES[v.chaine];
+  return `<article class="carte ${forme}${ici ? " ici" : ""}" data-carte="${v.id}">${num ? `<span class="num">${ici ? ico("play") : num}</span>` : ""}
+    <a class="vignette" href="${lien}" data-v="${v.id}" tabindex="-1" aria-hidden="true">${image(v, "halo")}${image(v)}${v.duree ? `<span class="duree">${duree(v.duree)}</span>` : ""}${pc > 2 ? `<span class="vu"><i style="width:${pc}%"></i></span>` : ""}</a>
+    ${forme ? "" : `<a class="qui" href="#/c/${v.chaine}" tabindex="-1" aria-hidden="true">${avatar(v.chaine)}</a>`}
+    <div class="infos"><h3><a href="${lien}"${ici ? ' aria-current="true"' : ""} title="${esc(v.titre)}">${esc(v.titre)}</a></h3>${forme === "res" ? `<p class="meta">${vues_(v)} • ${ilYa(v.le)}</p><a class="nom" href="#/c/${v.chaine}">${avatar(v.chaine, "s")}${esc(c.nom)}</a><p class="extrait">${esc(v.texte.split("\n")[0])}</p>` : `<a class="nom" href="#/c/${v.chaine}">${esc(c.nom)}</a><p class="meta">${vues_(v)} • ${ilYa(v.le)}</p>`}</div>
+    <button class="rond petit pts" data-a="carte-menu" data-id="${v.id}" data-ctx="${ctx}" aria-label="Autres actions" aria-haspopup="menu">${ico("points")}</button></article>`;
+}
+const carteFlash = v => `<article class="flash" data-carte="${v.id}"><a href="#/flash/${v.id}" data-v="${v.id}" class="vignette">${image(v)}</a><div><h3><a href="#/flash/${v.id}">${esc(v.titre)}</a></h3><p class="meta">${vues_(v)}</p></div><button class="rond petit pts" data-a="carte-menu" data-id="${v.id}" data-ctx="" aria-label="Autres actions" aria-haspopup="menu">${ico("points")}</button></article>`;
+const rayon = l => l.length ? `<section class="rayon"><h2>${ico("flash")}Flashs</h2><div class="rangee">${l.map(carteFlash).join("")}</div></section>` : "";
+const grille = l => `<div class="grille">${l.map(v => carte(v)).join("")}</div>`;
+const rien = (t, p, lien = "#/", mot = "Voir des vidéos", i = "abos") => `<div class="rien">${ico(i)}<h2>${t}</h2><p>${p}</p>${mot ? `<a class="blanc" href="${lien}">${mot}</a>` : ""}</div>`;
+const CLOCHES = { toutes: ["clocheoui", "Toutes"], perso: ["cloche", "Personnalisées"], aucune: ["clochenon", "Aucune"] };
+const btnAbo = c => {
+  if (CHAINES[c].moi) return `<span class="abo-zone boutons"><button class="gris" data-a="profil">Personnaliser la chaîne</button><a class="gris" href="#/studio">Gérer les vidéos</a></span>`;
+  const k = Object.hasOwn(CLOCHES, M.e.cloches[c]) ? M.e.cloches[c] : "perso";
+  return `<span class="abo-zone" data-abo="${c}">${M.e.abos.includes(c) ? `<button class="gris abonne" data-a="abo-menu" data-id="${c}" aria-haspopup="menu" aria-label="Abonné, notifications : ${CLOCHES[k][1]}">${ico(CLOCHES[k][0])}Abonné${ico("bas")}</button>` : `<button class="blanc sabonner" data-a="abo" data-id="${c}">S'abonner</button>`}</span>`;
+};
+function riche(t) {
+  let r = "", d = 0;
+  for (const m of t.matchAll(/(https?:\/\/[^\s<>"]+)|(#[\p{L}\p{N}_]+)|((?:\d+:)?\d{1,2}:\d{2})/gu)) {
+    r += esc(t.slice(d, m.index)); d = m.index + m[0].length;
+    r += m[1] ? `<a href="${esc(m[1])}" target="_blank" rel="noopener nofollow">${esc(m[1])}</a>` : m[2] ? `<a href="#/recherche?q=${encodeURIComponent(m[2].slice(1))}">${esc(m[2])}</a>` : `<button class="lien" data-a="temps" data-t="${secondes(m[3])}">${m[3]}</button>`;
+  }
+  return r + esc(t.slice(d));
+}
+function chercher(q) {
+  const mots = plat(q).split(/[^a-z0-9]+/).filter(Boolean); if (!mots.length) return [];
+  return VIDEOS.map(v => { const t = plat(v.titre), tout = [t, plat(CHAINES[v.chaine].nom), plat(v.cat), v.mots, plat(v.texte)].join(" "); return { v, n: mots.every(m => tout.includes(m)) ? 1 + mots.filter(m => t.includes(m)).length : 0 }; }).filter(x => x.n).sort((a, b) => b.n - a.n).map(x => x.v);
+}
+// Même catégorie et même chaîne d'abord ; ce qui a déjà été vu passe après.
+function aSuivre(v) {
+  const note = x => (x.cat === v.cat ? 3 : 0) + (x.chaine === v.chaine ? 2 : 0) + (M.e.abos.includes(x.chaine) ? 1 : 0) - (M.e.histo.some(h => h.id === x.id) ? 6 : 0);
+  return longues().filter(x => x !== v && !masquee(x)).sort((a, b) => note(b) - note(a));
+}
+const masquee = v => M.e.masquees.includes(v.id) || M.e.chainesMasquees.includes(v.chaine);
+const LISTES = { tard: { nom: "À regarder plus tard", ids: () => M.e.tard }, aimees: { nom: "Vidéos « J'aime »", ids: M.aimees } };
+const prendreListe = id => Object.hasOwn(LISTES, id) ? { id, nom: LISTES[id].nom, v: LISTES[id].ids(), fixe: true } : M.liste(id);
+const pile = p => { const v = vids(p.v); return `<article class="pile"><a href="${v[0] ? `#/v/${v[0].id}?l=${p.id}` : `#/l/${p.id}`}"><span class="couv">${v[0] ? image(v[0]) : ico("liste")}<b>${ico("liste")}${pl(v.length, "vidéo", "Aucune")}</b></span><strong>${esc(p.nom)}</strong></a><p class="meta">Privée</p><a class="meta" href="#/l/${p.id}">Afficher la playlist complète</a></article>`; };
+const jourDe = t => { const j = d => new Date(d).setHours(0, 0, 0, 0), n = Math.round((j(Date.now()) - j(t)) / 864e5); return n < 1 ? "Aujourd'hui" : n === 1 ? "Hier" : n < 7 ? new Intl.DateTimeFormat("fr", { weekday: "long" }).format(t).replace(/^./, c => c.toUpperCase()) : new Intl.DateTimeFormat("fr", { day: "numeric", month: "long" }).format(t); };
+const perdu = () => ["Page introuvable", rien("Cette page n'est pas disponible", "Le lien est peut-être incomplet, ou le contenu a été supprimé.", "#/", "Retour à l'accueil", "info")];
+const suiteHtml = v => { const l = aSuivre(v), f = filtreSuite === "Tous" ? l : filtreSuite.startsWith("De ") ? l.filter(x => x.chaine === v.chaine) : l.filter(x => x.cat === v.cat); return f.map(x => carte(x, { forme: "mini" })).join("") || '<p class="meta">Aucune autre vidéo pour ce filtre.</p>'; };
+
+const vues = {
+  ""() {
+    let l = longues().filter(v => !masquee(v)); const cats = CATEGORIES.filter(c => l.some(v => v.cat === c));
+    if (filtre === "Récemment mises en ligne") l = [...l].sort((a, b) => b.le - a.le); else if (filtre === "Déjà regardées") l = l.filter(v => M.vues(v.id)); else if (cats.includes(filtre)) l = l.filter(v => v.cat === filtre); else filtre = "Tous";
+    const c = l.map(v => carte(v)); if (filtre === "Tous") c.splice(Math.min(4, c.length), 0, rayon(flashs().filter(v => !masquee(v))));
+    return ["", `<h1 class="invisible">Accueil</h1>${puces(["Tous", ...cats, "Récemment mises en ligne", "Déjà regardées"], filtre, "filtre")}${l.length ? `<div class="grille">${c.join("")}</div>` : rien("Aucune vidéo ici", "Regardez quelques vidéos, elles apparaîtront ici.", "#/", "")}`];
+  },
+  recherche() {
+    const q = (route.p.get("q") || "").trim(), type = route.p.get("type") || "", tri = route.p.get("tri") || ""; let l = chercher(q);
+    const ch = type && type !== "chaine" ? [] : Object.keys(CHAINES).filter(c => q && plat(CHAINES[c].nom + " " + CHAINES[c].at).includes(plat(q)));
+    if (type === "video") l = l.filter(v => !v.flash); if (type === "flash") l = l.filter(v => v.flash); if (type === "chaine") l = [];
+    if (tri === "date") l.sort((a, b) => b.le - a.le); if (tri === "vues") l.sort((a, b) => M.vues(b.id) - M.vues(a.id));
+    const f = (cle, val, t) => { const p = new URLSearchParams({ q, type, tri }); const on = (cle === "type" ? type : tri) === val; p.set(cle, on ? "" : val); return `<a href="#/recherche?${esc(p)}"${on ? ' aria-current="true"' : ""}>${t}${on && val ? ico("croix") : ""}</a>`; };
+    const lg = l.filter(v => !v.flash), fl = l.filter(v => v.flash);
+    return [q || "Recherche", `<h1 class="invisible">Résultats pour ${esc(q)}</h1><div class="barre-f"><button class="gris" data-a="filtres" aria-expanded="${filtresOuverts}">${ico("tri")}Filtres</button></div>
+      <div class="filtres-r"${filtresOuverts ? "" : " hidden"}><div><h2>Type</h2>${f("type", "video", "Vidéos")}${f("type", "flash", "Flashs")}${f("type", "chaine", "Chaînes")}</div><div><h2>Trier par</h2>${f("tri", "", "Pertinence")}${f("tri", "date", "Date de mise en ligne")}${f("tri", "vues", "Nombre de vues")}</div></div>
+      ${ch.length + l.length ? `<div class="resultats">${ch.map(c => `<div class="res-chaine"><a href="#/c/${c}">${avatar(c, "g")}</a><div><h3><a href="#/c/${c}">${esc(CHAINES[c].nom)}</a></h3><p class="meta">@${CHAINES[c].at} • ${abonnes(c)}</p><p class="meta">${esc(CHAINES[c].texte)}</p></div>${btnAbo(c)}</div>`).join("")}${lg.slice(0, 2).map(v => carte(v, { forme: "res" })).join("")}${rayon(fl)}${lg.slice(2).map(v => carte(v, { forme: "res" })).join("")}</div>` : rien("Aucun résultat trouvé", "Essayez d'autres mots clés ou supprimez les filtres de recherche.", "#/", "", "loupe")}`];
+  },
+  abonnements() {
+    const c = M.e.abos.filter(c => CHAINES[c]), l = VIDEOS.filter(v => c.includes(v.chaine)).sort((a, b) => b.le - a.le);
+    if (!c.length) return ["Abonnements", rien("Ne manquez aucune nouvelle vidéo", "Abonnez-vous à des chaînes pour retrouver leurs vidéos ici.", "#/", "Découvrir des chaînes")];
+    return ["Abonnements", `<div class="chaines">${c.map(c => `<a href="#/c/${c}">${avatar(c, "m")}<span>${esc(CHAINES[c].nom)}</span></a>`).join("")}</div><h1>Les plus récentes</h1>${grille(l.filter(v => !v.flash))}${rayon(l.filter(v => v.flash))}`];
+  },
+  historique() {
+    const l = M.e.histo.filter(h => video(h.id)); let j = "";
+    return ["Historique", `<h1>Historique des vidéos regardées</h1><div class="histo"><div class="longue">${l.map(h => { const n = jourDe(h.le), t = n !== j ? `<h2>${n}</h2>` : ""; j = n; return t + carte(video(h.id), { forme: "res", ctx: "histo" }); }).join("") || '<p class="meta">Cette liste ne contient aucune vidéo.</p>'}</div>
+      <aside><button class="ligne-b" data-a="vider"${l.length ? "" : " disabled"}>${ico("poubelle")}Effacer tout l'historique des vidéos regardées</button><button class="ligne-b" data-a="pause-histo">${ico(M.e.pauseHisto ? "play" : "pause")}${M.e.pauseHisto ? "Activer l'historique" : "Suspendre l'historique"}</button><button class="ligne-b" data-a="vider-r"${M.e.cherches.length ? "" : " disabled"}>${ico("loupe")}Effacer l'historique des recherches</button></aside></div>`];
+  },
+  playlists() { return ["Playlists", `<div class="tete"><h1>Playlists</h1><button class="gris" data-a="nouvelle">${ico("plus")}Nouvelle playlist</button></div><div class="grille">${[prendreListe("tard"), prendreListe("aimees"), ...M.e.listes].map(pile).join("")}</div>`]; },
+  vous() {
+    const h = vids(M.e.histo.map(h => h.id)).slice(0, 10), r = (t, l, html, x = "") => `<section class="bloc"><div class="tete"><h2><a href="${l}">${t}</a></h2><span class="boutons">${x}<a class="contour" href="${l}">Tout afficher</a></span></div>${html}</section>`;
+    const ligne = l => l.length ? `<div class="rangee">${l.map(v => carte(v, { forme: "etroite" })).join("")}</div>` : '<p class="meta">Aucune vidéo pour le moment.</p>';
+    return ["Vous", `<div class="fiche">${avatar("moi", "xl")}<div><h1>${esc(CHAINES.moi.nom)}</h1><p class="meta">@${CHAINES.moi.at} • <a href="#/c/moi">Voir la chaîne</a></p><div class="boutons"><button class="gris" data-a="profil">${ico("crayon")}Modifier le profil</button><a class="gris" href="#/studio">${ico("creer")}Vos vidéos</a></div></div></div>
+      ${r("Historique", "#/historique", ligne(h))}${r("Playlists", "#/playlists", `<div class="rangee">${[prendreListe("tard"), prendreListe("aimees"), ...M.e.listes].map(pile).join("")}</div>`, `<button class="rond petit" data-a="nouvelle" aria-label="Nouvelle playlist">${ico("plus")}</button>`)}${r("À regarder plus tard", "#/l/tard", ligne(vids(M.e.tard).slice(0, 10)))}${r("Vidéos « J'aime »", "#/l/aimees", ligne(vids(M.aimees()).slice(0, 10)))}`];
+  },
+  l() {
+    const p = prendreListe(route.id); if (!p) return perdu(); const l = vids(p.v), a = l.filter(v => !v.flash);
+    return [p.nom, `<div class="page-liste"><section class="panneau">${l[0] && l[0].img ? `<img class="flou" src="${esc(l[0].img)}" alt="">` : ""}<div class="couv">${l[0] ? image(l[0]) : ico("liste")}</div><h1>${esc(p.nom)}</h1><a href="#/c/moi">${esc(CHAINES.moi.nom)}</a><p>${pl(l.length, "vidéo", "Aucune")} • Privée</p>
+      <div class="boutons">${a.length ? `<a class="blanc" href="#/v/${a[0].id}?l=${p.id}">${ico("play")}Tout lire</a><button class="gris" data-a="hasard" data-id="${p.id}">${ico("hasard")}Aléatoire</button>` : ""}${p.fixe ? "" : `<button class="rond gris-r" data-a="liste-menu" data-id="${p.id}" aria-label="Menu Action" aria-haspopup="menu">${ico("points")}</button>`}</div></section>
+      <div class="longue">${l.map((v, i) => carte(v, { forme: "num-l", num: i + 1, ctx: "liste:" + p.id, lien: v.flash ? lienDe(v) : `#/v/${v.id}?l=${p.id}` })).join("") || '<p class="meta">Cette playlist ne contient aucune vidéo.</p>'}</div></div>`];
+  },
+  c() {
+    const c = Object.hasOwn(CHAINES, route.id) && CHAINES[route.id]; if (!c) return perdu();
+    const tout = VIDEOS.filter(v => v.chaine === route.id), lg = tout.filter(v => !v.flash), fl = tout.filter(v => v.flash), o = route.p.get("o") || (lg.length || !fl.length ? "videos" : "flashs");
+    const tri = { recent: (a, b) => b.le - a.le, vues: (a, b) => M.vues(b.id) - M.vues(a.id), vieux: (a, b) => a.le - b.le }[triChaine], N = { recent: "Récentes", vues: "Populaires", vieux: "Anciennes" };
+    const l = [...(o === "flashs" ? fl : lg)].sort(tri), ong = (k, t) => `<a href="#/c/${route.id}?o=${k}"${o === k ? ' aria-current="page"' : ""}>${t}</a>`;
+    return [c.nom, `${c.moi ? `<div class="banniere" style="background:linear-gradient(120deg,hsl(${Number(M.e.profil.teinte) || 0} 60% 40%),hsl(${(Number(M.e.profil.teinte) || 0) + 60} 70% 50%))"></div>` : `<div class="banniere"><img src="videos/${c.image}.jpg" alt=""></div>`}
+      <div class="fiche">${avatar(route.id, "xl")}<div><h1>${esc(c.nom)}</h1><p class="meta"><b>@${c.at}</b> • ${abonnes(route.id)} • ${pl(tout.length, "vidéo", "Aucune")}</p>${c.texte ? `<p class="meta">${esc(c.texte)}</p>` : ""}${btnAbo(route.id)}</div></div>
+      <nav class="onglets" aria-label="Contenu de la chaîne">${lg.length || !fl.length ? ong("videos", "Vidéos") : ""}${fl.length ? ong("flashs", "Flashs") : ""}</nav>
+      ${l.length ? `<div class="puces">${Object.keys(N).map(k => `<button data-a="tri-chaine" data-id="${k}" aria-pressed="${k === triChaine}">${N[k]}</button>`).join("")}</div>${o === "flashs" ? `<div class="grille-f">${l.map(carteFlash).join("")}</div>` : grille(l)}` : c.moi ? `<div class="rien">${ico("creer")}<h2>Créez du contenu sur n'importe quel appareil</h2><p>Les vidéos que vous mettez en ligne s'affichent ici.</p><button class="blanc" data-a="publier">Mettre en ligne une vidéo</button></div>` : rien("Cette chaîne ne propose aucun contenu", "", "#/", "")}`];
+  },
+  studio() {
+    const l = VIDEOS.filter(v => v.chaine === "moi");
+    return ["Vos vidéos", `<div class="tete"><h1>Contenu de la chaîne</h1><button class="blanc" data-a="publier">${ico("envoi")}Mettre en ligne</button></div><div class="jauge" aria-live="polite"></div>
+      ${l.length ? `<div class="tableau"><div class="t-tete"><span>Vidéo</span><span>Date</span><span>Vues</span><span>Commentaires</span><span>Actions</span></div>${l.map(v => `<div class="t-ligne"><a class="t-v" href="${lienDe(v)}"><span class="t-img">${image(v)}</span><span><strong>${esc(v.titre)}</strong><em>${v.embed || v.lien ? "Par lien, 0 Mo utilisé" : "Fichier, " + mo(v.taille)}</em></span></a><span data-t="Date">${new Date(v.le).toLocaleDateString("fr")}</span><span data-t="Vues">${M.vues(v.id)}</span><span data-t="Commentaires">${M.nbComs(v.id)}</span><span class="boutons"><button class="rond petit" data-a="editer" data-id="${v.id}" aria-label="Modifier ${esc(v.titre)}">${ico("crayon")}</button><button class="rond petit" data-a="suppr-video" data-id="${v.id}" aria-label="Supprimer ${esc(v.titre)}">${ico("poubelle")}</button></span></div>`).join("")}</div>` : `<div class="rien">${ico("creer")}<h2>Aucun contenu disponible</h2><p>Ajoutez votre première vidéo depuis un fichier ou avec un lien.</p></div>`}`];
+  },
+  flash() {
+    let l = flashs().filter(v => !masquee(v) || v.id === route.id); if (route.id && !l.some(v => v.id === route.id) || !l.length) return perdu();
+    if (route.id) l = [video(route.id), ...l.filter(v => v.id !== route.id)];
+    return [l[0].titre, `<h1 class="invisible">Flashs</h1><div class="defile" tabindex="0" aria-label="Flashs, utilisez les flèches haut et bas">${l.map(v => `<section class="f-page" data-f="${v.id}"><div class="f-cadre">${v.embed ? '<div class="f-embed"></div>' : `<video src="${esc(v.src)}"${v.img ? ` poster="${esc(v.img)}"` : ""} loop playsinline preload="metadata"></video>`}<div class="bulle" aria-hidden="true"></div>
+      <button class="rond f-son" data-a="f-son" aria-label="Activer ou désactiver le son"></button><div class="f-infos"><div><a href="#/c/${v.chaine}">${avatar(v.chaine, "p")}<b>@${CHAINES[v.chaine].at}</b></a>${CHAINES[v.chaine].moi ? "" : btnAbo(v.chaine)}</div><p>${esc(v.titre)}</p></div><i class="f-barre"></i></div>
+      <div class="f-actions">${btnF("aime", "aime", v)}${btnF("aimepas", "aime", v)}<button data-a="f-coms" data-id="${v.id}"><i>${ico("com")}</i><span>${M.nbComs(v.id) || "0"}</span></button><button data-a="partager" data-id="${v.id}"><i>${ico("partage")}</i><span>Partager</span></button><button data-a="carte-menu" data-id="${v.id}" data-ctx="" aria-label="Autres actions"><i>${ico("points")}</i></button></div></section>`).join("")}</div><div class="f-nav"><button class="rond" data-a="f-prec" aria-label="Flash précédent">${ico("haut")}</button><button class="rond" data-a="f-suiv" aria-label="Flash suivant">${ico("bas")}</button></div><aside class="tiroir" aria-label="Commentaires" hidden></aside>`];
+  },
+  v() {
+    const v = video(route.id); if (!v) return perdu(); const p = prendreListe(route.p.get("l") || ""), lp = p ? vids(p.v).filter(x => !x.flash) : [], c = CHAINES[v.chaine];
+    if (!["Tous", "De " + c.nom, "Similaires"].includes(filtreSuite)) filtreSuite = "Tous";
+    return [v.titre, `<div class="regarder"><div class="scene"></div>
+      <div class="detail"><h1>${esc(v.titre)}</h1>
+        <div class="barre"><a class="auteur" href="#/c/${v.chaine}">${avatar(v.chaine)}<span><strong>${esc(c.nom)}</strong><em data-nbabo="${v.chaine}">${abonnes(v.chaine)}</em></span></a>${btnAbo(v.chaine)}
+          <div class="boutons actions"><span class="duo">${btnAime(v)}</span><button class="gris" data-a="partager" data-id="${v.id}">${ico("partage")}Partager</button><button class="gris" data-a="garder" data-id="${v.id}">${ico("garder")}Enregistrer</button><button class="rond gris-r" data-a="carte-menu" data-id="${v.id}" data-ctx="page" aria-label="Autres actions" aria-haspopup="menu">${ico("points")}</button></div></div>
+        <div class="desc" data-a="desc"><p class="d-tete"><b class="nb-vues">${vues_(v)}</b> <b class="court">${ilYa(v.le)}</b><b class="exact">${new Intl.DateTimeFormat("fr", { day: "numeric", month: "short", year: "numeric" }).format(v.le)}</b> <a href="#/" data-a="cat" data-id="${v.cat}">#${v.cat}</a></p><div class="d-texte">${riche(v.texte) || "Aucune description n'a été ajoutée à cette vidéo."}</div>
+          <div class="d-plus"><a class="d-chaine" href="#/c/${v.chaine}">${avatar(v.chaine, "m")}<span><strong>${esc(c.nom)}</strong><em class="meta" data-nbabo="${v.chaine}">${abonnes(v.chaine)}</em></span></a><div class="boutons"><a class="contour" href="#/c/${v.chaine}">${ico("abos")}Vidéos</a></div></div><button class="lien d-bouton" data-a="desc-b" aria-expanded="false">...plus</button></div>
+        <section class="coms" data-coms="${v.id}" aria-label="Commentaires"></section></div>
+      <aside class="suite">${p ? `<section class="file"><h2><a href="#/l/${p.id}">${esc(p.nom)}</a></h2><p class="meta">${esc(CHAINES.moi.nom)} - ${lp.indexOf(v) + 1}/${lp.length}</p><div>${lp.map((x, i) => carte(x, { forme: "mini", num: i + 1, lien: `#/v/${x.id}?l=${p.id}`, ici: x === v, ctx: "liste:" + p.id })).join("")}</div></section>` : ""}${puces(["Tous", "De " + c.nom, "Similaires"], filtreSuite, "filtre-suite")}<div class="suite-l">${suiteHtml(v)}</div></aside></div>`];
+  },
+};
+const mo = o => o > 1e9 ? (o / 1e9).toFixed(1).replace(".", ",") + " Go" : o > 1e6 ? Math.round(o / 1e6) + " Mo" : Math.max(o ? 1 : 0, Math.round(o / 1e3)) + " Ko";
+const btnAime = v => { const a = M.e.avis[v.id]; return `<button class="gris" data-a="aime" data-id="${v.id}" aria-pressed="${a === 1}" aria-label="J'aime cette vidéo">${ico("aime")}<span>${a === 1 ? "1" : "J'aime"}</span></button><button class="gris non" data-a="aimepas" data-id="${v.id}" aria-pressed="${a === -1}" aria-label="Je n'aime pas cette vidéo">${ico("aime")}</button>`; };
+function btnF(a, i, v) { const n = a === "aime" ? 1 : -1, o = M.e.avis[v.id] === n; return `<button data-a="${a}" data-id="${v.id}" class="${n < 0 ? "non" : ""}" aria-pressed="${o}" aria-label="${n > 0 ? "J'aime" : "Je n'aime pas"}"><i>${ico(i)}</i><span>${n > 0 ? (o ? "1" : "J'aime") : "Je n'aime pas"}</span></button>`; }
+
+// Commentaires.
+let triComs = "top", editeur = null, repOuvertes = new Set();
+const ecrire = (k, { val = "", mot = "Ajouter un commentaire", ph = "Ajoutez un commentaire...", rep = "", ouvert = false } = {}) => `<form class="ecrire${ouvert ? " actif" : ""}" data-genre="${k}" data-c="${rep}">${avatar("moi", k === "neuf" ? "" : "p")}<div><textarea rows="1" maxlength="2000" aria-label="${ph}" placeholder="${ph}">${esc(val)}</textarea><div class="boutons"><button type="button" class="texte-b" data-a="com-annuler">Annuler</button><button class="bleu" disabled>${mot}</button></div></div></form>`;
+function unCom(c, vid, parent) {
+  const v = video(vid), k = parent ? parent.id + "/" + c.id : c.id;
+  if (editeur && editeur.k === k && editeur.g === "modif") return ecrire("modif", { val: c.t, mot: "Enregistrer", rep: k, ouvert: true });
+  return `<article class="com" data-k="${k}">${avatar("moi", parent ? "p" : "")}<div class="c-corps">${c.epin ? `<p class="epin">${ico("epingle")}Épinglé par @${CHAINES.moi.at}</p>` : ""}<p class="c-qui"><b${v && v.chaine === "moi" ? ' class="auteur-v"' : ""}>@${CHAINES.moi.at}</b> <span>${ilYa(c.le)}${c.mod ? " (modifié)" : ""}</span></p><p class="c-texte">${riche(c.t)}</p>
+    <div class="c-act"><button class="rond petit" data-a="com-aime" data-k="${k}" aria-pressed="${c.av === 1}" aria-label="J'aime ce commentaire">${ico("aime")}</button><span>${c.av === 1 ? 1 : ""}</span><button class="rond petit non" data-a="com-aimepas" data-k="${k}" aria-pressed="${c.av === -1}" aria-label="Je n'aime pas ce commentaire">${ico("aime")}</button><button class="texte-b" data-a="com-rep" data-k="${k}">Répondre</button></div>
+    ${editeur && editeur.k === k && editeur.g === "rep" ? ecrire("rep", { val: parent ? `@${CHAINES.moi.at} ` : "", mot: "Répondre", ph: "Ajoutez une réponse...", rep: k, ouvert: true }) : ""}
+    ${!parent && c.r && c.r.length ? `<button class="bleu-t" data-a="com-voir" data-k="${c.id}" aria-expanded="${repOuvertes.has(c.id)}">${ico(repOuvertes.has(c.id) ? "haut" : "bas")}${c.r.length} réponse${c.r.length > 1 ? "s" : ""}</button>${repOuvertes.has(c.id) ? c.r.map(r => unCom(r, vid, c)).join("") : ""}` : ""}</div>
+    <button class="rond petit pts" data-a="com-menu" data-k="${k}" aria-label="Menu Action" aria-haspopup="menu">${ico("points")}</button></article>`;
+}
+function rendreComs() {
+  const s = $("[data-coms]"); if (!s) return; const id = s.dataset.coms, n = M.nbComs(id);
+  const l = [...(M.e.com[id] || [])].sort((a, b) => !!b.epin - !!a.epin || (triComs === "top" ? (b.av === 1) - (a.av === 1) || (b.r || []).length - (a.r || []).length : 0) || b.le - a.le);
+  s.innerHTML = `<div class="c-tete"><h2>${n ? `${n} commentaire${n > 1 ? "s" : ""}` : "0 commentaire"}</h2><button class="texte-b" data-a="com-tri" aria-haspopup="menu">${ico("tri")}Trier par</button></div>${ecrire("neuf")}${l.map(c => unCom(c, id)).join("")}`;
+  const b = $('.f-actions [data-a="f-coms"][data-id="' + id + '"] span'); if (b) b.textContent = n;
+  const t = $(".ecrire.actif textarea", s); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); grandir(t); }
+}
+const grandir = t => { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; $(".bleu", t.form).disabled = !t.value.trim(); };

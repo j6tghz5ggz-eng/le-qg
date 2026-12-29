@@ -1,124 +1,155 @@
-// Le lecteur vidéo de YouVista.
-const duree = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-const T = {
-  play: '<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>', pause: '<path d="M7 5v14M17 5v14" stroke-width="4"/>',
-  suivant: '<path d="M5 5v14l10-7z" fill="currentColor"/><path d="M19 5v14"/>',
-  son: '<path d="M4 9.5v5h3.5L12 19V5L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
-  muet: '<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500z" fill="currentColor"/><path d="m16 9.500 5 5m0-5-5 5"/>',
-  plein: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', large: '<rect x="3" y="6" width="18" height="12" rx="2"/>',
-  pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11.500" width="6.500" height="5" rx="1" fill="currentColor"/>',
-  accueil: '<path d="m4 11 8-7 8 7v9h-5.500v-6h-5v6H4z"/>', abos: '<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M5.500 5.500h13M8 2.500h8"/><path d="M10.500 12v5l4-2.500z" fill="currentColor"/>',
-  histo: '<path d="M4 5v5h5"/><path d="M4.500 10a8 8 0 1 1-.5 4M12 8v4.500l3 2"/>', tard: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.500l3.500 2"/>',
-  biblio: '<path d="M4 4v16M9 4v16"/><rect x="13" y="4" width="7" height="16" rx="1.500"/>', liste: '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M16 12v7l5-3.500z" fill="currentColor"/>',
-  aime: '<path d="M7 10v10H4V10zM7 10l4-7c1.700 0 2.500 1.200 2.200 2.800L12.500 9H18a2 2 0 0 1 2 2.400l-1.300 7A2 2 0 0 1 16.700 20H7"/>',
-  partage: '<path d="M13 5l7 6.500-7 6.500v-4C8 14 5.500 15.500 4 19c0-6 3-9.500 9-10z"/>', garder: '<path d="M4 6h11M4 12h11M4 18h7M18 12v8M14 16h8"/>',
-  menu: '<path d="M4 6.500h16M4 12h16M4 17.500h16"/>', loupe: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>',
-  theme: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/>', poubelle: '<path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13"/>', croix: '<path d="m6 6 12 12M18 6 6 18"/>',
-};
-const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${T[n]}</svg>`;
-
-function creerLecteur(boite, v, { suivante, versSuivante, surLarge }) {
-  boite.innerHTML = `
-  <canvas class="lueur" width="32" height="18" aria-hidden="true"></canvas>
-  <div class="lecteur" tabindex="-1">
-    <video src="videos/${v.id}.mp4" poster="videos/${v.id}.jpg" playsinline preload="metadata"></video>
-    <button class="gros" data-l="lire" aria-label="Lire la vidéo">${ico("play")}</button>
-    <div class="saut" aria-hidden="true"></div>
-    <div class="fin" hidden></div>
-    <div class="panne" role="alert" hidden><p>Cette vidéo ne se charge pas. Vérifie ta connexion, puis réessaie.</p><button class="plein-btn" data-l="retenter">Réessayer</button></div>
-    <div class="commandes">
-      <input class="temps" type="range" min="0" max="${v.duree}" step="0.1" value="0" aria-label="Avancement de la vidéo">
-      <div class="ligne">
-        <button data-l="lire" class="b-lire" aria-label="Lire"></button>
-        <button data-l="suivant" aria-label="Vidéo suivante">${ico("suivant")}</button>
-        <button data-l="muet" class="b-son" aria-label="Couper le son"></button>
-        <input class="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume">
-        <span class="chrono"><span class="ici">0:00</span> / <span class="tout">${duree(v.duree)}</span></span>
-        <span class="vide"></span>
-        <select class="vitesse" aria-label="Vitesse de lecture">${[.25, .5, .75, 1, 1.25, 1.5, 2].map(x => `<option value="${x}"${x === 1 ? " selected" : ""}>${String(x).replace(".", ",")}×</option>`).join("")}</select>
-        <button data-l="pip" aria-label="Petite fenêtre">${ico("pip")}</button>
-        <button data-l="large" class="b-large" aria-label="Mode large">${ico("large")}</button>
-        <button data-l="plein" aria-label="Plein écran">${ico("plein")}</button>
-      </div>
+// Le lecteur vidéo de YouVista. Il survit aux changements de page pour passer en mini-lecteur.
+function creerLecteur(v, o) {
+  const L = document.createElement("div"); L.className = "lecteur en-pause"; L.tabIndex = -1;
+  const lueur = Object.assign(document.createElement("canvas"), { className: "lueur", width: 32, height: 18 }); lueur.setAttribute("aria-hidden", "true");
+  if (v.embed) {
+    L.innerHTML = `<iframe src="${esc(v.embed)}" title="${esc(v.titre)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    M.vue(v.id); return { v, el: L, lueur, embed: true, options: o, temps: () => 0, aller() {}, mini() {}, fermer() { L.remove(); lueur.remove(); } };
+  }
+  L.innerHTML = `
+  <video src="${esc(v.src)}"${v.img ? ` poster="${esc(v.img)}"` : ""} playsinline preload="auto"></video>
+  <button class="gros" data-l="lire" aria-label="Lire">${ico("play")}</button>
+  <div class="rond-attente" aria-hidden="true"></div><div class="bulle" aria-hidden="true"></div><div class="etiquette" aria-hidden="true"></div>
+  <div class="saut" aria-hidden="true"></div><button class="activer" data-l="muet" hidden>${ico("muet")}Appuyez pour activer le son</button>
+  <div class="fin" hidden></div><div class="stats" hidden></div>
+  <div class="panne" role="alert" hidden><p>Cette vidéo ne se charge pas. Vérifiez votre connexion, puis réessayez.</p><button class="blanc" data-l="retenter">Réessayer</button></div>
+  <div class="reglages" role="menu" hidden></div>
+  <div class="mini-haut"><button data-l="agrandir" aria-label="Agrandir (i)">${ico("plein")}</button><button data-l="fermermini" aria-label="Fermer le mini-lecteur">${ico("croix")}</button></div>
+  <div class="commandes">
+    <div class="survol" hidden><canvas width="160" height="90"></canvas><span></span></div>
+    <input class="temps" type="range" min="0" max="${v.duree || 1}" step="0.05" value="0" aria-label="Barre de progression">
+    <div class="ligne">
+      <button data-l="lire" class="b-lire"></button>
+      <button data-l="suivant" class="b-suivant" aria-label="Suivante (Maj+n)">${ico("suivant")}</button>
+      <span class="zone-son"><button data-l="muet" class="b-son"></button><input class="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"></span>
+      <button class="chrono" data-l="restant" aria-label="Durée"><span class="ici">0:00</span> / <span class="tout">${duree(v.duree)}</span></button><span class="chapitre"></span>
+      <span class="vide"></span>
+      <button data-l="auto" class="b-auto" role="switch"><i></i></button>
+      <button data-l="reglages" class="b-regl" aria-label="Paramètres" aria-haspopup="menu">${ico("reglages")}</button>
+      <button data-l="mini" class="b-mini" aria-label="Mini-lecteur (i)">${ico("mini")}</button>
+      <button data-l="large" class="b-large" aria-label="Mode cinéma (t)">${ico("large")}</button>
+      <button data-l="plein" class="b-plein" aria-label="Plein écran (f)">${ico("plein")}</button>
     </div>
   </div>`;
-  const $ = s => boite.querySelector(s), vid = $("video"), L = $(".lecteur"), temps = $(".temps"), vol = $(".volume"), fin = $(".fin");
+  const q = s => $(s, L), vid = q("video"), temps = q(".temps"), vol = q(".volume"), fin = q(".fin"), regl = q(".reglages");
   const arret = new AbortController(), on = (el, ev, f) => el.addEventListener(ev, f, { signal: arret.signal });
-  const pinceau = $(".lueur").getContext("2d");
-  let cache, compte, dernier = 0, vue = false, boucle, tape = 0, attente, debut = Memoire.reprise(v.id);
-  const total = () => isFinite(vid.duration) && vid.duration || v.duree;
+  const pinceau = lueur.getContext("2d"), chapitres = [...(v.texte || "").matchAll(/^((?:\d+:)?\d{1,2}:\d{2})\s+(.+)$/gm)].map(m => ({ t: secondes(m[1]), nom: m[2] }));
+  let cache, compte, dernier = 0, vue = false, boucle, tape = 0, attente, appui, rapide = false, restant = false, force = false, veille, vapercu, tst, mini = false, vitesse = 1;
+  let debut = o.debut || M.reprise(v.id);
+  const total = () => isFinite(vid.duration) && vid.duration || v.duree || 1;
+  const nomme = (s, n) => { const b = q(s); b.setAttribute("aria-label", n); };
+  const rejouer = (s, t) => { const b = q(s); if (t !== undefined) b.innerHTML = t; b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); };
 
-  const eclairer = () => { try { pinceau.drawImage(vid, 0, 0, 32, 18); } catch {} };
-  const affiche = new Image(); affiche.onload = () => { if (!vid.currentTime) pinceau.drawImage(affiche, 0, 0, 32, 18); }; affiche.src = `videos/${v.id}.jpg`;
-  const majSon = () => {
-    const m = vid.muted || !vid.volume; $(".b-son").innerHTML = ico(m ? "muet" : "son");
-    $(".b-son").setAttribute("aria-label", m ? "Remettre le son" : "Couper le son");
-    vol.value = m ? 0 : vid.volume; vol.style.setProperty("--p", vol.value * 100 + "%");
-  };
-  const majLire = () => {
-    const p = vid.paused; $(".b-lire").innerHTML = ico(p ? "play" : "pause"); $(".b-lire").setAttribute("aria-label", p ? "Lire" : "Pause");
-    L.classList.toggle("en-pause", p); montrer();
-  };
+  const eclairer = () => { if (M.e.lueur && !mini) try { pinceau.drawImage(vid, 0, 0, 32, 18); } catch {} };
+  if (v.img) { const a = new Image(); a.onload = () => { if (!vid.currentTime && M.e.lueur) pinceau.drawImage(a, 0, 0, 32, 18); }; a.src = v.img; }
+  const majSon = () => { const m = vid.muted || !vid.volume; q(".b-son").innerHTML = ico(m ? "muet" : "son"); nomme(".b-son", m ? "Réactiver le son (m)" : "Désactiver le son (m)"); vol.value = m ? 0 : vid.volume; vol.style.setProperty("--p", vol.value * 100 + "%"); };
+  const majLire = () => { const p = vid.paused; q(".b-lire").innerHTML = ico(vid.ended ? "recharger" : p ? "play" : "pause"); nomme(".b-lire", vid.ended ? "Revoir (k)" : p ? "Lecture (k)" : "Pause (k)"); L.classList.toggle("en-pause", p); montrer(); if (o.surEtat) o.surEtat(p); };
+  const majAuto = () => { const a = M.e.auto; q(".b-auto").setAttribute("aria-checked", a); nomme(".b-auto", a ? "La lecture automatique est activée" : "La lecture automatique est désactivée"); };
   const majTemps = () => {
-    const t = vid.currentTime, d = total(); temps.max = d; temps.value = t; temps.style.setProperty("--p", t / d * 100 + "%");
-    const b = vid.buffered; temps.style.setProperty("--b", (b.length ? b.end(b.length - 1) / d * 100 : 0) + "%");
-    temps.setAttribute("aria-valuetext", `${duree(t)} sur ${duree(d)}`); $(".ici").textContent = duree(t); $(".tout").textContent = duree(d);
+    const t = vid.currentTime, d = total(); temps.max = d; if (document.activeElement !== temps || !vid.seeking) temps.value = t; temps.style.setProperty("--p", t / d * 100 + "%"); L.style.setProperty("--avance", t / d * 100 + "%");
+    const b = vid.buffered; temps.style.setProperty("--b", (b.length ? b.end(b.length - 1) / d * 100 : 0) + "%"); temps.setAttribute("aria-valuetext", `${duree(t)} sur ${duree(d)}`);
+    q(".ici").textContent = restant ? "-" + duree(d - t) : duree(t); q(".tout").textContent = duree(d);
+    const c = chapitres.filter(c => c.t <= t).pop(); q(".chapitre").textContent = c ? c.nom : ""; if (o.surTemps) o.surTemps(t, d);
   };
-  const montrer = () => { L.classList.remove("cache"); clearTimeout(cache); if (!vid.paused) cache = setTimeout(() => { if (!L.querySelector(".commandes :focus-visible")) L.classList.add("cache"); }, 2600); };
+  const montrer = () => { L.classList.remove("cache"); clearTimeout(cache); if (!vid.paused && regl.hidden) cache = setTimeout(() => { if (!q(".commandes :focus-visible")) L.classList.add("cache"); }, 2600); };
   const annuler = () => { clearInterval(compte); fin.hidden = true; };
-  const lire = () => { annuler(); if (vid.paused) { const p = vid.play(); if (p) p.catch(() => {}); } else vid.pause(); };
-  const sauter = s => { annuler(); vid.currentTime = Math.min(total() - .1, Math.max(0, vid.currentTime + s)); const b = $(".saut"); b.textContent = (s > 0 ? "+" : "−") + Math.abs(s) + " s"; b.classList.toggle("droite", s > 0); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); montrer(); };
-  const reglerVol = x => { vid.volume = Math.min(1, Math.max(0, x)); vid.muted = vid.volume === 0; };
-  const plein = () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (L.requestFullscreen) L.requestFullscreen().catch(() => {});
-    else if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen();
-  };
-  const actions = {
-    lire, suivant: versSuivante, plein, large: surLarge,
-    muet() { if (vid.muted || !vid.volume) { if (!vid.volume) vid.volume = .5; vid.muted = false; } else vid.muted = true; },
-    pip() { if (document.pictureInPictureElement) document.exitPictureInPicture(); else vid.requestPictureInPicture().catch(() => {}); },
-    retenter() { $(".panne").hidden = true; vid.load(); lire(); },
-    rejouer() { annuler(); vid.currentTime = 0; lire(); }, rester: annuler,
-  };
-  if (!document.pictureInPictureEnabled) $('[data-l="pip"]').remove();
+  const jouer = () => { const p = vid.play(); if (p) p.catch(() => {}); };
+  const lire = () => { annuler(); const p = vid.paused; if (p) jouer(); else vid.pause(); rejouer(".bulle", ico(p ? "play" : "pause")); };
+  const aller = t => { annuler(); vid.currentTime = Math.min(total() - .05, Math.max(0, t)); if (vid.paused && vue) jouer(); };
+  const sauter = s => { aller(vid.currentTime + s); q(".saut").classList.toggle("droite", s > 0); rejouer(".saut", `<b>${s > 0 ? "›››" : "‹‹‹"}</b>${Math.abs(s)} secondes`); montrer(); };
+  const reglerVol = x => { force = false; vid.volume = Math.round(Math.min(1, Math.max(0, x)) * 20) / 20; vid.muted = !vid.volume; rejouer(".etiquette", Math.round(vid.volume * 100) + " %"); };
+  const reglerVit = x => { vitesse = x; vid.playbackRate = x; rejouer(".etiquette", String(x).replace(".", ",") + "x"); };
+  const VIT = [.25, .5, .75, 1, 1.25, 1.5, 1.75, 2], motVit = x => x === 1 ? "Normale" : String(x).replace(".", ",");
+  const plein = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (L.requestFullscreen) L.requestFullscreen().catch(() => {}); else if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen(); };
+  const lien = t => location.href.split("#")[0] + "#/v/" + v.id + (t ? "?t=" + Math.floor(t) : "");
 
-  vid.volume = Memoire.e.volume; vid.muted = Memoire.e.muet; majSon(); majLire(); majTemps();
-  on(L, "click", e => { const b = e.target.closest("[data-l]"); if (b) actions[b.dataset.l](); });
+  // Panneau des paramètres et menu du clic droit.
+  const ligne = (a, i, t, val, coche) => `<button data-l="${a}" role="${coche === undefined ? "menuitem" : "menuitemcheckbox"}"${coche === undefined ? "" : ` aria-checked="${coche}"`}>${ico(i)}<span>${t}</span>${coche === undefined ? `<em>${val || ""}</em>${val ? ico("droite") : ""}` : "<i></i>"}</button>`;
+  const panneau = (html, x) => { regl.innerHTML = html; regl.hidden = false; regl.classList.toggle("libre", !!x); regl.style.cssText = x ? `left:${Math.max(0, Math.min(x[0], L.clientWidth - 300))}px;top:${Math.max(0, Math.min(x[1], L.clientHeight - regl.offsetHeight))}px` : ""; montrer(); const b = $("button", regl); if (b) b.focus({ focusVisible: false }); };
+  const fermerRegl = () => { if (!regl.hidden) { regl.hidden = true; montrer(); } };
+  const pagePrinc = () => panneau(ligne("r-lueur", "lueur", "Lueur d'ambiance", "", M.e.lueur) + ligne("r-boucle", "boucle", "Lecture en boucle", "", vid.loop) + ligne("r-veille", "tard", "Minuteur de veille", veille ? "Activé" : "Désactivé") + ligne("r-vit", "vitesse", "Vitesse de lecture", motVit(vitesse)));
+  const sous = (titre, l) => panneau(`<button class="retour" data-l="r-retour">${ico("gauche")}<span>${titre}</span></button>${l.map(([t, a, x, c]) => `<button data-l="${a}" data-x="${x}" role="menuitemradio" aria-checked="${c}">${ico("coche")}<span>${t}</span></button>`).join("")}`);
+  const majStats = () => { const f = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : {}, b = vid.buffered; q(".stats").innerHTML = `<button data-l="stats" aria-label="Fermer les statistiques">${ico("croix")}</button><dl>${[["ID de la vidéo", v.id], ["Fenêtre", `${L.clientWidth}×${L.clientHeight}`], ["Résolution", `${vid.videoWidth}×${vid.videoHeight}`], ["Images perdues", `${f.droppedVideoFrames || 0} sur ${f.totalVideoFrames || 0}`], ["Volume", Math.round(vid.volume * 100) + " %"], ["Vitesse", vitesse + "x"], ["Mémoire tampon", (b.length ? Math.max(0, b.end(b.length - 1) - vid.currentTime) : 0).toFixed(1).replace(".", ",") + " s"]].map(([a, c]) => `<dt>${a}</dt><dd>${esc(c)}</dd>`).join("")}</dl>`; };
+  const actions = {
+    lire, plein, suivant: () => o.versSuivante(), large: () => o.surLarge(), mini: () => o.surMini(), agrandir: () => o.agrandir(), fermermini: () => o.fermerMini(),
+    muet() { if (vid.muted || !vid.volume) { if (!vid.volume) vid.volume = .5; vid.muted = false; } else vid.muted = true; force = false; q(".activer").hidden = true; },
+    restant() { restant = !restant; majTemps(); },
+    auto() { M.regler("auto", !M.e.auto); majAuto(); rejouer(".etiquette", M.e.auto ? "Lecture automatique activée" : "Lecture automatique désactivée"); },
+    reglages() { if (regl.hidden || regl.classList.contains("libre")) pagePrinc(); else fermerRegl(); }, "r-retour": pagePrinc,
+    "r-lueur"() { M.regler("lueur", !M.e.lueur); lueur.hidden = !M.e.lueur; eclairer(); pagePrinc(); },
+    "r-boucle"() { vid.loop = !vid.loop; if (regl.classList.contains("libre")) fermerRegl(); else pagePrinc(); },
+    "r-vit"() { sous("Vitesse de lecture", VIT.map(x => [motVit(x), "vit", x, x === vitesse])); }, vit(b) { reglerVit(+b.dataset.x); fermerRegl(); },
+    "r-veille"() { sous("Minuteur de veille", [["Désactivé", 0], ["10 minutes", 10], ["20 minutes", 20], ["30 minutes", 30], ["45 minutes", 45], ["60 minutes", 60]].map(([t, x]) => [t, "veille", x, x === (veille ? veille.x : 0)])); },
+    veille(b) { const x = +b.dataset.x; if (veille) clearTimeout(veille.t); veille = x ? { x, t: setTimeout(() => { vid.pause(); veille = null; dire("Le minuteur de veille a mis la vidéo en pause"); }, x * 6e4) } : null; fermerRegl(); dire(x ? `La vidéo s'arrêtera dans ${x} minutes` : "Minuteur de veille désactivé"); },
+    url() { fermerRegl(); copier(lien()); }, urlt() { fermerRegl(); copier(lien(vid.currentTime)); },
+    stats() { fermerRegl(); const s = q(".stats"); s.hidden = !s.hidden; clearInterval(tst); if (!s.hidden) { majStats(); tst = setInterval(majStats, 1000); } },
+    retenter() { q(".panne").hidden = true; vid.load(); jouer(); }, revoir() { annuler(); vid.currentTime = 0; jouer(); }, rester: annuler,
+  };
+
+  vid.volume = M.e.volume; vid.muted = M.e.muet; lueur.hidden = !M.e.lueur; majSon(); majLire(); majTemps(); majAuto();
+  if (chapitres.length > 1) temps.style.setProperty("--marques", chapitres.filter(c => c.t).map(c => { const p = c.t / (v.duree || 1) * 100; return `linear-gradient(90deg,transparent calc(${p}% - 2px),#000 calc(${p}% - 2px),#000 calc(${p}% + 1px),transparent calc(${p}% + 1px))`; }).join(","));
+  on(L, "click", e => { const b = e.target.closest("[data-l]"); if (b) { e.stopPropagation(); actions[b.dataset.l](b); } else if (!e.target.closest(".reglages")) fermerRegl(); });
+  on(document, "pointerdown", e => { if (!e.target.closest(".reglages,.b-regl")) { const o = !regl.hidden; fermerRegl(); if (o && e.target === vid) tape = -1; } });
+  on(L, "contextmenu", e => { if (e.target !== vid || mini || !matchMedia("(hover:hover)").matches) return; e.preventDefault(); const r = L.getBoundingClientRect(); panneau(ligne("r-boucle", "boucle", "Lecture en boucle", "", vid.loop) + ligne("url", "lien", "Copier l'URL de la vidéo") + ligne("urlt", "lien", "Copier l'URL à partir de cet instant") + ligne("stats", "info", "Statistiques avancées"), [e.clientX - r.left, e.clientY - r.top]); });
+  // Appui long : lecture en vitesse x2.
+  const finRapide = () => { clearTimeout(appui); if (rapide) { rapide = false; vid.playbackRate = vitesse; L.classList.remove("rapide"); return true; } };
+  on(vid, "pointerdown", e => { if (e.button) return; clearTimeout(appui); appui = setTimeout(() => { if (!vid.paused && !mini) { rapide = true; vid.playbackRate = 2; L.classList.add("rapide"); q(".etiquette").textContent = "Vitesse x2"; } }, 550); });
+  on(vid, "pointercancel", finRapide); on(vid, "pointerleave", finRapide);
   on(vid, "pointerup", e => {
-    if (e.pointerType === "mouse") { if (e.button === 0) lire(); return; }
+    if (e.button || finRapide()) return; if (tape === -1) { tape = 0; return; } if (mini) return o.agrandir();
+    if (e.pointerType === "mouse") return lire();
     const m = Date.now(), r = vid.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
-    if (m - tape < 300) { clearTimeout(attente); if (x < .4) sauter(-10); else if (x > .6) sauter(10); else lire(); }
-    else attente = setTimeout(() => { if (L.classList.contains("cache") || vid.paused) montrer(); else L.classList.add("cache"); }, 300);
+    if (m - tape < 300) { clearTimeout(attente); if (x < .4) sauter(-10); else if (x > .6) sauter(10); else lire(); } else attente = setTimeout(() => { if (L.classList.contains("cache") || vid.paused) montrer(); else L.classList.add("cache"); }, 300);
     tape = m;
   });
-  on(vid, "dblclick", e => { if (matchMedia("(hover:hover)").matches) plein(); });
-  on(L, "pointermove", e => { if (e.pointerType === "mouse") montrer(); }); on(L, "focusin", montrer);
+  on(vid, "dblclick", () => { if (!mini && matchMedia("(hover:hover)").matches) plein(); });
+  on(L, "pointermove", e => { if (e.pointerType === "mouse") montrer(); }); on(L, "pointerleave", e => { if (e.pointerType === "mouse" && !vid.paused && regl.hidden) L.classList.add("cache"); }); on(L, "focusin", montrer);
+  on(document, "fullscreenchange", () => { const f = document.fullscreenElement === L; nomme(".b-plein", f ? "Quitter le plein écran (f)" : "Plein écran (f)"); });
   on(temps, "input", () => { annuler(); vid.currentTime = +temps.value; majTemps(); });
+  // Aperçu de l'image au-dessus de la barre.
+  const survol = q(".survol");
+  on(temps, "pointermove", e => {
+    if (e.pointerType !== "mouse") return; const r = temps.getBoundingClientRect(), p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), t = p * total(), c = chapitres.filter(c => c.t <= t).pop();
+    survol.hidden = false; survol.style.left = Math.min(r.width - 80, Math.max(80, p * r.width)) + 14 + "px"; $("span", survol).textContent = (c ? c.nom + "  " : "") + duree(t);
+    if (!vapercu) { vapercu = Object.assign(document.createElement("video"), { muted: true, preload: "auto", src: v.src }); on(vapercu, "seeked", () => { const k = $("canvas", survol); k.getContext("2d").drawImage(vapercu, 0, 0, 160, 90); if (vapercu.vers !== undefined) { const n = vapercu.vers; vapercu.vers = undefined; vapercu.currentTime = n; } }); }
+    if (vapercu.seeking) vapercu.vers = t; else vapercu.currentTime = t;
+  });
+  on(temps, "pointerleave", () => { survol.hidden = true; });
   on(vol, "input", () => reglerVol(+vol.value));
-  on($(".vitesse"), "change", e => { vid.playbackRate = +e.target.value; });
-  on(vid, "volumechange", () => { majSon(); Memoire.regler("volume", vid.volume); Memoire.regler("muet", vid.muted); });
-  on(vid, "loadedmetadata", () => { if (debut > 3 && debut < total() - 3) vid.currentTime = debut; debut = 0; majTemps(); });
+  on(vid, "volumechange", () => { majSon(); if (!vid.muted) q(".activer").hidden = true; if (!force) { M.e.volume = vid.volume || M.e.volume; M.regler("muet", vid.muted); } });
+  on(vid, "loadedmetadata", () => { if (debut > 3 && debut < total() - 3 || o.debut) vid.currentTime = Math.min(debut, total() - .1); debut = 0; vid.playbackRate = vitesse; majTemps(); });
   on(vid, "loadeddata", eclairer); on(vid, "seeked", eclairer); on(vid, "progress", majTemps);
-  on(vid, "play", () => { L.classList.add("lancee"); annuler(); if (!vue) { vue = true; Memoire.vue(v.id); } clearInterval(boucle); boucle = setInterval(eclairer, matchMedia("(prefers-reduced-motion:reduce)").matches ? 4000 : 160); majLire(); });
-  on(vid, "pause", () => { clearInterval(boucle); if (vue) Memoire.position(v.id, vid.currentTime); majLire(); });
-  on(vid, "timeupdate", () => { majTemps(); if (vue && Math.abs(vid.currentTime - dernier) > 2) { dernier = vid.currentTime; Memoire.position(v.id, dernier); } });
-  on(vid, "error", () => { $(".panne").hidden = false; });
+  on(vid, "waiting", () => L.classList.add("attend")); for (const x of ["playing", "canplay", "error"]) on(vid, x, () => L.classList.remove("attend"));
+  on(vid, "play", () => { L.classList.add("lancee"); annuler(); if (!vue) { vue = true; M.vue(v.id); if (o.surVue) o.surVue(); } clearInterval(boucle); boucle = setInterval(eclairer, matchMedia("(prefers-reduced-motion:reduce)").matches ? 4000 : 160); majLire(); });
+  on(vid, "pause", () => { clearInterval(boucle); if (vue) M.position(v.id, vid.currentTime); majLire(); });
+  on(vid, "timeupdate", () => { majTemps(); if (vue && Math.abs(vid.currentTime - dernier) > 2) { dernier = vid.currentTime; M.position(v.id, dernier); } });
+  on(vid, "error", () => { q(".panne").hidden = false; });
   on(vid, "ended", () => {
-    Memoire.position(v.id, total()); let n = 5; const auto = Memoire.e.auto && suivante;
-    fin.innerHTML = `<p class="dans"></p>${suivante ? `<p class="apres">${suivante.titre}</p>` : ""}<div><button class="calme" data-l="rejouer">Revoir</button>${auto ? '<button class="calme" data-l="rester">Annuler</button>' : ""}${suivante ? '<button class="plein-btn" data-l="suivant">Lire maintenant</button>' : ""}</div>`;
-    const dit = () => { fin.firstChild.textContent = auto ? `Vidéo suivante dans ${n} s` : suivante ? "Vidéo suivante" : "C'est fini !"; }; dit(); fin.hidden = false;
-    if (auto) compte = setInterval(() => { if (--n <= 0) { annuler(); versSuivante(); } else dit(); }, 1000);
+    M.position(v.id, total()); majLire(); const s = o.suite(); let n = 5;
+    if (mini) return;
+    if (M.e.auto && s) {
+      fin.className = "fin"; fin.innerHTML = `<p>À suivre dans <b>5</b></p><img src="${esc(s.img)}" alt=""><strong>${esc(s.titre)}</strong><span>${esc(CHAINES[s.chaine].nom)}</span><div><button class="gris" data-l="rester">Annuler</button><button class="blanc" data-l="suivant">Lire maintenant</button></div>`;
+      compte = setInterval(() => { if (--n <= 0) { annuler(); o.versSuivante(); } else $("b", fin).textContent = n; }, 1000);
+    } else { fin.className = "fin mur"; fin.innerHTML = o.mur().map(x => `<a href="#/v/${x.id}"><img src="${esc(x.img)}" alt=""><strong>${esc(x.titre)}</strong></a>`).join("") + `<button class="blanc" data-l="revoir">${ico("recharger")}Revoir</button>`; }
+    fin.hidden = false;
   });
   on(document, "keydown", e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
-    const c = e.target, t = c.tagName; if (/^(TEXTAREA|SELECT)$/.test(t) || t === "INPUT" && c.type !== "range") return;
-    const k = e.key.toLowerCase(); if ((k === " " || k === "enter") && /^(BUTTON|A)$/.test(t)) return; if (k.startsWith("arrow") && t === "INPUT") return;
-    const f = { " ": lire, k: lire, j: () => sauter(-10), l: () => sauter(10), arrowleft: () => sauter(-5), arrowright: () => sauter(5), m: actions.muet, f: plein, t: surLarge,
-      arrowup: L.contains(c) && (() => reglerVol(vid.volume + .1)), arrowdown: L.contains(c) && (() => reglerVol(vid.volume - .1)) }[k]
-      || (/^\d$/.test(k) && (() => { annuler(); vid.currentTime = total() * k / 10; }));
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open],.menu-pop")) return;
+    const c = e.target, t = c.tagName; if (/^(TEXTAREA|SELECT)$/.test(t) || t === "INPUT" && c.type !== "range" || c.isContentEditable) return;
+    const k = e.key.toLowerCase(); if (k === "escape") { if (!regl.hidden) { fermerRegl(); q(".b-regl").focus(); } else if (mini) o.fermerMini(); return; }
+    if (!regl.hidden) { if (/^arrow(up|down)$/.test(k)) { e.preventDefault(); const l = $$("button", regl), i = l.indexOf(document.activeElement); l[(i + (k === "arrowdown" ? 1 : -1) + l.length) % l.length].focus(); } return; }
+    if ((k === " " || k === "enter") && /^(BUTTON|A)$/.test(t)) return; if (k.startsWith("arrow") && t === "INPUT") return;
+    if (e.shiftKey && k === "n") { e.preventDefault(); return o.versSuivante(); }
+    if (mini && !/^[ kmi]$/.test(k)) return;
+    const i = VIT.indexOf(vitesse), f = { " ": lire, k: lire, j: () => sauter(-10), l: () => sauter(10), arrowleft: () => sauter(-5), arrowright: () => sauter(5), m: actions.muet, f: plein, t: () => o.surLarge(), i: () => mini ? o.agrandir() : o.surMini(), home: () => aller(0), end: () => aller(total()),
+      "<": () => reglerVit(VIT[Math.max(0, i - 1)]), ">": () => reglerVit(VIT[Math.min(VIT.length - 1, i + 1)]), ",": () => { if (vid.paused) vid.currentTime -= 1 / 24; }, ".": () => { if (vid.paused) vid.currentTime += 1 / 24; },
+      arrowup: L.contains(c) && (() => reglerVol(vid.volume + .05)), arrowdown: L.contains(c) && (() => reglerVol(vid.volume - .05)) }[k] || (/^\d$/.test(k) && !e.shiftKey && (() => aller(total() * k / 10)));
     if (f) { e.preventDefault(); f(); }
   });
-  const essai = vid.play(); if (essai) essai.catch(() => {});
-  return { fermer() { if (vue && !vid.ended) Memoire.position(v.id, vid.currentTime); arret.abort(); clearInterval(boucle); clearInterval(compte); clearTimeout(cache); clearTimeout(attente); vid.pause(); vid.removeAttribute("src"); vid.load(); } };
+  const depart = vid.play(); if (depart) depart.catch(x => { if (x.name !== "NotAllowedError" || vid.muted) return; force = true; vid.muted = true; const p = vid.play(); if (p) p.then(() => { q(".activer").hidden = false; }, () => { vid.muted = false; force = false; }); });
+  return { v, el: L, lueur, vid, options: o, aller, temps: () => vid.currentTime,
+    mini(x) { mini = x; fermerRegl(); annuler(); L.classList.toggle("mini", x); },
+    // Déplacer une vidéo dans la page la met en pause : on la relance.
+    poser(ou, avant) { const joue = !vid.paused; if (avant) ou.append(lueur); ou.append(L); if (joue) jouer(); },
+    fermer() { if (vue && !vid.ended) M.position(v.id, vid.currentTime); arret.abort(); clearInterval(boucle); clearInterval(compte); clearInterval(tst); clearTimeout(cache); clearTimeout(attente); clearTimeout(appui); if (veille) clearTimeout(veille.t); vid.pause(); vid.removeAttribute("src"); vid.load(); if (vapercu) vapercu.removeAttribute("src"); L.remove(); lueur.remove(); } };
 }

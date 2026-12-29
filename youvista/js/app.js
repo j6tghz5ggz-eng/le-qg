@@ -1,206 +1,256 @@
-const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const plat = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe");
-const M = Memoire, page = $("#contenu");
-let lecteur = null, filtre = "Tout", route = { nom: "", id: "", p: new URLSearchParams() };
+const page = $("#contenu"), boite = $(".boite"), miniBoite = $(".mini-boite"), idees = $(".idees");
+let lecteur = null, flashsActifs = null;
 
-const vids = ids => ids.map(video).filter(Boolean);
-const pastille = c => `<img class="pastille" src="videos/${CHAINES[c].image}.jpg" alt="" loading="lazy">`;
-const nb = n => n ? `${n} vidéo${n > 1 ? "s" : ""}` : "Aucune vidéo";
-function ilYa(t) {
-  const m = Math.round((Date.now() - t) / 6e4), f = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
-  return m < 1 ? "à l'instant" : m < 60 ? f.format(-m, "minute") : m < 1440 ? f.format(-Math.round(m / 60), "hour") : f.format(-Math.round(m / 1440), "day");
-}
-function carte(v, { lien = `#/v/${v.id}`, forme = "", oter = "", ici = false } = {}) {
-  const h = M.e.histo.find(h => h.id === v.id), pc = h ? Math.min(100, h.pos / v.duree * 100) : 0;
-  return `<article class="carte ${forme}${ici ? " ici" : ""}">
-    <a class="vignette" href="${lien}" data-v="${v.id}" tabindex="-1" aria-hidden="true"><img class="halo" src="videos/${v.id}.jpg" alt="" loading="lazy"><img src="videos/${v.id}.jpg" alt="" width="640" height="360" loading="lazy"><span class="duree">${duree(v.duree)}</span>${pc > 2 ? `<span class="vu" style="width:${pc}%"></span>` : ""}</a>
-    ${forme ? "" : `<a class="qui" href="#/c/${v.chaine}" tabindex="-1" aria-hidden="true">${pastille(v.chaine)}</a>`}
-    <div class="infos"><h3><a href="${lien}"${ici ? ' aria-current="true"' : ""}>${v.titre}</a></h3><a class="nom" href="#/c/${v.chaine}">${CHAINES[v.chaine].nom}</a></div>
-    ${oter ? `<button class="rond petit" data-a="${oter}" data-id="${v.id}" aria-label="Retirer « ${v.titre} »">${ico("croix")}</button>` : `<button class="rond petit" data-a="garder" data-id="${v.id}" aria-label="Enregistrer « ${v.titre} »">${ico("garder")}</button>`}
-  </article>`;
-}
-const grille = l => `<div class="grille">${l.map(v => carte(v)).join("")}</div>`;
-const rien = (t, p, lien = "#/", mot = "Voir les vidéos") => `<div class="rien"><h2>${t}</h2><p>${p}</p><a class="plein-btn" href="${lien}">${mot}</a></div>`;
-const btnAbo = c => { const o = M.e.abos.includes(c); return `<button class="${o ? "calme" : "plein-btn"} abo" data-a="abo" data-id="${c}" aria-pressed="${o}">${o ? "Abonné" : "S'abonner"}</button>`; };
+// Messages en bas de l'écran, avec une action possible.
+let tt, suiteToast;
+function dire(t, mot, f) { const b = $(".toast"); b.innerHTML = `<span>${esc(t)}</span>${mot ? `<button data-a="toast">${mot}</button>` : ""}`; suiteToast = f; b.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => b.classList.remove("on"), mot ? 5000 : 3000); }
+async function copier(t) { try { await navigator.clipboard.writeText(t); dire("Lien copié dans le presse-papiers"); return true; } catch { dire("Copie impossible ici : sélectionnez le lien à la main"); return false; } }
 
-function chercher(q) {
-  const mots = plat(q).split(/\s+/).filter(Boolean); if (!mots.length) return [];
-  return VIDEOS.map(v => {
-    const t = plat(v.titre), tout = [t, plat(CHAINES[v.chaine].nom), plat(v.cat), v.mots, plat(v.texte)].join(" ");
-    return { v, n: mots.every(m => tout.includes(m)) ? 1 + mots.filter(m => t.includes(m)).length : 0 };
-  }).filter(x => x.n).sort((a, b) => b.n - a.n).map(x => x.v);
+// Menus déroulants (feuille en bas de l'écran sur téléphone).
+let pop, ancre;
+function fermerMenu(rendre) { if (!pop) return; pop.remove(); $(".voile-m").remove(); pop = null; if (ancre) { ancre.removeAttribute("aria-expanded"); if (rendre && ancre.isConnected) ancre.focus(); } }
+function ouvrirMenu(b, contenu, k = "") {
+  const meme = pop && ancre === b; fermerMenu(); if (meme) return; ancre = b; b.setAttribute("aria-expanded", "true");
+  const voile = document.createElement("div"); voile.className = "voile-m"; voile.onclick = () => fermerMenu(true);
+  pop = document.createElement("div"); pop.className = "menu-pop " + k; pop.setAttribute("role", Array.isArray(contenu) ? "menu" : "dialog");
+  if (Array.isArray(contenu)) {
+    const l = contenu.filter(Boolean); pop.innerHTML = l.map((x, i) => x === "-" ? "<hr>" : `<button role="${x.c === undefined ? "menuitem" : "menuitemradio"}"${x.c === undefined ? "" : ` aria-checked="${x.c}"`} data-i="${i}">${x.i ? ico(x.i) : ""}<span>${esc(x.t)}</span></button>`).join("");
+    pop.onclick = e => { const b = e.target.closest("[data-i]"); if (b) { fermerMenu(true); l[b.dataset.i].f(); } };
+  } else pop.innerHTML = contenu;
+  document.body.append(voile, pop);
+  if (innerWidth > 700) { const r = b.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + w > innerWidth - 8 ? r.right - w : r.left)) + "px"; pop.style.top = Math.max(8, r.bottom + h + 4 > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px"; }
+  const p = $('[aria-checked="true"],button,a', pop); if (p) p.focus({ focusVisible: false });
 }
-// Même chaîne et même catégorie d'abord ; ce qui a déjà été vu passe après.
-function aSuivre(v) {
-  const note = x => (x.cat === v.cat ? 3 : 0) + (x.chaine === v.chaine ? 2 : 0) + (M.e.abos.includes(x.chaine) ? 1 : 0) - (M.e.histo.some(h => h.id === x.id) ? 6 : 0);
-  return VIDEOS.filter(x => x !== v).sort((a, b) => note(b) - note(a));
-}
-const LISTES = { tard: { nom: "À regarder plus tard", ids: () => M.e.tard }, aimees: { nom: "Vidéos aimées", ids: M.aimees } };
-const prendreListe = id => Object.hasOwn(LISTES, id) ? { id, nom: LISTES[id].nom, v: LISTES[id].ids(), fixe: true } : M.liste(id);
 
-const vues = {
-  ""() {
-    const l = filtre === "Tout" ? VIDEOS : VIDEOS.filter(v => v.cat === filtre);
-    return ["", `<h1 class="invisible">Accueil</h1><div class="filtres" role="group" aria-label="Catégories">${["Tout", ...CATEGORIES].map(c => `<button data-a="filtre" data-id="${c}" aria-pressed="${c === filtre}">${c}</button>`).join("")}</div>${grille(l)}`];
-  },
-  recherche() {
-    const q = (route.p.get("q") || "").trim(), l = chercher(q);
-    return [q ? `${q} : recherche` : "Recherche", l.length ? `<h1>Résultats pour « ${esc(q)} »</h1><div class="longue">${l.map(v => carte(v, { forme: "couchee" })).join("")}</div>`
-      : rien(q ? `Aucun résultat pour « ${esc(q)} »` : "Que veux-tu regarder ?", "Essaie un mot plus simple, comme « espace », « jeux » ou « détente ».")];
-  },
-  abonnements() {
-    const l = VIDEOS.filter(v => M.e.abos.includes(v.chaine));
-    return ["Abonnements", l.length ? `<h1>Abonnements</h1><div class="chaines">${M.e.abos.filter(c => CHAINES[c]).map(c => `<a href="#/c/${c}">${pastille(c)}<span>${CHAINES[c].nom}</span></a>`).join("")}</div>${grille(l)}`
-      : rien("Aucun abonnement", "Abonne-toi à une chaîne pour retrouver ses vidéos ici.", "#/", "Trouver des chaînes")];
-  },
-  historique() {
-    const l = M.e.histo.filter(h => video(h.id));
-    return ["Historique", l.length ? `<div class="tete"><h1>Historique</h1><button class="calme" data-a="vider">Tout effacer</button></div><div class="longue">${l.map(h => carte(video(h.id), { forme: "couchee", oter: "oublier" })).join("")}</div>`
-      : rien("Ton historique est vide", "Les vidéos que tu regardes s'afficheront ici.")];
-  },
-  bibliotheque() {
-    const l = [prendreListe("tard"), prendreListe("aimees"), ...M.e.listes];
-    return ["Bibliothèque", `<div class="tete"><h1>Bibliothèque</h1><button class="plein-btn" data-a="nouvelle">Créer une playlist</button></div><div class="grille">${l.map(p => { const v = vids(p.v); return `<a class="pile" href="#/l/${p.id}"><span class="couv">${v[0] ? `<img src="videos/${v[0].id}.jpg" alt="">` : ico("liste")}</span><strong>${esc(p.nom)}</strong><span>${nb(v.length)}</span></a>`; }).join("")}</div>`];
-  },
-  l() {
-    const p = prendreListe(route.id); if (!p) return perdu();
-    const l = vids(p.v);
-    return [p.nom, `<div class="tete"><div><h1>${esc(p.nom)}</h1><p>${nb(l.length)}</p></div><div class="boutons">${l.length ? `<a class="plein-btn" href="#/v/${l[0].id}?l=${p.id}">Tout lire</a>` : ""}${p.fixe ? "" : `<button class="calme" data-a="suppr-liste" data-id="${p.id}">Supprimer</button>`}</div></div>${l.length ? `<div class="longue">${l.map(v => carte(v, { forme: "couchee", oter: "oter", lien: `#/v/${v.id}?l=${p.id}` })).join("")}</div>`
-      : rien("Rien ici pour l'instant", route.id === "aimees" ? "Appuie sur « J'aime » sous une vidéo pour la retrouver ici." : "Appuie sur « Enregistrer » sous une vidéo pour l'ajouter.")}`];
-  },
-  c() {
-    const c = Object.hasOwn(CHAINES, route.id) && CHAINES[route.id]; if (!c) return perdu();
-    const l = VIDEOS.filter(v => v.chaine === route.id);
-    return [c.nom, `<div class="banniere"><img src="videos/${c.image}.jpg" alt=""></div><div class="fiche">${pastille(route.id)}<div><h1>${c.nom}</h1><p>${c.texte}</p><p>${nb(l.length)}</p></div>${btnAbo(route.id)}</div>${grille(l)}`];
-  },
-  v() {
-    const v = video(route.id); if (!v) return perdu();
-    const p = prendreListe(route.p.get("l") || ""), a = M.e.avis[v.id];
-    return [v.titre, `<div class="regarder"><div class="scene"></div>
-      <div class="detail"><h1>${v.titre}</h1>
-        <div class="barre"><a class="auteur" href="#/c/${v.chaine}">${pastille(v.chaine)}<strong>${CHAINES[v.chaine].nom}</strong></a>${btnAbo(v.chaine)}
-          <div class="boutons"><span class="duo"><button class="calme" data-a="aime" data-id="${v.id}" aria-pressed="${a === 1}">${ico("aime")}J'aime</button><button class="calme non" data-a="aimepas" data-id="${v.id}" aria-pressed="${a === -1}" aria-label="Je n'aime pas">${ico("aime")}</button></span>
-          <button class="calme" data-a="partager" data-id="${v.id}">${ico("partage")}Partager</button><button class="calme" data-a="garder" data-id="${v.id}">${ico("garder")}Enregistrer</button></div></div>
-        <div class="desc"><p>${v.texte}</p><a href="#/" data-a="cat" data-id="${v.cat}">Voir plus de vidéos ${v.cat}</a></div>
-        <section class="coms" aria-label="Commentaires"></section></div>
-      <aside class="suite">${p ? `<h2>${esc(p.nom)}</h2><div class="file">${vids(p.v).map(x => carte(x, { forme: "mini", lien: `#/v/${x.id}?l=${p.id}`, ici: x === v })).join("")}</div>` : ""}
-        <div class="tete"><h2>À suivre</h2><label class="inter"><input type="checkbox" role="switch" data-a="auto"${M.e.auto ? " checked" : ""}>Lecture auto</label></div>
-        ${aSuivre(v).map(x => carte(x, { forme: "mini" })).join("")}</aside></div>`];
-  },
-};
-const perdu = () => ["Page introuvable", rien("Cette page n'existe pas", "Le lien est peut-être incomplet, ou la playlist a été supprimée.", "#/", "Retour à l'accueil")];
+// Boîtes de dialogue.
+let surFermeture;
+function ouvrir(titre, corps, k = "") { surFermeture = null; boite.className = "boite " + k; boite.innerHTML = `<div class="b-tete"><h2 id="boite-titre">${titre}</h2><button class="rond" data-a="fermer" aria-label="Fermer">${ico("croix")}</button></div>${corps}`; if (!boite.open) boite.showModal(); boite.scrollTop = 0; }
+function confirmer(titre, texte, mot, f) { ouvrir(titre, `<p class="b-texte">${texte}</p><div class="boutons fin-b"><button class="texte-b" data-a="fermer">Annuler</button><button class="bleu-t" data-a="oui">${mot}</button></div>`, "petite"); boite._oui = f; $('[data-a="oui"]', boite).focus({ focusVisible: false }); }
 
-function commentaires() {
-  const s = $(".coms"), l = M.e.com[route.id] || []; if (!s) return;
-  s.innerHTML = `<h2>${l.length ? `${l.length} commentaire${l.length > 1 ? "s" : ""}` : "Commentaires"}</h2><p class="note">Pour l'instant, tes commentaires sont visibles seulement sur cet appareil.</p>
-  <form class="ecrire"><textarea rows="1" maxlength="1000" aria-label="Ton commentaire" placeholder="Écris un commentaire"></textarea><button class="plein-btn" disabled>Publier</button></form>
-  ${l.map(c => `<article class="com"><div><strong>Toi</strong> <time>${ilYa(c.le)}</time><p>${esc(c.t)}</p></div><button class="rond petit" data-a="decom" data-id="${c.id}" aria-label="Supprimer ce commentaire">${ico("poubelle")}</button></article>`).join("")}`;
-}
 function menus() {
-  const P = [["", "accueil", "Accueil"], ["abonnements", "abos", "Abonnements"], ["historique", "histo", "Historique"], ["bibliotheque", "biblio", "Bibliothèque"]];
-  const lien = ([h, i, t]) => { const ici = location.hash.replace(/^#\/?/, "").split("?")[0] === h; return `<a href="#/${h}"${ici ? ' aria-current="page"' : ""}>${ico(i)}<span>${t}</span></a>`; };
-  $(".bas").innerHTML = P.map(lien).join("");
-  $(".cote").innerHTML = P.map(lien).join("") + '<div class="plus">' + [["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos aimées"]].map(lien).join("")
-    + (M.e.abos.length ? `<h2>Tes chaînes</h2>${M.e.abos.filter(c => CHAINES[c]).map(c => `<a href="#/c/${c}">${pastille(c)}<span>${CHAINES[c].nom}</span></a>`).join("")}` : "") + "</div>";
+  const ou = location.hash.replace(/^#\/?/, "").split("?")[0], ici = h => h === "" ? ou === "" : ou === h || h === "flash" && ou.startsWith("flash");
+  const lien = ([h, i, t]) => `<a href="#/${h}"${ici(h) ? ' aria-current="page"' : ""} title="${t}">${i.startsWith("<") ? i : ico(i)}<span>${t}</span></a>`;
+  const P = [["", "accueil", "Accueil"], ["flash", "flash", "Flashs"], ["abonnements", "abos", "Abonnements"]], abos = M.e.abos.filter(c => CHAINES[c]);
+  $(".cote").innerHTML = `<div class="rail">${[...P, ["vous", "vous", "Vous"]].map(lien).join("")}</div><div class="long"><div class="tiroir-tete"><button class="rond" data-a="menu" aria-label="Fermer le menu">${ico("menu")}</button><a class="logo" href="#/" aria-label="Accueil YouVista"><img class="l-sombre" src="logo/logo-fond-sombre.svg" alt=""><img class="l-clair" src="logo/logo-fond-clair.svg" alt=""></a></div>${P.map(lien).join("")}<hr><a class="titre" href="#/vous">Vous${ico("droite")}</a>${[["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]].map(lien).join("")}
+    ${abos.length ? `<hr><h2 class="titre">Abonnements</h2>${abos.map(c => lien(["c/" + c, avatar(c, "s"), esc(CHAINES[c].nom)])).join("")}` : ""}<hr><button data-a="raccourcis">${ico("clavier")}<span>Raccourcis clavier</span></button><p class="pied">© 2026 YouVista</p></div>`;
+  $(".bas").innerHTML = lien(P[0]) + lien(P[1]) + `<button data-a="creer" aria-label="Créer" aria-haspopup="menu"><i>${ico("plus")}</i></button>` + lien(P[2]) + lien(["vous", avatar("moi", "xs"), "Vous"]);
+  $(".moi-b").innerHTML = avatar("moi", "p"); const n = M.e.notifs.filter(n => !n.lu).length;
+  $(".cloche-b").innerHTML = ico("cloche") + (n ? `<b>${n > 9 ? "9+" : n}</b>` : ""); $(".cloche-b").setAttribute("aria-label", n ? `Notifications, ${n} non lues` : "Notifications");
 }
-const lire = () => { const [ch, q] = location.hash.replace(/^#\/?/, "").split("?"), [nom, id = ""] = ch.split("/"); return { nom, id, p: new URLSearchParams(q) }; };
 
-const hauteurs = new Map(); let clic = false, adresse = location.hash;
+// Mini-lecteur.
+function enMini() { miniBoite.hidden = false; miniBoite.innerHTML = `<div class="m-place"></div><div class="m-infos"><button class="m-texte" data-a="agrandir"><strong>${esc(lecteur.v.titre)}</strong><span>${esc(CHAINES[lecteur.v.chaine].nom)}</span></button><button class="rond m-lire" data-a="m-lire" aria-label="Lecture ou pause">${ico("pause")}</button><button class="rond m-x" data-a="m-fermer" aria-label="Fermer le mini-lecteur">${ico("croix")}</button></div>`; lecteur.mini(true); lecteur.poser($(".m-place")); document.body.classList.add("avec-mini"); }
+function finMini() { miniBoite.hidden = true; document.body.classList.remove("avec-mini"); }
+function fermerLecteur() { if (lecteur) { lecteur.fermer(); lecteur = null; } finMini(); miniBoite.innerHTML = ""; }
+let adresseLecteur = "";
+function poserLecteur() {
+  const v = video(route.id), scene = $(".scene"), t = +route.p.get("t") || 0; adresseLecteur = location.hash;
+  const suivre = () => { const p = prendreListe(new URLSearchParams(adresseLecteur.split("?")[1]).get("l") || ""), l = p ? vids(p.v).filter(x => !x.flash) : [], i = l.indexOf(v), n = i >= 0 ? l[i + 1] : aSuivre(v)[0]; return { n, q: i >= 0 && n ? "?l=" + p.id : "" }; };
+  if (lecteur && lecteur.v === v && !lecteur.embed) { lecteur.mini(false); lecteur.poser(scene, true); finMini(); if (t) lecteur.aller(t); return; }
+  fermerLecteur();
+  lecteur = creerLecteur(v, { debut: t, suite: () => suivre().n, mur: () => aSuivre(v).slice(0, 6),
+    versSuivante() { const { n, q } = suivre(), s = n || aSuivre(v)[0]; if (s) aller(`#/v/${s.id}${q}`); },
+    surLarge() { $(".regarder").classList.toggle("large"); }, surMini() { if (history.length > 1 && precedente !== null) history.back(); else aller("#/"); },
+    agrandir() { aller(adresseLecteur); }, fermerMini: fermerLecteur,
+    surVue() { const b = $(".nb-vues"); if (b && route.id === v.id) b.textContent = vues_(v); }, surEtat(p) { const b = $(".m-lire"); if (b) b.innerHTML = ico(p ? "play" : "pause"); } });
+  scene.append(lecteur.lueur, lecteur.el);
+}
+
+// Flashs : une vidéo à la fois, on passe à la suivante en faisant défiler.
+function lancerFlashs() {
+  const d = $(".defile"); if (!d) return; let ici = null, muet = M.e.muet; const vues = new Set();
+  const son = () => $$(".f-son", d).forEach(b => { b.innerHTML = ico(muet ? "muet" : "son"); }), jouer = x => { x.muted = muet; x.volume = M.e.volume || 1; const p = x.play(); if (p) p.catch(e => { if (e.name === "NotAllowedError" && !muet) { muet = true; son(); jouer(x); } }); };
+  const activer = s => {
+    if (ici === s) return; if (ici) { const x = $("video", ici); if (x) { x.pause(); x.currentTime = 0; } const f = $("iframe", ici); if (f) f.remove(); }
+    ici = s; const id = s.dataset.f, v = video(id), x = $("video", s); if (x) jouer(x); else { const f = document.createElement("iframe"); f.src = v.embed; f.title = v.titre; f.allow = "autoplay; fullscreen"; $(".f-embed", s).append(f); }
+    if (!vues.has(id)) { vues.add(id); M.vue(id); } route.id = id; document.title = v.titre + " | YouVista"; history.replaceState(null, "", "#/flash/" + id); adresse = location.hash; const t = $(".tiroir"); if (!t.hidden) { $("[data-coms]", t).dataset.coms = id; editeur = null; rendreComs(); }
+  };
+  const io = new IntersectionObserver(l => { const e = l.find(e => e.isIntersecting); if (e) activer(e.target); }, { root: d, threshold: .6 }); $$(".f-page", d).forEach(s => io.observe(s));
+  $$("video", d).forEach(x => { const b = $(".f-barre", x.parentNode); x.ontimeupdate = () => { b.style.width = x.currentTime / (x.duration || 1) * 100 + "%"; }; x.onclick = () => bascule(x); }); son(); d.focus({ preventScroll: true });
+  const bascule = x => { const p = x.paused; if (p) jouer(x); else x.pause(); const b = $(".bulle", x.parentNode); b.innerHTML = ico(p ? "play" : "pause"); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); };
+  const pas = n => { const l = $$(".f-page", d), s = l[l.indexOf(ici) + n]; if (s) s.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); };
+  flashsActifs = { pas, muet() { muet = !muet; M.regler("muet", muet); son(); const x = ici && $("video", ici); if (x) x.muted = muet; }, pause() { const x = ici && $("video", ici); if (x) bascule(x); }, fermer() { io.disconnect(); $$("video", d).forEach(x => { x.pause(); x.removeAttribute("src"); x.load(); }); } };
+}
+
+// Navigation.
+const hauteurs = new Map(); let clic = false, adresse = location.hash, precedente = null;
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+const lireRoute = () => { const [ch, q] = location.hash.replace(/^#\/?/, "").split("?"), [nom, id = ""] = ch.split("/"); return { nom, id, p: new URLSearchParams(q) }; };
 function afficher(neuf) {
-  if (lecteur) { lecteur.fermer(); lecteur = null; }
-  route = lire(); const [titre, html] = (Object.hasOwn(vues, route.nom) ? vues[route.nom] : perdu)();
-  document.title = titre ? `${titre} | YouVista` : "YouVista"; page.innerHTML = html; page.dataset.page = route.nom; menus();
-  $("#q").value = route.nom === "recherche" ? route.p.get("q") || "" : "";
-  if (route.nom === "v" && video(route.id)) {
-    commentaires(); const v = video(route.id), p = prendreListe(route.p.get("l") || ""), l = p ? vids(p.v) : [], i = l.indexOf(v);
-    const n = i >= 0 ? l[i + 1] : aSuivre(v)[0], vers = i >= 0 ? `?l=${p.id}` : "";
-    lecteur = creerLecteur($(".scene"), v, { suivante: n, versSuivante() { const s = n || aSuivre(v)[0]; aller(`#/v/${s.id}${n ? vers : ""}`); }, surLarge() { $(".regarder").classList.toggle("large"); } });
-  }
-  if (neuf) { page.focus({ preventScroll: true }); scrollTo(0, clic ? 0 : hauteurs.get(location.hash) || 0); }
+  fermerMenu(); document.body.classList.remove("ouvert"); stopApercu(); if (flashsActifs) { flashsActifs.fermer(); flashsActifs = null; }
+  const avant = route; route = lireRoute(); editeur = null; if (route.nom !== avant.nom || route.id !== avant.id) { triChaine = "recent"; if (neuf) filtreSuite = "Tous"; }
+  const memeV = route.nom === "v" && lecteur && !lecteur.embed && lecteur.v.id === route.id;
+  if (lecteur && !memeV) { if (route.nom === "v" || route.nom === "flash" || lecteur.embed || miniBoite.hidden && lecteur.vid.paused) fermerLecteur(); else if (miniBoite.hidden) enMini(); } else if (memeV && miniBoite.hidden) miniBoite.append(lecteur.el);
+  const [titre, html] = (Object.hasOwn(vues, route.nom) ? vues[route.nom] : perdu)();
+  document.title = titre ? `${titre} | YouVista` : "YouVista"; page.innerHTML = html; document.body.dataset.page = route.nom; menus();
+  $("#q").value = route.nom === "recherche" ? route.p.get("q") || "" : ""; $(".vider-q").hidden = !$("#q").value;
+  if (route.nom === "v" && video(route.id)) { poserLecteur(); const f = $(".file .ici"); if (f) f.parentNode.scrollTop = f.offsetTop - f.parentNode.offsetTop - 8; } rendreComs();
+  if (route.nom === "flash") lancerFlashs(); if (route.nom === "studio") jauge();
+  if (neuf) { if (route.nom !== "flash") page.focus({ preventScroll: true }); scrollTo(0, clic ? 0 : hauteurs.get(location.hash) || 0); const f = $(".fil"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); }
   clic = false;
 }
-const aller = h => { clic = true; if (location.hash === h) afficher(true); else location.hash = h; };
-const refaire = () => { const y = scrollY; afficher(false); scrollTo(0, y); };
+const aller = h => { clic = true; if ((location.hash || "#/") === h) afficher(true); else location.hash = h; };
+const refaire = () => { if (route.nom === "v") return; const y = scrollY; afficher(false); scrollTo(0, y); };
 addEventListener("scroll", () => { if (location.hash === adresse) hauteurs.set(adresse, scrollY); }, { passive: true });
-addEventListener("hashchange", () => { fermerIdees(); adresse = location.hash; afficher(true); });
+addEventListener("hashchange", () => { if (boite.open) boite.close(); fermerIdees(); precedente = adresse; adresse = location.hash; afficher(true); });
+async function jauge() { const p = await Coffre.place(), j = $(".jauge"); if (!j) return; j.innerHTML = `${p && p.total ? `<p>Sur cet appareil : <b>${mo(p.pris)}</b> utilisés sur environ ${mo(p.total)} autorisés par le navigateur</p><div><i style="width:${Math.min(100, p.pris / p.total * 100)}%"></i></div>` : ""}<p class="meta">Les vidéos ajoutées par lien n'utilisent aucun espace. Pour l'instant, tout ce que vous ajoutez est visible uniquement sur cet appareil.</p>`; }
 
-let tt; function dire(t) { const b = $(".toast"); b.textContent = t; b.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => b.classList.remove("on"), 2800); }
-const boite = $(".boite");
-function ouvrirGarder(id) {
-  boite.innerHTML = `<h2 id="boite-titre">${id ? "Enregistrer dans" : "Créer une playlist"}</h2>${id ? `<div class="choix">${[{ id: "tard", nom: LISTES.tard.nom, v: M.e.tard }, ...M.e.listes].map(l => `<label><input type="checkbox" data-liste="${l.id}" data-id="${id}"${l.v.includes(id) ? " checked" : ""}>${esc(l.nom)}</label>`).join("")}</div>` : ""}
-  <form class="creer" data-id="${id || ""}"><input required maxlength="60" placeholder="Nom de la playlist" aria-label="Nom de la nouvelle playlist"><button class="calme">Créer</button></form><button class="plein-btn" data-a="fermer">${id ? "Terminé" : "Annuler"}</button>`;
-  if (!boite.open) boite.showModal();
-}
-function confirmer(q, mot, f) {
-  boite.innerHTML = `<h2 id="boite-titre">${q}</h2><div class="boutons"><button class="calme" data-a="fermer">Annuler</button><button class="plein-btn" data-a="oui">${mot}</button></div>`;
-  boite._oui = f; boite.showModal();
-}
-function theme(t) { document.documentElement.dataset.theme = t; $('meta[name="theme-color"]').content = t === "clair" ? "#FAF8FF" : "#0F0B1A"; }
-const presse = b => { const a = M.e.avis[b.dataset.id]; $('[data-a="aime"]').setAttribute("aria-pressed", a === 1); $('[data-a="aimepas"]').setAttribute("aria-pressed", a === -1); };
+const majAbo = c => { $$(`[data-abo="${c}"]`).forEach(z => { z.outerHTML = btnAbo(c); }); $$(`[data-nbabo="${c}"]`).forEach(z => { z.textContent = abonnes(c); }); menus(); };
+function sabonner(c) { M.abo(c); majAbo(c); $$(`[data-abo="${c}"]`).forEach(z => { z.classList.add("fete"); setTimeout(() => z.classList.remove("fete"), 1100); }); dire("Abonnement ajouté"); }
+function desabonner(c) { confirmer(`Se désabonner de ${esc(CHAINES[c].nom)} ?`, "Ses nouvelles vidéos n'apparaîtront plus dans vos abonnements.", "Se désabonner", () => { const k = M.e.cloches[c]; M.abo(c); majAbo(c); dire("Abonnement supprimé", "Annuler", () => { M.abo(c); M.e.cloches[c] = k; M.garder(); majAbo(c); if (route.nom === "abonnements") refaire(); }); if (route.nom === "abonnements") refaire(); }); }
+function majAvis(id) { const v = video(id); if (route.nom === "flash") { const s = $(`[data-f="${id}"] .f-actions`); if (s) { s.children[0].outerHTML = btnF("aime", "aime", v); s.children[1].outerHTML = btnF("aimepas", "aime", v); } } else { const d = $(".duo"); if (d) d.innerHTML = btnAime(v); } }
+function tard(id) { const o = M.tard(id); dire(o ? "Ajoutée à la playlist \"À regarder plus tard\"" : "Supprimée de la playlist \"À regarder plus tard\"", o ? "Afficher" : "Annuler", () => { if (o) aller("#/l/tard"); else { M.tard(id); if (route.nom === "l") refaire(); } }); if (route.nom === "l" && route.id === "tard") refaire(); }
 
+function menuCarte(b) {
+  const id = b.dataset.id, v = video(id), ctx = b.dataset.ctx, l = ctx.startsWith("liste:") && prendreListe(ctx.slice(6)), c = b.closest("[data-carte]");
+  const cacher = (liste, val, mot) => { M.bascule(liste, val); if (!c || !["", undefined].includes(route.nom)) { dire(mot, "Annuler", () => { M.bascule(liste, val); }); return; } const t = document.createElement("div"); t.className = "retiree"; t.innerHTML = `<p>${mot}</p><button class="bleu-t">Annuler</button>`; t.lastChild.onclick = () => { M.bascule(liste, val); t.replaceWith(c); }; c.replaceWith(t); t.lastChild.focus(); };
+  const deplacer = fin => { const p = M.liste(l.id), a = p.v.filter(x => x !== id); fin ? a.push(id) : a.unshift(id); p.v = a; M.garder(); refaire(); };
+  ouvrirMenu(b, [
+    { i: "tard", t: M.e.tard.includes(id) ? "Retirer de « À regarder plus tard »" : "Enregistrer dans « À regarder plus tard »", f: () => tard(id) }, { i: "garder", t: "Enregistrer dans une playlist", f: () => boiteGarder(id) }, { i: "partage", t: "Partager", f: () => partager(id) },
+    ctx === "histo" && { i: "poubelle", t: "Supprimer de l'historique des vidéos regardées", f: () => { const h = [...M.e.histo]; M.oublier(id); refaire(); dire("Vidéo supprimée de l'historique", "Annuler", () => { M.regler("histo", h); refaire(); }); } },
+    l && route.nom === "l" && { i: "poubelle", t: `Supprimer de ${l.nom}`, f: () => { if (l.id === "tard") return tard(id); if (l.id === "aimees") M.avis(id, 1); else M.dansListe(l.id, id); refaire(); dire(`Supprimée de ${l.nom}`); } }, l && !l.fixe && route.nom === "l" && { i: "haut", t: "Placer au début", f: () => deplacer(false) }, l && !l.fixe && route.nom === "l" && { i: "bas", t: "Placer à la fin", f: () => deplacer(true) },
+    v.chaine === "moi" ? "-" : null, v.chaine === "moi" && { i: "crayon", t: "Modifier la vidéo", f: () => formulaire({ ...v }, true) }, v.chaine === "moi" && { i: "poubelle", t: "Supprimer définitivement", f: () => supprimerVideo(id) },
+    ctx === "" && v.chaine !== "moi" && "-", ctx === "" && v.chaine !== "moi" && { i: "non", t: "Pas intéressé", f: () => cacher(M.e.masquees, id, "Vidéo masquée") }, ctx === "" && v.chaine !== "moi" && { i: "non", t: "Ne pas recommander la chaîne", f: () => cacher(M.e.chainesMasquees, v.chaine, "Nous ne vous recommanderons plus les vidéos de cette chaîne") },
+  ]);
+}
+function boiteGarder(id) {
+  ouvrir("Enregistrer dans...", `<div class="choix">${[{ id: "tard", nom: LISTES.tard.nom, v: M.e.tard }, ...M.e.listes].map(l => `<label><input type="checkbox" data-liste="${l.id}" data-id="${id}"${l.v.includes(id) ? " checked" : ""}><span>${esc(l.nom)}</span></label>`).join("")}</div><button class="gris large-b" data-a="nouvelle" data-id="${id}">${ico("plus")}Nouvelle playlist</button>`, "petite");
+}
+function boiteListe(id, l) { ouvrir(l ? "Modifier la playlist" : "Nouvelle playlist", `<form class="creer" data-id="${id || ""}" data-l="${l ? l.id : ""}"><label class="champ-t"><span>Titre (obligatoire)</span><input id="nom-liste" required maxlength="150" value="${l ? esc(l.nom) : ""}"></label><div class="boutons fin-b"><button type="button" class="texte-b" data-a="fermer">Annuler</button><button class="bleu">${l ? "Enregistrer" : "Créer"}</button></div></form>`, "petite"); $("#nom-liste").focus(); }
+function partager(id) {
+  const v = video(id), t = lecteur && lecteur.v === v ? Math.floor(lecteur.temps()) : 0, base = location.href.split("#")[0] + lienDe(v), R = [["WhatsApp", "#1FA855", "https://wa.me/?text=", 1], ["Facebook", "#1877F2", "https://www.facebook.com/sharer/sharer.php?u="], ["X", "#000", "https://twitter.com/intent/tweet?url="], ["E-mail", "#777085", "mailto:?subject=" + encodeURIComponent(v.titre) + "&body="]];
+  ouvrir("Partager", `<div class="reseaux">${R.map(([n, c, u]) => `<a href="${esc(u + encodeURIComponent(base))}" target="_blank" rel="noopener"><i style="background:${c}">${n[0]}</i>${n}</a>`).join("")}</div><div class="copie"><input readonly value="${esc(base)}" aria-label="Lien de la vidéo"><button class="bleu" data-a="copier">Copier</button></div>${v.flash || v.embed ? "" : `<label class="choix-l"><input type="checkbox" data-depuis="${t}" data-base="${esc(base)}">Démarrer à ${duree(t)}</label>`}${v.chaine === "moi" ? '<p class="meta">Cette vidéo est sur votre appareil : le lien ne marchera pas chez les autres pour l\'instant.</p>' : ""}`, "petite");
+}
+function menuCompte(b) {
+  const p = CHAINES.moi, T3 = { appareil: "Thème de l'appareil", sombre: "Thème sombre", clair: "Thème clair" };
+  ouvrirMenu(b, `<div class="cpt">${avatar("moi")}<div><strong>${esc(p.nom)}</strong><span>@${p.at}</span><a href="#/c/moi">Voir votre chaîne</a></div></div><hr><button data-a="profil">${ico("crayon")}<span>Modifier le profil</span></button><a href="#/studio">${ico("creer")}<span>Vos vidéos</span></a><hr><button data-a="apparence">${ico("theme")}<span>Apparence : ${T3[M.e.theme] || T3.sombre}</span>${ico("droite")}</button>${M.e.masquees.length + M.e.chainesMasquees.length ? `<button data-a="demasquer">${ico("recharger")}<span>Réafficher les vidéos masquées</span></button>` : ""}<button data-a="raccourcis">${ico("clavier")}<span>Raccourcis clavier</span></button>`, "compte");
+}
+function boiteProfil() { const p = M.e.profil; ouvrir("Modifier le profil", `<form class="profil"><div class="apercu-p">${avatar("moi", "xl")}</div><label class="champ-t"><span>Nom</span><input id="p-nom" required maxlength="50" value="${esc(p.nom)}"></label><label class="champ-t"><span>Description</span><textarea id="p-texte" rows="3" maxlength="1000">${esc(p.texte)}</textarea></label><label class="champ-t"><span>Couleur</span><input id="p-teinte" type="range" min="0" max="359" value="${Number(p.teinte) || 0}"></label><div class="boutons fin-b"><button type="button" class="texte-b" data-a="fermer">Annuler</button><button class="bleu">Enregistrer</button></div></form>`, "petite"); }
+const clair = matchMedia("(prefers-color-scheme:light)");
+function theme() { const t = M.e.theme === "appareil" ? clair.matches ? "clair" : "sombre" : M.e.theme === "clair" ? "clair" : "sombre"; document.documentElement.dataset.theme = t; $('meta[name="theme-color"]').content = t === "clair" ? "#FAF8FF" : "#0F0B1A"; }
+clair.addEventListener("change", theme);
+
+// Mise en ligne : depuis un fichier ou avec un lien.
+let envoi = null;
+function boitePublier() { envoi = null; ouvrir("Mettre en ligne une vidéo", `<label class="depot"><i>${ico("envoi")}</i><strong>Glissez-déposez un fichier vidéo à mettre en ligne</strong><span class="meta">Il reste sur cet appareil pour l'instant.</span><input type="file" accept="video/*" class="invisible"><b class="bleu">Sélectionner un fichier</b></label><p class="ou">ou</p><form class="par-lien"><label class="champ-t"><span>Lien d'une vidéo déjà en ligne</span><input id="url" type="url" required placeholder="https://" inputmode="url"></label><p class="meta">YouTube, Dailymotion, Vimeo, Internet Archive ou lien direct .mp4. N'utilise aucun espace.</p><p class="erreur" role="alert"></p><button class="gris">Continuer</button></form>`, "publier"); }
+const attendre = (el, ev, ms) => new Promise((ok, non) => { const t = setTimeout(() => non(new Error("délai")), ms); el.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); el.addEventListener("error", () => { clearTimeout(t); non(new Error("lecture")); }, { once: true }); });
+async function analyser(src, local) {
+  const x = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src }); await attendre(x, "loadedmetadata", 15000);
+  if (!isFinite(x.duration)) { const p = attendre(x, "durationchange", 4000).catch(() => {}); x.currentTime = 1e7; await p; }
+  const d = isFinite(x.duration) ? x.duration : 0, r = { duree: d, flash: x.videoHeight > x.videoWidth && d <= 180, images: [] }; if (!x.videoWidth) throw new Error("lecture");
+  if (local) for (const p of [.1, .5, .85]) try { const s = attendre(x, "seeked", 6000); x.currentTime = Math.max(.01, d * p); await s; const k = document.createElement("canvas"), e = Math.min(1, 640 / Math.max(x.videoWidth, x.videoHeight)); k.width = x.videoWidth * e; k.height = x.videoHeight * e; k.getContext("2d").drawImage(x, 0, 0, k.width, k.height); r.images.push(k.toDataURL("image/jpeg", .8)); } catch { break; }
+  x.removeAttribute("src"); x.load(); return r;
+}
+async function choisir(f) {
+  if (!f) return; if (!f.type.startsWith("video/") && !/\.(mp4|mov|webm|m4v)$/i.test(f.name)) return dire("Ce fichier n'est pas une vidéo");
+  const moi = envoi = { blob: f }; ouvrir("Mettre en ligne une vidéo", `<div class="attente-e"><div class="rond-attente on"></div><p>Préparation de « ${esc(f.name)} »...</p></div>`, "publier"); const url = URL.createObjectURL(f);
+  try { const r = await analyser(url, true); if (envoi !== moi || !boite.open) return URL.revokeObjectURL(url); formulaire({ ...r, blob: f, src: url, img: r.images[1] || r.images[0] || "", titre: f.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").slice(0, 100), texte: "", cat: "Vlog" }); }
+  catch { URL.revokeObjectURL(url); if (envoi === moi) { boitePublier(); $(".par-lien .erreur").textContent = "Ce navigateur ne sait pas lire ce fichier. Essayez une vidéo au format MP4."; } }
+}
+function formulaire(f, modif) {
+  envoi = { ...f, modif }; const im = f.images || [];
+  ouvrir(modif ? "Modifier la vidéo" : "Détails", `<form class="details"><div><label class="champ-t"><span>Titre (obligatoire)</span><input id="d-titre" required maxlength="100" value="${esc(f.titre || "")}" placeholder="Ajoutez un titre décrivant votre vidéo"></label><label class="champ-t"><span>Description</span><textarea id="d-texte" rows="5" maxlength="5000" placeholder="Présentez votre vidéo à vos spectateurs">${esc(f.texte || "")}</textarea></label>
+    <h3>Miniature</h3><div class="minis">${im.map((s, i) => `<button type="button" data-a="miniature" data-i="${i}" aria-pressed="${s === f.img}" aria-label="Image ${i + 1}"><img src="${s}" alt=""></button>`).join("")}<label class="importer">${ico("plus")}Importer<input type="file" accept="image/*" class="invisible" data-image></label></div><label class="champ-t"><span>Catégorie</span><select id="d-cat">${CATEGORIES.map(c => `<option${c === f.cat ? " selected" : ""}>${c}</option>`).join("")}</select></label></div>
+    <aside><div class="d-image">${f.img ? `<img src="${esc(f.img)}" alt="">` : ico("play")}</div><p class="meta">${f.blob ? `Fichier : ${esc(f.blob.name || "")} (${mo(f.blob.size)})` : f.site ? `Lien ${esc(f.site)}, aucun espace utilisé` : ""}</p>${f.flash ? '<p class="meta">Vidéo verticale : elle sera publiée dans les Flashs.</p>' : ""}<p class="meta">Visibilité : cet appareil uniquement</p></aside>
+    <p class="erreur" role="alert"></p><div class="boutons fin-b"><button type="button" class="texte-b" data-a="fermer">Annuler</button><button class="bleu">${modif ? "Enregistrer" : "Publier"}</button></div></form>`, "publier grande");
+  if (!modif) $("#d-titre").select();
+}
+async function publier(form) {
+  const f = envoi, b = $(".bleu", form); b.disabled = true; b.textContent = "Enregistrement..."; const x = { titre: $("#d-titre").value.trim(), texte: $("#d-texte").value.trim(), cat: $("#d-cat").value, img: f.img || "" };
+  try {
+    if (f.modif) { await Coffre.modifier(f.id, x); boite.close(); afficher(false); return dire("Modifications enregistrées"); }
+    const v = await Coffre.ajouter({ id: "m-" + M.nouvelId(), ...x, le: Date.now(), duree: f.duree || 0, flash: !!f.flash, blob: f.blob, embed: f.embed, lien: f.lien }); if (f.src) URL.revokeObjectURL(f.src); envoi = null;
+    M.notifier(`Votre vidéo « ${v.titre} » est en ligne`, v.id); refaire(); menus();
+    ouvrir("Vidéo publiée", `<div class="publiee"><a href="${lienDe(v)}">${image(v)}</a><strong>${esc(v.titre)}</strong><p class="meta">Elle est sur votre chaîne, visible sur cet appareil.</p></div><div class="boutons fin-b"><button class="texte-b" data-a="fermer">Fermer</button><a class="bleu" href="${lienDe(v)}">Regarder</a></div>`, "petite");
+  } catch (e) { b.disabled = false; b.textContent = f.modif ? "Enregistrer" : "Publier"; $(".erreur", form).textContent = e && e.name === "QuotaExceededError" ? "Il n'y a plus assez de place sur cet appareil. Supprimez une vidéo, ou ajoutez-la avec un lien." : "L'enregistrement a échoué. Le navigateur bloque peut-être le stockage (navigation privée)."; }
+}
+function supprimerVideo(id) { confirmer("Supprimer définitivement cette vidéo ?", `« ${esc(video(id).titre)} » et ses commentaires seront supprimés. Cette action est irréversible.`, "Supprimer définitivement", async () => { try { await Coffre.supprimer(id); } catch { return dire("La suppression a échoué"); } if (lecteur && lecteur.v.id === id) fermerLecteur(); M.purger(id); dire("Vidéo supprimée"); if (route.id === id) aller("#/studio"); else afficher(false); }); }
+
+const comDe = k => { const [a, b] = k.split("/"), l = M.coms($("[data-coms]").dataset.coms), c = l.find(c => c.id === a), r = b && (c.r || []).find(r => r.id === b); return { l, c, x: r || c, r }; };
+const avisCom = n => b => { const { x } = comDe(b.dataset.k); x.av = x.av === n ? 0 : n; M.garder(); rendreComs(); };
 const actions = {
-  passer: (b, e) => { e.preventDefault(); page.focus(); },
-  menu: () => { M.regler("etroit", document.body.classList.toggle("etroit")); },
-  loupe: () => { document.body.classList.add("cherche"); $("#q").focus(); },
-  theme: () => { const t = M.e.theme === "clair" ? "sombre" : "clair"; M.regler("theme", t); theme(t); },
-  filtre: b => { filtre = b.dataset.id; refaire(); $(`.filtres [data-id="${filtre}"]`).focus(); },
-  cat: b => { filtre = b.dataset.id; },
-  abo: b => { const c = b.dataset.id, o = M.abo(c); b.outerHTML = btnAbo(c); $(`.abo[data-id="${c}"]`).focus(); menus(); dire(o ? `Abonné à ${CHAINES[c].nom}` : `Désabonné de ${CHAINES[c].nom}`); },
-  aime: b => { dire(M.avis(b.dataset.id, 1) ? "Ajoutée aux vidéos aimées" : "Retirée des vidéos aimées"); presse(b); },
-  aimepas: b => { M.avis(b.dataset.id, -1); presse(b); },
-  garder: b => ouvrirGarder(b.dataset.id), nouvelle: () => ouvrirGarder(), fermer: () => boite.close(),
-  oui: () => { boite.close(); boite._oui(); },
-  oublier: b => { M.oublier(b.dataset.id); refaire(); dire("Retirée de l'historique"); },
-  vider: () => confirmer("Effacer tout l'historique ?", "Tout effacer", () => { M.oublier(); refaire(); dire("Historique effacé"); }),
-  oter: b => { const id = b.dataset.id; if (route.id === "tard") M.tard(id); else if (route.id === "aimees") M.avis(id, 1); else M.dansListe(route.id, id); refaire(); dire("Vidéo retirée"); },
-  "suppr-liste": b => confirmer("Supprimer cette playlist ?", "Supprimer", () => { M.supprimerListe(b.dataset.id); aller("#/bibliotheque"); dire("Playlist supprimée"); }),
-  decom: b => { M.decommenter(route.id, b.dataset.id); commentaires(); dire("Commentaire supprimé"); },
-  async partager(b) {
-    const url = location.href.split("#")[0] + "#/v/" + b.dataset.id;
-    if (navigator.share && matchMedia("(pointer:coarse)").matches) try { return await navigator.share({ title: video(b.dataset.id).titre, url }); } catch (x) { if (x.name === "AbortError") return; }
-    try { await navigator.clipboard.writeText(url); dire("Lien copié"); } catch {
-      boite.innerHTML = `<h2 id="boite-titre">Copie ce lien</h2><input readonly aria-label="Lien de la vidéo" value="${esc(url)}"><button class="plein-btn" data-a="fermer">Terminé</button>`; boite.showModal(); $("input", boite).select(); }
-  },
+  passer: (b, e) => { e.preventDefault(); page.focus(); }, toast: () => { $(".toast").classList.remove("on"); if (suiteToast) suiteToast(); },
+  menu: () => { if (innerWidth <= 1200 || ["v", "flash"].includes(route.nom) || document.body.classList.contains("ouvert")) { const o = document.body.classList.toggle("ouvert"); if (o) $(".tiroir-tete button").focus({ focusVisible: false }); } else M.regler("etroit", document.body.classList.toggle("etroit")); },
+  loupe: () => { document.body.classList.add("cherche"); $("#q").focus(); }, "fermer-r": () => fermerIdees(), "vider-q": () => { $("#q").value = ""; $(".vider-q").hidden = true; $("#q").focus(); suggerer(); },
+  creer: b => ouvrirMenu(b, [{ i: "envoi", t: "Mettre en ligne une vidéo", f: boitePublier }, { i: "liste", t: "Nouvelle playlist", f: () => boiteListe() }]), publier: boitePublier, profil: () => { fermerMenu(); boiteProfil(); }, compte: menuCompte,
+  apparence: () => { const b = ancre; fermerMenu(); ouvrirMenu(b, [["appareil", "Thème de l'appareil"], ["sombre", "Thème sombre"], ["clair", "Thème clair"]].map(([k, t]) => ({ i: "coche", t, c: M.e.theme === k, f: () => { M.regler("theme", k); theme(); } }))); },
+  demasquer: () => { fermerMenu(); M.regler("masquees", []); M.regler("chainesMasquees", []); refaire(); dire("Les vidéos masquées sont de nouveau affichées"); },
+  notifs: b => { const l = M.e.notifs; ouvrirMenu(b, `<h2>Notifications</h2>${l.length ? l.map(n => { const v = n.v && video(n.v); return `<a class="notif${n.lu ? "" : " neuve"}" href="${v ? lienDe(v) : "#/"}">${v ? avatar(v.chaine) : '<img class="pastille" src="logo/icone-app.svg" alt="">'}<span>${esc(n.t)}<em>${ilYa(n.le)}</em></span>${v ? `<span class="n-img">${image(v)}</span>` : ""}</a>`; }).join("") : `<div class="rien">${ico("cloche")}<p>Vos notifications s'affichent ici</p></div>`}`, "notifs"); l.forEach(n => { n.lu = true; }); M.garder(); const x = $(".cloche-b b"); if (x) x.remove(); },
+  raccourcis: () => { fermerMenu(); document.body.classList.remove("ouvert"); ouvrir("Raccourcis clavier", `<div class="touches">${[["Lecture", [["Lecture / Pause", "k"], ["Reculer de 10 secondes", "j"], ["Avancer de 10 secondes", "l"], ["Reculer / avancer de 5 secondes", "← →"], ["Image précédente (en pause)", ","], ["Image suivante (en pause)", "."], ["Ralentir la lecture", "<"], ["Accélérer la lecture", ">"], ["Aller à un moment (7 = 70 %)", "0 à 9"], ["Vidéo suivante", "Maj + n"]]], ["Général", [["Plein écran", "f"], ["Mode cinéma", "t"], ["Mini-lecteur", "i"], ["Couper ou remettre le son", "m"], ["Régler le volume (lecteur sélectionné)", "↑ ↓"], ["Rechercher", "/"], ["Afficher les raccourcis", "?"]]]].map(([t, l]) => `<section><h3>${t}</h3>${l.map(([a, k]) => `<p>${a}<kbd>${esc(k)}</kbd></p>`).join("")}</section>`).join("")}</div>`, "grande"); },
+  filtre: b => { filtre = b.dataset.id; refaire(); scrollTo(0, 0); $(".puces [aria-pressed=true]").focus({ preventScroll: true }); }, "tri-chaine": b => { triChaine = b.dataset.id; refaire(); }, "filtre-suite": b => { filtreSuite = b.dataset.id; $$(".suite .puces button").forEach(x => x.setAttribute("aria-pressed", x === b)); $(".suite-l").innerHTML = suiteHtml(video(route.id)); }, filtres: b => { filtresOuverts = !filtresOuverts; $(".filtres-r").hidden = !filtresOuverts; b.setAttribute("aria-expanded", filtresOuverts); }, cat: b => { filtre = b.dataset.id; },
+  abo: b => sabonner(b.dataset.id), "abo-menu": b => { const c = b.dataset.id; ouvrirMenu(b, [...Object.entries(CLOCHES).map(([k, [i, t]]) => ({ i, t, c: (M.e.cloches[c] || "perso") === k, f: () => { M.e.cloches[c] = k; M.garder(); majAbo(c); dire(k === "toutes" ? "Toutes les notifications sont activées pour cette chaîne" : k === "perso" ? "Les notifications personnalisées sont activées pour cette chaîne" : "Les notifications sont désactivées pour cette chaîne"); } })), { i: "vous", t: "Se désabonner", f: () => desabonner(c) }]); },
+  aime: b => { const id = b.dataset.id, o = M.avis(id, 1); majAvis(id); if (o) { const n = $(`[data-a="aime"][data-id="${id}"]`); n.classList.add("eclat"); } dire(o ? "Ajoutée à la playlist \"Vidéos « J'aime »\"" : "Supprimée de la playlist \"Vidéos « J'aime »\""); }, aimepas: b => { const id = b.dataset.id, o = M.avis(id, -1); majAvis(id); dire(o ? "Avis enregistré" : "Avis supprimé"); },
+  "carte-menu": menuCarte, garder: b => boiteGarder(b.dataset.id), partager: b => partager(b.dataset.id), copier: async () => { const i = $(".copie input"); if (!await copier(i.value)) i.select(); else boite.close(); }, nouvelle: b => boiteListe(b.dataset.id), fermer: () => boite.close(), oui: () => { const f = boite._oui; boite.close(); f(); },
+  "liste-menu": b => { const l = M.liste(b.dataset.id); ouvrirMenu(b, [{ i: "crayon", t: "Modifier le titre", f: () => boiteListe("", l) }, { i: "poubelle", t: "Supprimer la playlist", f: () => confirmer("Supprimer la playlist ?", `Voulez-vous vraiment supprimer <b>${esc(l.nom)}</b> ? Les vidéos, elles, ne seront pas supprimées.`, "Supprimer", () => { M.supprimerListe(l.id); aller("#/playlists"); dire("Playlist supprimée"); }) }]); },
+  hasard: b => { const l = vids(prendreListe(b.dataset.id).v).filter(v => !v.flash), v = l[Math.floor(Math.random() * l.length)]; aller(`#/v/${v.id}?l=${b.dataset.id}`); },
+  vider: () => confirmer("Effacer l'historique des vidéos regardées ?", "Vos vidéos regardées seront effacées sur cet appareil et les recommandations repartiront de zéro.", "Effacer l'historique", () => { M.oublier(); refaire(); dire("Historique effacé"); }), "vider-r": () => { M.regler("cherches", []); refaire(); dire("Historique des recherches effacé"); }, "pause-histo": () => { const p = !M.e.pauseHisto; const f = () => { M.regler("pauseHisto", p); refaire(); dire(p ? "Historique suspendu" : "Historique activé"); }; if (p) confirmer("Suspendre l'historique ?", "Les vidéos regardées et les recherches ne seront plus enregistrées.", "Suspendre", f); else f(); },
+  desc: (b, e) => { if (!b.classList.contains("ouverte") && !e.target.closest("a,button")) actions["desc-b"](); }, "desc-b": () => { const d = $(".desc"), o = d.classList.toggle("ouverte"), b = $(".d-bouton"); b.textContent = o ? "Moins" : "...plus"; b.setAttribute("aria-expanded", o); }, temps: b => { if (lecteur) { lecteur.aller(+b.dataset.t); scrollTo({ top: 0, behavior: "smooth" }); } },
+  agrandir: () => aller(adresseLecteur), "m-fermer": fermerLecteur, "m-lire": () => { const x = lecteur.vid; if (x.paused) x.play().catch(() => {}); else x.pause(); },
+  "f-son": () => flashsActifs.muet(), "f-prec": () => flashsActifs.pas(-1), "f-suiv": () => flashsActifs.pas(1), "f-coms": b => { const t = $(".tiroir"); if (!t.hidden) return actions["f-fermer"](); t.hidden = false; page.classList.add("avec-tiroir"); t.innerHTML = `<button class="rond t-x" data-a="f-fermer" aria-label="Fermer les commentaires">${ico("croix")}</button><section class="coms" data-coms="${b.dataset.id}"></section>`; rendreComs(); }, "f-fermer": () => { const t = $(".tiroir"); t.hidden = true; t.innerHTML = ""; page.classList.remove("avec-tiroir"); $(".defile").focus(); },
+  editer: b => formulaire({ ...video(b.dataset.id) }, true), "suppr-video": b => supprimerVideo(b.dataset.id), miniature: b => { envoi.img = envoi.images[b.dataset.i]; $$(".minis button").forEach(x => x.setAttribute("aria-pressed", x === b)); $(".d-image").innerHTML = `<img src="${envoi.img}" alt="">`; },
+  "com-annuler": b => { if (b.form.dataset.genre === "neuf") { const t = $("textarea", b.form); t.value = ""; grandir(t); t.blur(); b.form.classList.remove("actif"); } else { editeur = null; rendreComs(); } }, "com-aime": avisCom(1), "com-aimepas": avisCom(-1), "com-rep": b => { editeur = { g: "rep", k: b.dataset.k }; rendreComs(); }, "com-voir": b => { const k = b.dataset.k; repOuvertes.has(k) ? repOuvertes.delete(k) : repOuvertes.add(k); rendreComs(); },
+  "com-tri": b => ouvrirMenu(b, [["top", "Top des commentaires"], ["recent", "Les plus récents d'abord"]].map(([k, t]) => ({ t, c: triComs === k, f: () => { triComs = k; rendreComs(); } }))),
+  "com-menu": b => { const k = b.dataset.k, { l, c, x, r } = comDe(k), v = video($("[data-coms]").dataset.coms); ouvrirMenu(b, [!r && v.chaine === "moi" && { i: "epingle", t: c.epin ? "Ne plus épingler" : "Épingler", f: () => { const o = !c.epin; l.forEach(y => { delete y.epin; }); if (o) c.epin = true; M.garder(); rendreComs(); dire(o ? "Commentaire épinglé" : "Commentaire retiré de l'épingle"); } }, { i: "crayon", t: "Modifier", f: () => { editeur = { g: "modif", k }; rendreComs(); } }, { i: "poubelle", t: "Supprimer", f: () => confirmer("Supprimer le commentaire", "Supprimer définitivement votre commentaire ?", "Supprimer", () => { if (r) c.r = c.r.filter(y => y !== x); else l.splice(l.indexOf(c), 1); M.garder(); rendreComs(); dire("Commentaire supprimé"); }) }]); },
 };
 document.addEventListener("click", e => {
-  if (e.target === boite) return boite.close();
-  const b = e.target.closest("[data-a]"); if (b && actions[b.dataset.a]) actions[b.dataset.a](b, e);
-  const a = e.target.closest('a[href^="#/"]'); if (a) { clic = true; if (a.getAttribute("href") === (location.hash || "#/")) { if (route.nom === "") filtre = "Tout"; e.preventDefault(); afficher(true); } }
+  if (e.target === boite) return boite.close(); const b = e.target.closest("[data-a]"); if (b && actions[b.dataset.a]) actions[b.dataset.a](b, e);
+  const a = e.target.closest('a[href^="#/"]'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { fermerMenu(); if (boite.open) boite.close(); clic = true; if (a.getAttribute("href") === (location.hash || "#/")) { e.preventDefault(); if (route.nom === "v") { clic = false; document.body.classList.remove("ouvert"); scrollTo({ top: 0, behavior: "smooth" }); } else { if (!route.nom && !b) filtre = "Tous"; afficher(true); } } }
   if (!e.target.closest(".recherche,.loupe")) fermerIdees();
 });
+document.addEventListener("focusin", e => { if (e.target.matches(".ecrire textarea")) e.target.form.classList.add("actif"); });
+document.addEventListener("input", e => { const t = e.target; if (t.matches(".ecrire textarea")) grandir(t); if (t.id === "p-teinte") $(".apercu-p .pastille").style.background = `hsl(${t.value} 60% 45%)`; });
 document.addEventListener("change", e => {
-  const c = e.target; if (c.dataset.a === "auto") M.regler("auto", c.checked);
-  if (c.dataset.liste) { const l = c.dataset.liste, o = l === "tard" ? M.tard(c.dataset.id) : M.dansListe(l, c.dataset.id); dire(o ? "Vidéo enregistrée" : "Vidéo retirée"); }
+  const c = e.target;
+  if (c.dataset.liste) { const l = c.dataset.liste, id = c.dataset.id, o = l === "tard" ? M.tard(id) : M.dansListe(l, id), n = l === "tard" ? LISTES.tard.nom : M.liste(l).nom; dire(o ? `Enregistrée dans ${n}` : `Supprimée de ${n}`); }
+  if (c.dataset.depuis) $(".copie input").value = c.dataset.base + (c.checked ? "?t=" + c.dataset.depuis : "");
+  if (c.matches(".depot input")) choisir(c.files[0]);
+  if (c.matches("[data-image]") && c.files[0]) { const im = new Image(), u = URL.createObjectURL(c.files[0]); im.onload = () => { const k = document.createElement("canvas"), s = Math.min(1, 640 / Math.max(im.width, im.height)); k.width = im.width * s; k.height = im.height * s; k.getContext("2d").drawImage(im, 0, 0, k.width, k.height); envoi.img = k.toDataURL("image/jpeg", .85); URL.revokeObjectURL(u); $$(".minis button").forEach(x => x.setAttribute("aria-pressed", false)); $(".d-image").innerHTML = `<img src="${envoi.img}" alt="">`; }; im.onerror = () => { URL.revokeObjectURL(u); dire("Cette image ne peut pas être lue"); }; im.src = u; }
 });
-document.addEventListener("input", e => { if (e.target.matches(".ecrire textarea")) { const t = e.target; t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; t.form.lastElementChild.disabled = !t.value.trim(); } });
-document.addEventListener("submit", e => {
+document.addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
-  if (f.matches(".ecrire")) { const t = f.firstElementChild.value.trim(); if (t) { M.commenter(route.id, t); commentaires(); dire("Commentaire publié"); } }
-  if (f.matches(".creer")) { const n = f.firstElementChild.value.trim(), id = f.dataset.id; if (!n) return; M.creerListe(n, id); dire(id ? `Vidéo enregistrée dans ${n}` : `Playlist ${n} créée`); if (id) ouvrirGarder(id); else { boite.close(); if (route.nom === "bibliotheque") refaire(); } }
-  if (f.matches(".recherche")) { const q = $("#q").value.trim(); if (q) { fermerIdees(); $("#q").blur(); aller("#/recherche?q=" + encodeURIComponent(q)); } }
+  if (f.matches(".recherche")) return rechercher($("#q").value);
+  if (f.matches(".ecrire")) {
+    const t = $("textarea", f).value.trim(); if (!t) return; const g = f.dataset.genre; const l = M.coms($("[data-coms]").dataset.coms);
+    if (g === "neuf") l.unshift({ id: M.nouvelId(), t, le: Date.now() }); else { const { c, x } = comDe(f.dataset.c); if (g === "modif") { if (x.t !== t) { x.t = t; x.mod = true; } } else { (c.r = c.r || []).push({ id: M.nouvelId(), t, le: Date.now() }); repOuvertes.add(c.id); } }
+    M.garder(); editeur = null; rendreComs(); dire(g === "neuf" ? "Commentaire ajouté" : g === "modif" ? "Commentaire modifié" : "Réponse ajoutée");
+  }
+  if (f.matches(".creer")) { const n = $("input", f).value.trim(), id = f.dataset.id; if (!n) return; if (f.dataset.l) { M.liste(f.dataset.l).nom = n; M.garder(); } else { const l = M.creerListe(n, id); dire(id ? `Enregistrée dans ${n}` : "Playlist créée", "Afficher", () => aller("#/l/" + l.id)); } boite.close(); refaire(); }
+  if (f.matches(".profil")) { M.regler("profil", { nom: $("#p-nom").value.trim() || "Moi", texte: $("#p-texte").value.trim(), teinte: +$("#p-teinte").value }); boite.close(); menus(); refaire(); if (route.nom === "v") rendreComs(); dire("Profil mis à jour"); }
+  if (f.matches(".par-lien")) { const r = Coffre.lire($("#url").value), er = $(".erreur", f), b = $("button", f); if (!r) { er.textContent = "Ce lien n'est pas reconnu. Copiez l'adresse complète de la page de la vidéo, avec https://."; return; } er.textContent = ""; const base = { ...r, lien: $("#url").value.trim(), titre: "", texte: "", cat: "Vlog" };
+    if (r.embed) return formulaire(base); b.disabled = true; b.textContent = "Vérification..."; try { formulaire({ ...base, src: "", ...await analyser(r.src) }); } catch { if (er.isConnected) { b.disabled = false; b.textContent = "Continuer"; er.textContent = "Impossible de lire cette vidéo. Vérifiez que le lien est public."; } } }
+  if (f.matches(".details")) publier(f);
 });
-boite.addEventListener("close", () => { if (route.nom === "l") refaire(); });
+for (const x of ["dragover", "drop", "dragleave"]) boite.addEventListener(x, e => { const d = $(".depot", boite); if (!d) return; e.preventDefault(); d.classList.toggle("dessus", x === "dragover"); if (x === "drop") choisir(e.dataTransfer.files[0]); });
+boite.addEventListener("close", () => { if (envoi && envoi.src && envoi.src.startsWith("blob:") && !envoi.modif) URL.revokeObjectURL(envoi.src); envoi = null; if (route.nom === "l") refaire(); });
 
-const idees = $(".idees");
+// Recherche.
 function fermerIdees() { idees.hidden = true; document.body.classList.remove("cherche"); }
-$("#q").addEventListener("input", e => { const l = chercher(e.target.value).slice(0, 6); idees.innerHTML = l.map(v => `<li><a href="#/v/${v.id}">${ico("loupe")}${v.titre}</a></li>`).join(""); idees.hidden = !l.length; });
-$(".recherche").addEventListener("keydown", e => {
-  if (e.key === "Escape") { fermerIdees(); $("#q").focus(); $("#q").blur(); }
-  if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || idees.hidden) return;
-  e.preventDefault(); const l = [$("#q"), ...$$("a", idees)], i = l.indexOf(document.activeElement); l[(i + (e.key === "ArrowDown" ? 1 : -1) + l.length) % l.length].focus();
+function rechercher(q) { q = q.trim(); if (!q) return; M.chercher(q); fermerIdees(); $("#q").blur(); aller("#/recherche?q=" + encodeURIComponent(q)); }
+function suggerer() {
+  const q = $("#q").value.trim(), n = plat(q), h = M.e.cherches.filter(c => plat(c).startsWith(n)).slice(0, q ? 3 : 10), s = q ? [...new Set([...Object.values(CHAINES).filter(c => !c.moi).map(c => c.nom.toLowerCase()), ...VIDEOS.map(v => v.titre.toLowerCase().split(/ ?[:?]/)[0])])].filter(t => plat(t).includes(n) && !h.includes(t)).sort((a, b) => plat(b).startsWith(n) - plat(a).startsWith(n)).slice(0, 8) : [];
+  const gras = t => q && plat(t).startsWith(n) && plat(t).length === t.length ? esc(t.slice(0, n.length)) + `<b>${esc(t.slice(n.length))}</b>` : esc(t);
+  idees.innerHTML = [...h.map(t => [t, "histo"]), ...s.map(t => [t, "loupe"])].map(([t, i]) => `<li><button type="button" class="idee" data-q="${esc(t)}">${ico(i)}<span>${gras(t)}</span></button>${i === "histo" ? `<button type="button" class="oter" data-oter="${esc(t)}">Supprimer</button>` : ""}</li>`).join(""); idees.hidden = !idees.innerHTML;
+}
+$("#q").addEventListener("focus", suggerer); $("#q").addEventListener("input", () => { $(".vider-q").hidden = !$("#q").value; suggerer(); });
+idees.addEventListener("click", e => { const b = e.target.closest("[data-q]"), o = e.target.closest("[data-oter]"); if (b) rechercher(b.dataset.q); if (o) { M.regler("cherches", M.e.cherches.filter(c => c !== o.dataset.oter)); $("#q").focus(); suggerer(); } });
+$(".recherche").addEventListener("keydown", e => { if (e.key === "Escape") { fermerIdees(); $("#q").blur(); } if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || idees.hidden) return; e.preventDefault(); const l = [$("#q"), ...$$(".idee", idees)], i = l.indexOf(document.activeElement); l[(i + (e.key === "ArrowDown" ? 1 : -1) + l.length) % l.length].focus(); if (document.activeElement.dataset.q) $("#q").value = document.activeElement.dataset.q; });
+
+document.addEventListener("keydown", e => {
+  if (pop) { if (e.key === "Escape") { e.preventDefault(); fermerMenu(true); } if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); const l = $$("button,a", pop), i = l.indexOf(document.activeElement); if (l.length) l[(i + (e.key === "ArrowDown" ? 1 : -1) + l.length) % l.length].focus(); } if (e.key === "Tab") fermerMenu(true); return; }
+  if (e.target.matches(".ecrire textarea")) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.target.form.requestSubmit(); return; }
+  if (boite.open || e.target.matches("input:not([type=range]),textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Escape") document.body.classList.remove("ouvert"); if (e.key === "/") { e.preventDefault(); if (innerWidth <= 700) actions.loupe(); else $("#q").focus(); } if (e.key === "?") actions.raccourcis();
+  if (flashsActifs && !e.target.closest("button,a")) { const f = { ArrowDown: () => flashsActifs.pas(1), ArrowUp: () => flashsActifs.pas(-1), " ": flashsActifs.pause, k: flashsActifs.pause, m: flashsActifs.muet }[e.key]; if (f) { e.preventDefault(); f(); } }
 });
 
 // Aperçu animé quand la souris reste sur une miniature.
-let apercu, tm; const stop = () => { clearTimeout(tm); if (apercu) { apercu.remove(); apercu = null; } };
+let apercu, tm; function stopApercu() { clearTimeout(tm); if (apercu) { apercu.remove(); apercu = null; } }
 if (matchMedia("(hover:hover) and (prefers-reduced-motion:no-preference)").matches) {
-  page.addEventListener("mouseover", e => {
-    const a = e.target.closest(".vignette"); if (!a || a.contains(e.relatedTarget)) return; stop();
-    tm = setTimeout(() => { apercu = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, src: `videos/${a.dataset.v}.mp4` }); a.append(apercu); apercu.play().catch(() => {}); }, 450);
-  });
-  page.addEventListener("mouseout", e => { const a = e.target.closest(".vignette"); if (a && !a.contains(e.relatedTarget)) stop(); });
+  page.addEventListener("mouseover", e => { const a = e.target.closest(".vignette"); if (!a || a.contains(e.relatedTarget)) return; stopApercu(); const v = video(a.dataset.v); if (!v || !v.src) return; tm = setTimeout(() => { apercu = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, src: v.src }); a.append(apercu); apercu.play().catch(() => {}); }, 500); });
+  page.addEventListener("mouseout", e => { const a = e.target.closest(".vignette"); if (a && !a.contains(e.relatedTarget)) stopApercu(); });
 }
+document.addEventListener("error", e => { if (e.target.tagName === "IMG" && e.target.closest(".vignette,.couv,.t-img,.n-img")) e.target.style.visibility = "hidden"; }, true);
 
-$(".menu").innerHTML = ico("menu"); $(".loupe").innerHTML = $(".recherche button").innerHTML = ico("loupe"); $(".theme").innerHTML = ico("theme");
-theme(M.e.theme); document.body.classList.toggle("etroit", M.e.etroit); afficher(false);
+$(".menu").innerHTML = ico("menu"); $(".loupe").innerHTML = $(".go").innerHTML = ico("loupe"); $(".vider-q").innerHTML = ico("croix"); $(".retour-r").innerHTML = ico("gauche"); $(".creer-b").innerHTML = ico("plus") + "<span>Créer</span>";
+if (!M.e.accueilli) { M.regler("accueilli", true); M.notifier("Bienvenue sur YouVista ! Ajoutez votre première vidéo avec le bouton Créer."); }
+theme(); document.body.classList.toggle("etroit", M.e.etroit); Coffre.charger().then(() => afficher(false));

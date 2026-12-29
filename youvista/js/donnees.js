@@ -1,23 +1,69 @@
-// Vidéos de démonstration. À l'étape 5, elles seront remplacées par les vidéos envoyées par les membres.
+// Vidéos de démonstration, en attendant celles des membres.
 const CHAINES = {
-  large:  { nom: "Grand Large", image: "mer", texte: "Des paysages calmes à regarder, ou à laisser tourner en fond." },
-  cosmos: { nom: "Petit Cosmos", image: "planetes", texte: "L'espace expliqué simplement, en images." },
-  arcade: { nom: "Salle d'arcade", image: "serpent", texte: "Des jeux rétro qui se jouent tout seuls." },
-  formes: { nom: "Formes et logique", image: "spiro", texte: "Des maths qu'on peut regarder." },
+  large:  { nom: "Grand Large", at: "grandlarge", image: "mer", texte: "Des paysages calmes à regarder, ou à laisser tourner en fond." },
+  cosmos: { nom: "Petit Cosmos", at: "petitcosmos", image: "planetes", texte: "L'espace expliqué simplement, en images." },
+  arcade: { nom: "Salle d'arcade", at: "salledarcade", image: "serpent", texte: "Des jeux rétro qui se jouent tout seuls." },
+  formes: { nom: "Formes et logique", at: "formesetlogique", image: "spiro", texte: "Des maths qu'on peut regarder." },
 };
-const CATEGORIES = ["Nature", "Espace", "Jeux", "Maths", "Art"];
+const CATEGORIES = ["Nature", "Espace", "Jeux", "Maths", "Art", "Musique", "Vlog", "Sport", "Humour", "Tutoriel"];
 const VIDEOS = [
-  { id: "mer", titre: "Coucher de soleil sur la mer", chaine: "large", cat: "Nature", duree: 20, mots: "vagues ocean plage detente", texte: "Le soleil descend, les vagues montent. Mets le son pour entendre la mer." },
-  { id: "serpent", titre: "Le serpent joue tout seul : jusqu'où ira-t-il ?", chaine: "arcade", cat: "Jeux", duree: 24, mots: "snake retro robot score", texte: "Ici, personne ne tient la manette. À chaque pas, le serpent cherche le chemin le plus court vers la pomme." },
+  { id: "mer", titre: "Coucher de soleil sur la mer", chaine: "large", cat: "Nature", duree: 20, mots: "vagues ocean plage detente", texte: "Le soleil descend, les vagues montent. Mettez le son pour entendre la mer.\n\n0:00 Le soleil touche l'horizon\n0:10 Les reflets sur l'eau" },
+  { id: "serpent", titre: "Le serpent joue tout seul : jusqu'où ira-t-il ?", chaine: "arcade", cat: "Jeux", duree: 24, mots: "snake retro robot score", texte: "Ici, personne ne tient la manette. À chaque pas, le serpent cherche le chemin le plus court vers la pomme.\n\nPlus il mange, plus il s'allonge, et plus il risque de se coincer." },
   { id: "aurore", titre: "Aurores boréales au-dessus de la forêt", chaine: "large", cat: "Nature", duree: 18, mots: "nuit ciel etoiles detente", texte: "Une nuit claire, une forêt et le ciel qui danse." },
-  { id: "tri", titre: "80 barres rangées en 16 secondes", chaine: "formes", cat: "Maths", duree: 18, mots: "tri rapide algorithme code informatique", texte: "C'est le tri rapide. On choisit une barre, on met les plus petites à gauche et les plus grandes à droite, puis on recommence de chaque côté." },
-  { id: "espace", titre: "Voyage à la vitesse de la lumière", chaine: "cosmos", cat: "Espace", duree: 15, mots: "etoiles fusee hyperespace galaxie", texte: "Attache ta ceinture et regarde le centre de l'écran." },
+  { id: "tri", titre: "80 barres rangées en 16 secondes", chaine: "formes", cat: "Maths", duree: 18, mots: "tri rapide algorithme code informatique", texte: "C'est le tri rapide. On choisit une barre, on met les plus petites à gauche et les plus grandes à droite, puis on recommence de chaque côté.\n\n0:00 Tout est mélangé\n0:16 Tout est rangé" },
+  { id: "espace", titre: "Voyage à la vitesse de la lumière", chaine: "cosmos", cat: "Espace", duree: 15, mots: "etoiles fusee hyperespace galaxie", texte: "Attachez votre ceinture et regardez le centre de l'écran." },
   { id: "kaleido", titre: "Kaléidoscope géant", chaine: "formes", cat: "Art", duree: 18, mots: "couleurs symetrie hypnotique", texte: "Un seul dessin, répété douze fois en miroir." },
   { id: "pluie", titre: "Pluie sur la ville, la nuit", chaine: "large", cat: "Nature", duree: 20, mots: "dormir detente orage immeubles", texte: "Le bruit de la pluie et les fenêtres allumées. Parfait pour se détendre." },
-  { id: "planetes", titre: "Le Système solaire en mouvement", chaine: "cosmos", cat: "Espace", duree: 20, mots: "planete soleil terre mars saturne jupiter", texte: "Plus une planète est proche du Soleil, plus elle tourne vite autour de lui. Les tailles et les distances ne sont pas à l'échelle." },
-  { id: "labyrinthe", titre: "Un labyrinthe se construit, puis se résout", chaine: "formes", cat: "Maths", duree: 20, mots: "chemin algorithme code", texte: "D'abord l'ordinateur creuse le labyrinthe au hasard. Ensuite, il trace en rose le chemin le plus court jusqu'à la sortie." },
-  { id: "pong", titre: "Pong : robot violet contre robot rose", chaine: "arcade", cat: "Jeux", duree: 20, mots: "retro match duel balle", texte: "Un duel entre deux robots, et la balle accélère à chaque échange. Tu paries sur qui ?" },
+  { id: "planetes", titre: "Le Système solaire en mouvement", chaine: "cosmos", cat: "Espace", duree: 20, mots: "planete soleil terre mars saturne jupiter", texte: "Plus une planète est proche du Soleil, plus elle tourne vite autour de lui.\n\nLes tailles et les distances ne sont pas à l'échelle." },
+  { id: "labyrinthe", titre: "Un labyrinthe se construit, puis se résout", chaine: "formes", cat: "Maths", duree: 20, mots: "chemin algorithme code", texte: "D'abord l'ordinateur creuse le labyrinthe au hasard. Ensuite, il trace en rose le chemin jusqu'à la sortie.\n\n0:00 Construction\n0:10 Recherche de la sortie" },
+  { id: "pong", titre: "Pong : robot violet contre robot rose", chaine: "arcade", cat: "Jeux", duree: 20, mots: "retro match duel balle", texte: "Un duel entre deux robots, et la balle accélère à chaque échange. Vous pariez sur qui ?" },
   { id: "feu", titre: "Feu de camp sous les étoiles", chaine: "large", cat: "Nature", duree: 20, mots: "dormir detente nuit cheminee", texte: "Le feu crépite, la nuit tombe. Il ne manque que les guimauves." },
   { id: "spiro", titre: "Le dessin parfait en une seule ligne", chaine: "formes", cat: "Art", duree: 18, mots: "spirographe cercles hypnotique", texte: "Trois crayons tournent en rond, et le motif apparaît petit à petit." },
+  { id: "meduse", flash: true, titre: "Trois méduses dans le grand bleu", chaine: "large", cat: "Nature", duree: 14, mots: "mer ocean detente animal", texte: "" },
+  { id: "balles", flash: true, titre: "12 balles, 12 rythmes : écoutez bien", chaine: "formes", cat: "Musique", duree: 12, mots: "rebond son maths hypnotique", texte: "" },
+  { id: "artifice", flash: true, titre: "Feu d'artifice sur la ville", chaine: "large", cat: "Art", duree: 10, mots: "nuit fete couleurs", texte: "" },
+  { id: "tunnel", flash: true, titre: "Ne clignez pas des yeux", chaine: "cosmos", cat: "Espace", duree: 12, mots: "neon vitesse tunnel hypnotique", texte: "" },
+  { id: "lave", flash: true, titre: "La lampe à lave la plus calme du monde", chaine: "formes", cat: "Art", duree: 14, mots: "detente couleurs retro", texte: "" },
 ];
+const JOUR0 = Date.UTC(2026, 11, 29, 0, 15);
+VIDEOS.forEach((v, i) => { v.le = JOUR0 - i * 6e4; v.src = `videos/${v.id}.mp4`; v.img = `videos/${v.id}.jpg`; });
 const video = id => VIDEOS.find(v => v.id === id);
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const plat = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe");
+const duree = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0"); };
+const secondes = t => t.split(":").reduce((a, b) => a * 60 + +b, 0);
+const court = n => new Intl.NumberFormat("fr", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+const pl = (n, mot, aucun = "Aucun") => n ? `${court(n)} ${mot}${n > 1 ? "s" : ""}` : `${aucun} ${mot}`;
+function ilYa(t) {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "à l'instant";
+  for (const [d, u, inv] of [[31536e3, "an"], [2592e3, "mois", 1], [604800, "semaine"], [86400, "jour"], [3600, "heure"], [60, "minute"]])
+    if (s >= d) { const n = Math.floor(s / d); return `il y a ${n} ${u}${n > 1 && !inv ? "s" : ""}`; }
+}
+
+const T = {
+  play: '<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>', pause: '<path d="M7.5 5.5v13M16.5 5.5v13" stroke-width="4"/>',
+  suivant: '<path d="M5 5v14l10-7z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.4"/>',
+  son: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
+  muet: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="m16 9.5 5 5m0-5-5 5"/>',
+  plein: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', large: '<rect x="3" y="6" width="18" height="12" rx="2"/>',
+  mini: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor"/>',
+  accueil: '<path d="m4 11 8-7 8 7v9h-5.5v-6h-5v6H4z"/>', abos: '<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M5.5 5.5h13M8 2.5h8"/><path d="M10.5 12v5l4-2.5z" fill="currentColor"/>',
+  flash: '<path d="M13.5 2.5 5 13.5h6l-1 8 9-11.5h-6.5z"/>', histo: '<path d="M4 5v5h5"/><path d="M4.5 10a8 8 0 1 1-.5 4M12 8v4.5l3 2"/>', tard: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.5l3.5 2"/>',
+  vous: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18.5c1-3 3-4 5.5-4s4.5 1 5.5 4"/>', liste: '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M16 12v7l5-3.5z" fill="currentColor"/>',
+  aime: '<path d="M7 10v10H4V10zM7 10l4-7c1.7 0 2.5 1.2 2.2 2.800L12.5 9H18a2 2 0 0 1 2 2.4l-1.3 7A2 2 0 0 1 16.7 20H7"/>',
+  partage: '<path d="M13 5l7 6.5-7 6.5v-4C8 14 5.5 15.5 4 19c0-6 3-9.5 9-10z"/>', garder: '<path d="M6.5 4h11v16L12 15.5 6.5 20z"/>',
+  menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>', loupe: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+  theme: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', poubelle: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/>', croix: '<path d="m6 6 12 12M18 6 6 18"/>',
+  points: '<g fill="currentColor" stroke="none"><circle cx="12" cy="5.5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/></g>',
+  cloche: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"/>', clocheoui: '<path d="M7 16.5V11a5 5 0 0 1 10 0v5.5l1.5 1.5h-13zM10 20.5h4" fill="currentColor"/><path d="M3 9.5a8 8 0 0 1 2.5-5M21 9.5a8 8 0 0 0-2.5-5"/>', clochenon: '<path d="M6 16.5V11c0-1 .3-2 .7-2.800M9 5.7A6 6 0 0 1 18 11v4M16 18H4.5L6 16.5M10 20.5h4M4 3.5l16 17"/>',
+  bas: '<path d="m6 9.5 6 6 6-6"/>', droite: '<path d="m9.5 6 6 6-6 6"/>', gauche: '<path d="m14.5 6-6 6 6 6"/>', plus: '<path d="M12 4.5v15M4.5 12h15"/>', creer: '<rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="m15.5 11 5.5-3v8l-5.5-3M9.2 9.5v5M6.7 12h5"/>',
+  reglages: '<circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.600 2 1.2 2.5-.9 1.7 3-2 1.7v2.800l2 1.7-1.7 3-2.5-.9-2 1.2-.5 2.600h-3.4l-.5-2.600-2-1.2-2.5.9-1.7-3 2-1.7v-2.800l-2-1.7 1.7-3 2.5.9 2-1.2z"/>',
+  non: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>', coche: '<path d="m5 12.5 5 5L19.5 7"/>', crayon: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', tri: '<path d="M4 7h16M4 12h11M4 17h6"/>',
+  com: '<path d="M4 5h16v11.5h-8.5L7 20.5v-4H4z"/>', boucle: '<path d="M17 3.5 20 6.5l-3 3M20 6.5H7a3 3 0 0 0-3 3V12M7 20.5l-3-3 3-3M4 17.5h13a3 3 0 0 0 3-3V12"/>', hasard: '<path d="M4 7h3.5l9 10H20M4 17h3.5l2.5-2.800M13.5 9.800 16.5 7H20M17.5 4 20.5 7l-3 3M17.5 14l3 3-3 3"/>',
+  lien: '<path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7L12 17"/>', envoi: '<path d="M12 16V4.5M7 9l5-5 5 5M4.5 19.5h15" stroke-width="2.2"/>', clavier: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14.5h8"/>',
+  vitesse: '<path d="M5 18a9 9 0 1 1 14 0M12 14l4-5"/>', lueur: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.4 1.4M18.4 5.600 17 7M7 17l-1.4 1.4"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>', epingle: '<path d="M9 4h6l-.7 6 2.7 3H7l2.7-3zM12 13v7"/>', haut: '<path d="m6 14.5 6-6 6 6"/>', recharger: '<path d="M19.5 5v5h-5M19 10a7.5 7.5 0 1 0 .5 4"/>',
+};
+const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${T[n]}</svg>`;
