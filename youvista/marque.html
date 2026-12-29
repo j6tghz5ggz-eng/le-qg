@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YouVista · Logo et couleurs</title>
+<link rel="icon" href="logo/icone-app.svg">
+<link rel="stylesheet" href="theme.css">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--police);background:var(--nuit);color:var(--clair)}
+section{display:grid;place-items:center;padding:72px 24px}
+.sombre img{width:min(560px,86vw);height:auto}
+.claire{background:var(--clair)}
+.claire img{width:min(400px,74vw);height:auto}
+.icones{display:flex;flex-wrap:wrap;gap:32px;align-items:end;justify-content:center}
+.icones img{display:block;height:auto}
+.couleurs{display:grid;grid-template-columns:repeat(4,1fr)}
+.couleurs div{padding:80px 20px 20px;font-weight:700}
+.couleurs small{display:block;font-weight:400;font-size:14px;margin-top:4px}
+@media(max-width:640px){.couleurs{grid-template-columns:1fr 1fr}section{padding:56px 20px}}
+</style>
+</head>
+<body>
+<main>
+<section class="sombre"><h1><img src="logo/logo-fond-sombre.svg" alt="YouVista"></h1></section>
+<section class="claire"><img src="logo/logo-fond-clair.svg" alt="Logo YouVista sur fond clair"></section>
+<section><div class="icones">
+<img src="logo/icone-app.svg" width="144" alt="Icône de l'application">
+<img src="logo/icone-app.svg" width="72" alt=""><img src="logo/icone-app.svg" width="32" alt="">
+<img src="logo/symbole.svg" width="120" alt="Symbole seul">
+</div></section>
+<div class="couleurs">
+<div style="background:#7C3AED">Violet<small>#7C3AED</small></div>
+<div style="background:#EC4899;color:#0F0B1A">Rose néon<small>#EC4899</small></div>
+<div style="background:#0F0B1A">Nuit<small>#0F0B1A</small></div>
+<div style="background:#FAF8FF;color:#0F0B1A">Blanc cassé<small>#FAF8FF</small></div>
+</div>
+</main>
+</body>
+</html>

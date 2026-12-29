@@ -1,0 +1,9 @@
+/* Couleurs et police de YouVista, partagées par toutes les pages. */
+@font-face{font-family:Sora;font-weight:400;font-display:swap;src:url(polices/sora-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Sora;font-weight:700;font-display:swap;src:url(polices/sora-latin-700-normal.woff2) format("woff2")}
+:root{
+  --violet:#7C3AED; --rose:#EC4899;
+  --degrade:linear-gradient(120deg,var(--violet),var(--rose));
+  --nuit:#0F0B1A; --clair:#FAF8FF;
+  --police:Sora,system-ui,sans-serif;
+}
