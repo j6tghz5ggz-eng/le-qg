@@ -1,7 +1,7 @@
 // Tout ce que YouVista retient. Pour l'instant c'est gardé sur l'appareil ; l'étape 4 le reliera aux comptes.
 const Memoire = (() => {
   const CLE = "youvista";
-  const vide = { theme: "sombre", etroit: false, auto: true, volume: 1, muet: false, lueur: true, soustitres: false, avis: {}, abos: [], cloches: {}, histo: [], pauseHisto: false, cherches: [], tard: [], listes: [], com: {}, vuesN: {}, masquees: [], chainesMasquees: [], notifs: [], accueilli: false, profil: { nom: "Moi", texte: "", teinte: 270 }, avisCom: {}, revenus: {}, paliersVus: [], actif: "moi", sacs: {}, jours: {}, joursAbo: {}, patron: {}, signalements: [] };
+  const vide = { theme: "sombre", etroit: false, auto: true, volume: 1, muet: false, lueur: true, soustitres: false, avis: {}, abos: [], cloches: {}, histo: [], pauseHisto: false, cherches: [], tard: [], listes: [], com: {}, vuesN: {}, masquees: [], chainesMasquees: [], notifs: [], accueilli: false, profil: { nom: "Moi", texte: "", teinte: 270 }, avisCom: {}, revenus: {}, paliersVus: [], actif: "moi", sacs: {}, jours: {}, joursAbo: {}, patron: {}, signalements: [], vuLe: 0 };
   // Ces données changent avec le compte sélectionné ; le reste est commun à l'appareil.
   const PERSO = ["avis", "abos", "cloches", "histo", "pauseHisto", "cherches", "tard", "listes", "masquees", "chainesMasquees", "notifs", "accueilli", "profil", "avisCom", "revenus", "paliersVus"];
   let e = structuredClone(vide);
@@ -9,7 +9,7 @@ const Memoire = (() => {
     const lu = JSON.parse(localStorage.getItem(CLE));
     if (lu && typeof lu === "object") for (const k in vide) if (lu[k] !== null && typeof lu[k] === typeof vide[k] && Array.isArray(lu[k]) === Array.isArray(vide[k])) e[k] = lu[k];
   } catch {}
-  const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(e)); } catch {} };
+  const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(e)); } catch {} dispatchEvent(new Event("memoire")); };
   const bascule = (t, v) => { const i = t.indexOf(v); i < 0 ? t.unshift(v) : t.splice(i, 1); garder(); return i < 0; };
   if (e.actif !== "moi" && !e.sacs.moi) e.actif = "moi";
   const comptes = () => [...new Set(["moi", ...Object.keys(e.sacs), e.actif])], sac = c => c === e.actif ? e : e.sacs[c] || vide;
@@ -17,7 +17,10 @@ const Memoire = (() => {
   const noter = (id, i, n) => { const j = e.jours[jour()] = e.jours[jour()] || {}; (j[id] = j[id] || [0, 0])[i] += n; };
   const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   return {
-    get e() { return e; }, garder, nouvelId, bascule, comptes, sac, jour,
+    get e() { return e; }, perso: () => Object.fromEntries(PERSO.map(k => [k, e[k]])),
+    // Reprend l'état d'un compte gardé en ligne, en vérifiant la forme de chaque donnée.
+    appliquer(o) { for (const k of [...PERSO, "vuLe"]) if (!["profil", "revenus"].includes(k) && o[k] !== null && typeof o[k] === typeof vide[k] && Array.isArray(o[k]) === Array.isArray(vide[k])) e[k] = o[k]; garder(); },
+    garder, nouvelId, bascule, comptes, sac, jour,
     // Passe à un autre compte (ou le crée s'il n'existe pas).
     changer(c, profil) { if (c === e.actif) return; e.sacs[e.actif] = Object.fromEntries(PERSO.map(k => [k, e[k]])); const s = e.sacs[c] || {}; for (const k of PERSO) e[k] = s[k] !== undefined ? s[k] : structuredClone(vide[k]); if (profil) e.profil = profil; e.actif = c; garder(); },
     nbAbos: c => comptes().filter(x => sac(x).abos.includes(c)).length, nbAimes: id => comptes().filter(x => sac(x).avis[id] === 1).length,
@@ -47,6 +50,6 @@ const Memoire = (() => {
 })();
 const M = Memoire;
 const slug = n => plat(n).replace(/[^a-z0-9]/g, "") || "moi";
-function declarer(c) { if (!Object.hasOwn(CHAINES, c)) Object.defineProperty(CHAINES, c, { enumerable: true, get: () => { const p = M.sac(c).profil; return { nom: p.nom, at: slug(p.nom), texte: p.texte, teinte: Number(p.teinte) || 0, moi: true }; } }); }
+function declarer(c) { if (!Object.hasOwn(CHAINES, c)) Object.defineProperty(CHAINES, c, { enumerable: true, configurable: true, get: () => { const p = M.sac(c).profil; return { nom: p.nom, at: p.at || slug(p.nom), texte: p.texte, teinte: Number(p.teinte) || 0, moi: true }; } }); }
 M.comptes().forEach(declarer);
 const estMoi = c => c === M.e.actif, moi = () => CHAINES[M.e.actif];

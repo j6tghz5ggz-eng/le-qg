@@ -200,3 +200,6 @@ body[data-page=flash]{overflow:hidden}body[data-page=flash] main{padding:var(--h
 .d-corps label.gris{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:20px;background:var(--creux2);cursor:pointer}.d-corps label.gris:focus-within{outline:2px solid var(--lien)}.st-etat{margin:8px 0}
 .marques-v{display:flex;gap:8px;margin:0 0 6px}.marques-v span{padding:3px 10px;border-radius:6px;background:var(--creux2);font-size:12px}.coms-off{padding:24px 0;text-align:center}.b-st[aria-checked=true] svg{color:#F9A8D4}.lecteur video::cue{background:rgba(8,8,8,.75);color:#fff;font-family:inherit}
 @media (max-width:700px){.d-corps{min-height:0}.etapes{order:-2}.etapes button{font-size:11px}.details aside .d-image{width:100%}.details aside .d-image{max-height:150px}}
+
+.invite{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border:1px solid var(--trait);border-radius:18px;color:var(--lien);white-space:nowrap;font-size:14px}.invite svg{width:22px;height:22px}.moi-b:has(.invite){width:auto;border-radius:18px}.connexion .lien{display:inline}
+@media (max-width:700px){.invite{border:0;padding:0 8px}.invite b{display:none}}

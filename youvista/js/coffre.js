@@ -28,6 +28,8 @@ const Coffre = (() => {
     async ajouter(f) { const g = { ...f }; if (g.fichier) delete g.blob; await faire("readwrite", s => s.put(g)); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); return montrer(f); },
     async modifier(id, x) { const f = await faire("readonly", s => s.get(id)); Object.assign(f, x); await faire("readwrite", s => s.put(f)); return montrer(await pret(f)); },
     async supprimer(id) { const vieux = await faire("readonly", s => s.get(id)); if (vieux && vieux.fichier) await jeterFichier(vieux.fichier); await faire("readwrite", s => s.delete(id)); const i = VIDEOS.findIndex(v => v.id === id); if (i >= 0) { const v = VIDEOS[i]; if (v.src.startsWith("blob:")) URL.revokeObjectURL(v.src); VIDEOS.splice(i, 1); } },
+    // Donne les vidéos d'un compte de l'appareil à un autre.
+    async reprendre(a, b) { for (const v of VIDEOS.filter(v => v.chaine === a && !v.reseau)) await this.modifier(v.id, { chaine: b }); },
     async place() { try { const e = await navigator.storage.estimate(); return { pris: VIDEOS.reduce((n, v) => n + (v.taille || 0), 0), total: e.quota }; } catch { return null; } },
     // Reconnaît un lien vers une vidéo déjà en ligne.
     lire(url) {
