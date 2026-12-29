@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="sombre">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YouVista</title>
+<meta name="claude:search" content="YouVista, un site de vidéos en français, violet et rose, dans le style de YouTube. On y regarde des vidéos de démonstration, on cherche, on aime, on commente, on s'abonne à des chaînes et on crée des playlists.">
+<meta name="description" content="YouVista, le site pour regarder et partager des vidéos.">
+<meta name="theme-color" content="#0F0B1A">
+<link rel="icon" href="logo/icone-app.svg">
+<link rel="apple-touch-icon" href="logo/icone-app.png">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="passer" href="#contenu" data-a="passer">Aller au contenu</a>
+<header class="haut">
+  <button class="rond menu" data-a="menu" aria-label="Réduire ou agrandir le menu"></button>
+  <a class="logo" href="#/" aria-label="YouVista, accueil">
+    <img class="l-sombre" src="logo/logo-fond-sombre.svg" alt=""><img class="l-clair" src="logo/logo-fond-clair.svg" alt="">
+  </a>
+  <form class="recherche" role="search">
+    <input id="q" type="search" placeholder="Rechercher une vidéo" aria-label="Rechercher une vidéo" autocomplete="off" enterkeyhint="search" maxlength="80">
+    <button aria-label="Lancer la recherche"></button>
+    <ul class="idees" hidden></ul>
+  </form>
+  <button class="rond loupe" data-a="loupe" aria-label="Ouvrir la recherche"></button>
+  <button class="rond theme" data-a="theme" aria-label="Changer entre mode clair et mode sombre"></button>
+</header>
+<nav class="cote" aria-label="Menu principal"></nav>
+<main id="contenu" tabindex="-1"></main>
+<nav class="bas" aria-label="Menu du bas"></nav>
+<dialog class="boite" aria-labelledby="boite-titre"></dialog>
+<div class="toast" role="status"></div>
+<noscript>YouVista a besoin de JavaScript pour fonctionner.</noscript>
+<script src="js/donnees.js"></script>
+<script src="js/memoire.js"></script>
+<script src="js/lecteur.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
