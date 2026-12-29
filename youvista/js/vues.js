@@ -1,4 +1,6 @@
 // Ce que chaque page affiche.
+// Les pages personnelles, dans le menu de gauche sur ordinateur et dans « Vous » sur téléphone.
+const LIENS_VOUS = [["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["studio/stats", "stats", "Statistiques"], ["studio/paliers", "cadeau", "Monétisation"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]];
 let route = { nom: "", id: "", p: new URLSearchParams() }, filtre = "Tous", triChaine = "recent", filtreSuite = "Tous", filtresOuverts = false;
 const vids = ids => ids.map(video).filter(Boolean);
 const longues = () => VIDEOS.filter(v => !v.flash), flashs = () => VIDEOS.filter(v => v.flash);
@@ -84,7 +86,8 @@ const vues = {
   vous() {
     const h = vids(M.e.histo.map(h => h.id)).slice(0, 10), r = (t, l, html, x = "") => `<section class="bloc"><div class="tete"><h2><a href="${l}">${t}</a></h2><span class="boutons">${x}<a class="contour" href="${l}">Tout afficher</a></span></div>${html}</section>`;
     const ligne = l => l.length ? `<div class="rangee">${l.map(v => carte(v, { forme: "etroite" })).join("")}</div>` : '<p class="meta">Aucune vidéo pour le moment.</p>';
-    return ["Vous", `<div class="fiche">${avatar(M.e.actif, "xl")}<div><h1>${esc(moi().nom)}</h1><p class="meta">@${moi().at} • <a href="#/c/${M.e.actif}">Voir la chaîne</a></p><div class="boutons"><button class="gris" data-a="profil">${ico("crayon")}Modifier le profil</button><button class="gris" data-a="comptes">${ico("vous")}Changer de compte</button><a class="gris" href="#/studio">${ico("creer")}Vos vidéos</a></div></div></div>
+    return ["Vous", `<div class="fiche">${avatar(M.e.actif, "xl")}<div><h1>${esc(moi().nom)}</h1><p class="meta">@${moi().at} • <a href="#/c/${M.e.actif}">Voir la chaîne</a></p><div class="boutons"><button class="gris" data-a="profil">${ico("crayon")}Modifier le profil</button><button class="gris" data-a="comptes">${ico("vous")}Changer de compte</button><a class="gris sur-pc" href="#/studio">${ico("creer")}Vos vidéos</a></div></div></div>
+      <nav class="raccourcis" aria-label="Vos pages">${LIENS_VOUS.map(([h, i, t]) => `<a href="#/${h}">${ico(i)}<span>${t}</span></a>`).join("")}<button data-a="apparence" aria-haspopup="menu">${ico("theme")}<span>Apparence</span></button></nav>
       ${r("Historique", "#/historique", ligne(h))}${r("Playlists", "#/playlists", `<div class="rangee">${[prendreListe("tard"), prendreListe("aimees"), ...M.e.listes].map(pile).join("")}</div>`, `<button class="rond petit" data-a="nouvelle" aria-label="Nouvelle playlist">${ico("plus")}</button>`)}${r("À regarder plus tard", "#/l/tard", ligne(vids(M.e.tard).slice(0, 10)))}${r("Vidéos « J'aime »", "#/l/aimees", ligne(vids(M.aimees()).slice(0, 10)))}`];
   },
   l() {
