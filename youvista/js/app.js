@@ -50,7 +50,7 @@ function poserLecteur() {
   fermerLecteur();
   lecteur = creerLecteur(v, { debut: t, suite: () => suivre().n, mur: () => aSuivre(v).slice(0, 6),
     versSuivante() { const { n, q } = suivre(), s = n || aSuivre(v)[0]; if (s) aller(`#/v/${s.id}${q}`); },
-    surLarge() { $(".regarder").classList.toggle("large"); }, surMini() { if (history.length > 1 && precedente !== null) history.back(); else aller("#/"); },
+    surLarge() { $(".regarder").classList.toggle("large"); }, surMini() { retour(); },
     agrandir() { aller(adresseLecteur); }, fermerMini: fermerLecteur,
     surVue() { const b = $(".nb-vues"); if (b && route.id === v.id) b.textContent = vues_(v); }, surEtat(p) { const b = $(".m-lire"); if (b) b.innerHTML = ico(p ? "play" : "pause"); } });
   scene.append(lecteur.lueur, lecteur.el);
@@ -63,7 +63,7 @@ function lancerFlashs() {
   const activer = s => {
     if (ici === s) return; if (ici) { const x = $("video", ici); if (x) { x.pause(); x.currentTime = 0; } const f = $("iframe", ici); if (f) f.remove(); }
     ici = s; const id = s.dataset.f, v = video(id), x = $("video", s); if (x) jouer(x); else { const f = document.createElement("iframe"); f.src = v.embed; f.title = v.titre; f.allow = "autoplay; fullscreen"; $(".f-embed", s).append(f); }
-    if (!vues.has(id)) { vues.add(id); M.vue(id); } route.id = id; document.title = v.titre + " | YouVista"; history.replaceState(null, "", "#/flash/" + id); adresse = location.hash; const t = $(".tiroir"); if (!t.hidden) { $("[data-coms]", t).dataset.coms = id; editeur = null; rendreComs(); }
+    if (!vues.has(id)) { vues.add(id); M.vue(id); } route.id = id; document.title = v.titre + " | YouVista"; history.replaceState(history.state, "", "#/flash/" + id); adresse = location.hash; const t = $(".tiroir"); if (!t.hidden) { $("[data-coms]", t).dataset.coms = id; editeur = null; rendreComs(); }
   };
   const io = new IntersectionObserver(l => { const e = l.find(e => e.isIntersecting); if (e) activer(e.target); }, { root: d, threshold: .6 }); $$(".f-page", d).forEach(s => io.observe(s));
   $$("video", d).forEach(x => { const b = $(".f-barre", x.parentNode); let avantT = 0, somme = 0; x.ontimeupdate = () => { const n = performance.now(); if (!x.paused) somme += Math.min(1, (n - avantT) / 1000); avantT = n; if (somme > 2) { M.temps(x.closest(".f-page").dataset.f, somme); somme = 0; } b.style.width = x.currentTime / (x.duration || 1) * 100 + "%"; }; x.onclick = () => bascule(x); }); son(); d.focus({ preventScroll: true });
@@ -76,13 +76,19 @@ function lancerFlashs() {
 const hauteurs = new Map(); let clic = false, adresse = location.hash, precedente = null;
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const lireRoute = () => { const [ch, q] = location.hash.replace(/^#\/?/, "").split("?"), [nom, id = ""] = ch.split("/"); return { nom, id, p: new URLSearchParams(q) }; };
+// Chaque page visitée porte son rang : on sait ainsi s'il y a une page YouVista avant celle-ci.
+const rang = () => (history.state && history.state.rang) || 0;
+let dernierRang = rang();
+function numeroter() { if (!history.state || history.state.rang === undefined) history.replaceState({ rang: dernierRang + 1 }, ""); dernierRang = rang(); }
+if (!history.state) history.replaceState({ rang: 0 }, "");
+const retour = () => { if (rang() > 0) history.back(); else aller("#/"); };
 function afficher(neuf) {
   fermerMenu(); document.body.classList.remove("ouvert"); stopApercu(); if (flashsActifs) { flashsActifs.fermer(); flashsActifs = null; }
   const avant = route; route = lireRoute(); editeur = null; if (route.nom !== avant.nom || route.id !== avant.id) { triChaine = "recent"; if (neuf) filtreSuite = "Tous"; }
   const memeV = route.nom === "v" && lecteur && !lecteur.embed && lecteur.v.id === route.id;
   if (lecteur && !memeV) { if (route.nom === "v" || route.nom === "flash" || lecteur.embed || miniBoite.hidden && lecteur.vid.paused) fermerLecteur(); else if (miniBoite.hidden) enMini(); } else if (memeV && miniBoite.hidden) miniBoite.append(lecteur.el);
   const [titre, html] = (Object.hasOwn(vues, route.nom) ? vues[route.nom] : perdu)();
-  document.title = titre ? `${titre} | YouVista` : "YouVista"; page.innerHTML = html; verifierPaliers(); document.body.dataset.page = route.nom; menus();
+  document.title = titre ? `${titre} | YouVista` : "YouVista"; page.innerHTML = html; verifierPaliers(); document.body.dataset.page = route.nom; $(".retour").hidden = !route.nom || route.nom === "accueil"; menus();
   $("#q").value = route.nom === "recherche" ? route.p.get("q") || "" : ""; $(".vider-q").hidden = !$("#q").value;
   if (route.nom === "v" && video(route.id)) { poserLecteur(); const f = $(".file .ici"); if (f) f.parentNode.scrollTop = f.offsetTop - f.parentNode.offsetTop - 8; } rendreComs();
   if (route.nom === "flash") lancerFlashs(); if (route.nom === "studio") lancerStudio();
@@ -92,7 +98,7 @@ function afficher(neuf) {
 const aller = h => { clic = true; if ((location.hash || "#/") === h) afficher(true); else location.hash = h; };
 const refaire = () => { if (route.nom === "v") return; const y = scrollY; afficher(false); scrollTo(0, y); };
 addEventListener("scroll", () => { if (location.hash === adresse) hauteurs.set(adresse, scrollY); }, { passive: true });
-addEventListener("hashchange", () => { if (boite.open) boite.close(); fermerIdees(); precedente = adresse; adresse = location.hash; afficher(true); });
+addEventListener("hashchange", () => { if (boite.open) boite.close(); fermerIdees(); precedente = adresse; adresse = location.hash; numeroter(); afficher(true); });
 async function jauge() { const p = await Coffre.place(), j = $(".jauge"); if (!j) return; j.innerHTML = `${p && p.total ? `<p>Sur cet appareil : <b>${mo(p.pris)}</b> utilisés sur environ ${mo(p.total)} autorisés par le navigateur</p><div><i style="width:${Math.min(100, p.pris / p.total * 100)}%"></i></div>` : ""}<p class="meta">Les vidéos ajoutées par lien n'utilisent aucun espace. Pour l'instant, tout ce que vous ajoutez est visible uniquement sur cet appareil.</p>`; }
 
 const majAbo = c => { $$(`[data-abo="${c}"]`).forEach(z => { z.outerHTML = btnAbo(c); }); $$(`[data-nbabo="${c}"]`).forEach(z => { z.textContent = abonnes(c); }); menus(); };
@@ -188,7 +194,7 @@ const actions = {
   agrandir: () => aller(adresseLecteur), "m-fermer": fermerLecteur, "m-lire": () => { const x = lecteur.vid; if (x.paused) x.play().catch(() => {}); else x.pause(); },
   "f-son": () => flashsActifs.muet(), "f-prec": () => flashsActifs.pas(-1), "f-suiv": () => flashsActifs.pas(1), "f-coms": b => { const t = $(".tiroir"); if (!t.hidden) return actions["f-fermer"](); t.hidden = false; page.classList.add("avec-tiroir"); t.innerHTML = `<button class="rond t-x" data-a="f-fermer" aria-label="Fermer les commentaires">${ico("croix")}</button><section class="coms" data-coms="${b.dataset.id}"></section>`; rendreComs(); }, "f-fermer": () => { const t = $(".tiroir"); t.hidden = true; t.innerHTML = ""; page.classList.remove("avec-tiroir"); $(".defile").focus(); },
   comptes: x => { const b = x.closest(".menu-pop") ? ancre : x; fermerMenu(); ouvrirMenu(b, `<h2 class="m-titre">Comptes</h2>${M.comptes().map(c => `<button data-a="compte-va" data-id="${c}" aria-checked="${estMoi(c)}" role="menuitemradio">${avatar(c, "p")}<span>${esc(CHAINES[c].nom)}<em>@${CHAINES[c].at}, ${abonnes(c)}</em></span></button>`).join("")}<hr><button data-a="compte-plus">${ico("plus")}<span>Ajouter un compte</span></button>`, "compte"); },
-  "compte-va": b => { const c = b.dataset.id; fermerMenu(); if (estMoi(c)) return; M.changer(c); accueillir(); compteChange(); }, "compte-plus": () => { fermerMenu(); boiteProfil(true); }, ...actionsStudio,
+  "compte-va": b => { const c = b.dataset.id; fermerMenu(); if (estMoi(c)) return; M.changer(c); accueillir(); compteChange(); }, "compte-plus": () => { fermerMenu(); boiteProfil(true); }, ...actionsStudio, retour,
   editer: b => formulaire({ ...video(b.dataset.id) }, true), "suppr-video": b => supprimerVideo(b.dataset.id), miniature: b => { envoi.img = envoi.images[b.dataset.i]; $$(".minis button").forEach(x => x.setAttribute("aria-pressed", x === b)); $(".d-image").innerHTML = `<img src="${envoi.img}" alt="">`; },
   "com-annuler": b => { if (b.form.dataset.genre === "neuf") { const t = $("textarea", b.form); t.value = ""; grandir(t); t.blur(); b.form.classList.remove("actif"); } else { editeur = null; rendreComs(); } }, "com-aime": avisCom(1), "com-aimepas": avisCom(-1), "com-rep": b => { editeur = { g: "rep", k: b.dataset.k }; rendreComs(); }, "com-voir": b => { const k = b.dataset.k; repOuvertes.has(k) ? repOuvertes.delete(k) : repOuvertes.add(k); rendreComs(); },
   "com-tri": b => ouvrirMenu(b, [["top", "Top des commentaires"], ["recent", "Les plus récents d'abord"]].map(([k, t]) => ({ t, c: triComs === k, f: () => { triComs = k; rendreComs(); } }))),
@@ -254,7 +260,7 @@ if (matchMedia("(hover:hover) and (prefers-reduced-motion:no-preference)").match
 }
 document.addEventListener("error", e => { if (e.target.tagName === "IMG" && e.target.closest(".vignette,.couv,.t-img,.n-img")) e.target.style.visibility = "hidden"; }, true);
 
-$(".menu").innerHTML = ico("menu"); $(".loupe").innerHTML = $(".go").innerHTML = ico("loupe"); $(".vider-q").innerHTML = ico("croix"); $(".retour-r").innerHTML = ico("gauche"); $(".creer-b").innerHTML = ico("plus") + "<span>Créer</span>";
+$(".menu").innerHTML = ico("menu"); $(".loupe").innerHTML = $(".go").innerHTML = ico("loupe"); $(".vider-q").innerHTML = ico("croix"); $(".retour-r").innerHTML = $(".retour").innerHTML = ico("retour"); $(".creer-b").innerHTML = ico("plus") + "<span>Créer</span>";
 function accueillir() { if (!M.e.accueilli) { M.regler("accueilli", true); M.notifier("Bienvenue sur YouVista ! Ajoutez votre première vidéo avec le bouton Créer."); } }
 function compteChange() { if (route.nom === "v") fermerLecteur(); essai = null; clic = true; afficher(true); dire(`Compte actif : ${moi().nom}`); }
 accueillir();

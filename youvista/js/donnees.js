@@ -44,6 +44,7 @@ function ilYa(t) {
 }
 
 const T = {
+  retour: '<path d="M20 12H4.5M11 5l-7 7 7 7"/>',
   don: '<path d="M12 20C5 15.5 3.5 12 3.5 9a4.3 4.3 0 0 1 8.5-1.2A4.3 4.3 0 0 1 20.5 9c0 3-1.5 6.5-8.5 11z"/>', supercom: '<path d="M4 4.5h16V17h-8.5L7 21v-4H4z"/><path d="m12 7 1.2 2.5 2.7.3-2 1.900.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.900 2.7-.3z" fill="currentColor" stroke="none"/>',
   pub: '<path d="M4 10v4h3l9 4.5v-13L7 10zM19 9.5a4 4 0 0 1 0 5M8 14.5l1 5h2.5l-1-4"/>', club: '<path d="m12 3.5 2.6 5.4 5.900.8-4.3 4.100 1 5.900-5.2-2.800-5.2 2.800 1-5.900-4.3-4.100 5.900-.8z"/>', boutique: '<path d="M5 8h14l1 12H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/>',
   contrat: '<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M8.5 7.5V5h7v2.5M3 12.5h18M12 11.5v2.5"/>', stats: '<path d="M4 20h16M7 16.5v-5M12 16.5V5M17 16.5V9" stroke-width="2.2"/>', cadeau: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5a4.3 4.3 0 1 0 0 7M7 11h6M7 13.5h5"/>', cadenas: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
