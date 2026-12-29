@@ -1,6 +1,6 @@
 // Ce que chaque page affiche.
 // Les pages personnelles, dans le menu de gauche sur ordinateur et dans « Vous » sur téléphone.
-const LIENS_VOUS = [["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["studio/stats", "stats", "Statistiques"], ["studio/paliers", "cadeau", "Monétisation"], ["studio/simulation", "simul", "Simulation"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]];
+const LIENS_VOUS = [["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["studio/stats", "stats", "Statistiques"], ["studio/paliers", "cadeau", "Monétisation"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]];
 let route = { nom: "", id: "", p: new URLSearchParams() }, filtre = "Tous", triChaine = "recent", filtreSuite = "Tous", filtresOuverts = false;
 const vids = ids => ids.map(video).filter(Boolean);
 const longues = () => VIDEOS.filter(v => !v.flash), flashs = () => VIDEOS.filter(v => v.flash);
@@ -58,7 +58,8 @@ const vues = {
   ""() {
     let l = longues().filter(v => !masquee(v)); const cats = CATEGORIES.filter(c => l.some(v => v.cat === c));
     if (filtre === "Récemment mises en ligne") l = [...l].sort((a, b) => b.le - a.le); else if (filtre === "Déjà regardées") l = l.filter(v => M.vues(v.id)); else if (cats.includes(filtre)) l = l.filter(v => v.cat === filtre); else filtre = "Tous";
-    const c = l.map(v => carte(v)); if (filtre === "Tous") c.splice(Math.min(4, c.length), 0, rayon(flashs().filter(v => !masquee(v))));
+    const sp = filtre === "Tous" && videoSponso(), pub = filtre === "Tous" && pubDuJour(); if (sp) l = [sp, ...l.filter(v => v !== sp)];
+    const c = l.map(v => v === sp ? `<div class="sponso">${carte(v)}<b>Sponsorisé</b></div>` : carte(v)); if (pub) c.splice(Math.min(2, c.length), 0, cartePub(pub)); if (filtre === "Tous") c.splice(Math.min(4, c.length), 0, rayon(flashs().filter(v => !masquee(v))));
     return ["", `<h1 class="invisible">Accueil</h1>${puces(["Tous", ...cats, "Récemment mises en ligne", "Déjà regardées"], filtre, "filtre")}${l.length ? `<div class="grille">${c.join("")}</div>` : rien("Aucune vidéo ici", "Regardez quelques vidéos, elles apparaîtront ici.", "#/", "")}`];
   },
   recherche() {
@@ -87,8 +88,8 @@ const vues = {
     const h = vids(M.e.histo.map(h => h.id)).slice(0, 10), r = (t, l, html, x = "") => `<section class="bloc"><div class="tete"><h2><a href="${l}">${t}</a></h2><span class="boutons">${x}<a class="contour" href="${l}">Tout afficher</a></span></div>${html}</section>`;
     const ligne = l => l.length ? `<div class="rangee">${l.map(v => carte(v, { forme: "etroite" })).join("")}</div>` : '<p class="meta">Aucune vidéo pour le moment.</p>';
     return ["Vous", `<div class="fiche">${avatar(M.e.actif, "xl")}<div><h1>${esc(moi().nom)}</h1><p class="meta">@${moi().at} • <a href="#/c/${M.e.actif}">Voir la chaîne</a></p><div class="boutons"><button class="gris" data-a="profil">${ico("crayon")}Modifier le profil</button><button class="gris" data-a="comptes">${ico("vous")}Changer de compte</button><a class="gris sur-pc" href="#/studio">${ico("creer")}Vos vidéos</a></div></div></div>
-      <nav class="raccourcis" aria-label="Vos pages">${LIENS_VOUS.map(([h, i, t]) => `<a href="#/${h}">${ico(i)}<span>${t}</span></a>`).join("")}<button data-a="apparence" aria-haspopup="menu">${ico("theme")}<span>Apparence</span></button></nav>
-      ${r("Historique", "#/historique", ligne(h))}${r("Playlists", "#/playlists", `<div class="rangee">${[prendreListe("tard"), prendreListe("aimees"), ...M.e.listes].map(pile).join("")}</div>`, `<button class="rond petit" data-a="nouvelle" aria-label="Nouvelle playlist">${ico("plus")}</button>`)}${r("À regarder plus tard", "#/l/tard", ligne(vids(M.e.tard).slice(0, 10)))}${r("Vidéos « J'aime »", "#/l/aimees", ligne(vids(M.aimees()).slice(0, 10)))}`];
+      <nav class="raccourcis" aria-label="Vos pages">${[...LIENS_VOUS, ...LIENS_SITE()].map(([h, i, t]) => `<a href="#/${h}">${ico(i)}<span>${t}</span></a>`).join("")}<button data-a="apparence" aria-haspopup="menu">${ico("theme")}<span>Apparence</span></button></nav>
+      ${r("Historique", "#/historique", ligne(h))}${r("Playlists", "#/playlists", `<div class="rangee">${[prendreListe("tard"), prendreListe("aimees"), ...M.e.listes].map(pile).join("")}</div>`, `<button class="rond petit" data-a="nouvelle" aria-label="Nouvelle playlist">${ico("plus")}</button>`)}${r("À regarder plus tard", "#/l/tard", ligne(vids(M.e.tard).slice(0, 10)))}${r("Vidéos « J'aime »", "#/l/aimees", ligne(vids(M.aimees()).slice(0, 10)))}<p class="pied-v"><a href="#/infos/regles">Règles</a><a href="#/infos/confidentialite">Confidentialité</a></p>`];
   },
   l() {
     const p = prendreListe(route.id); if (!p) return perdu(); const l = vids(p.v), a = l.filter(v => !v.flash);

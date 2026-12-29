@@ -31,8 +31,8 @@ function menus() {
   const ou = location.hash.replace(/^#\/?/, "").split("?")[0], ici = h => h === "" ? ou === "" : ou === h || h === "flash" && ou.startsWith("flash");
   const lien = ([h, i, t]) => `<a href="#/${h}"${ici(h) ? ' aria-current="page"' : ""} title="${t}">${i.startsWith("<") ? i : ico(i)}<span>${t}</span></a>`;
   const P = [["", "accueil", "Accueil"], ["flash", "flash", "Flashs"], ["abonnements", "abos", "Abonnements"]], abos = M.e.abos.filter(c => CHAINES[c]);
-  $(".cote").innerHTML = `<div class="rail">${[...P, ["vous", "vous", "Vous"]].map(lien).join("")}</div><div class="long"><div class="tiroir-tete"><button class="rond" data-a="menu" aria-label="Fermer le menu">${ico("menu")}</button><a class="logo" href="#/" aria-label="Accueil YouVista"><img class="l-sombre" src="logo/logo-fond-sombre.svg" alt=""><img class="l-clair" src="logo/logo-fond-clair.svg" alt=""></a></div>${P.map(lien).join("")}<hr><a class="titre" href="#/vous">Vous${ico("droite")}</a>${LIENS_VOUS.map(lien).join("")}
-    ${abos.length ? `<hr><h2 class="titre">Abonnements</h2>${abos.map(c => lien(["c/" + c, avatar(c, "s"), esc(CHAINES[c].nom)])).join("")}` : ""}<hr><button data-a="raccourcis">${ico("clavier")}<span>Raccourcis clavier</span></button><p class="pied">© 2026 YouVista</p></div>`;
+  $(".cote").innerHTML = `<div class="rail">${[...P, ["vous", "vous", "Vous"]].map(lien).join("")}</div><div class="long"><div class="tiroir-tete"><button class="rond" data-a="menu" aria-label="Fermer le menu">${ico("menu")}</button><a class="logo" href="#/" aria-label="Accueil YouVista"><img class="l-sombre" src="logo/logo-fond-sombre.svg" alt=""><img class="l-clair" src="logo/logo-fond-clair.svg" alt=""></a></div>${P.map(lien).join("")}<hr><a class="titre" href="#/vous">Vous${ico("droite")}</a>${LIENS_VOUS.map(lien).join("")}${LIENS_SITE().length ? "<hr>" + LIENS_SITE().map(lien).join("") : ""}
+    ${abos.length ? `<hr><h2 class="titre">Abonnements</h2>${abos.map(c => lien(["c/" + c, avatar(c, "s"), esc(CHAINES[c].nom)])).join("")}` : ""}<hr><button data-a="raccourcis">${ico("clavier")}<span>Raccourcis clavier</span></button><p class="pied"><a href="#/infos/regles">Règles</a> <a href="#/infos/confidentialite">Confidentialité</a><br>© 2026 YouVista</p></div>`;
   $(".bas").innerHTML = lien(P[0]) + lien(P[1]) + `<button data-a="creer" aria-label="Créer" aria-haspopup="menu"><i>${ico("plus")}</i></button>` + lien(P[2]) + lien(["vous", avatar(M.e.actif, "xs"), "Vous"]);
   $(".moi-b").innerHTML = avatar(M.e.actif, "p"); const n = M.e.notifs.filter(n => !n.lu).length;
   $(".cloche-b").innerHTML = ico("cloche") + (n ? `<b>${n > 9 ? "9+" : n}</b>` : ""); $(".cloche-b").setAttribute("aria-label", n ? `Notifications, ${n} non lues` : "Notifications");
@@ -91,7 +91,7 @@ function afficher(neuf) {
   document.title = titre ? `${titre} | YouVista` : "YouVista"; page.innerHTML = html; verifierPaliers(); document.body.dataset.page = route.nom; $(".retour").hidden = !route.nom || route.nom === "accueil"; menus();
   $("#q").value = route.nom === "recherche" ? route.p.get("q") || "" : ""; $(".vider-q").hidden = !$("#q").value;
   if (route.nom === "v" && video(route.id)) { poserLecteur(); const f = $(".file .ici"); if (f) f.parentNode.scrollTop = f.offsetTop - f.parentNode.offsetTop - 8; } rendreComs();
-  if (route.nom === "flash") lancerFlashs(); if (route.nom === "studio") lancerStudio();
+  if (route.nom === "flash") lancerFlashs(); if (route.nom === "studio") lancerStudio(); if (route.nom === "patron") calerOnglet(); if (neuf) compterPub();
   if (neuf) { if (route.nom !== "flash") page.focus({ preventScroll: true }); scrollTo(0, clic ? 0 : hauteurs.get(location.hash) || 0); const f = $(".fil"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); }
   clic = false;
 }
@@ -116,7 +116,8 @@ function menuCarte(b) {
     ctx === "histo" && { i: "poubelle", t: "Supprimer de l'historique des vidéos regardées", f: () => { const h = [...M.e.histo]; M.oublier(id); refaire(); dire("Vidéo supprimée de l'historique", "Annuler", () => { M.regler("histo", h); refaire(); }); } },
     l && route.nom === "l" && { i: "poubelle", t: `Supprimer de ${l.nom}`, f: () => { if (l.id === "tard") return tard(id); if (l.id === "aimees") M.avis(id, 1); else M.dansListe(l.id, id); refaire(); dire(`Supprimée de ${l.nom}`); } }, l && !l.fixe && route.nom === "l" && { i: "haut", t: "Placer au début", f: () => deplacer(false) }, l && !l.fixe && route.nom === "l" && { i: "bas", t: "Placer à la fin", f: () => deplacer(true) },
     estMoi(v.chaine) ? "-" : null, estMoi(v.chaine) && { i: "crayon", t: "Modifier la vidéo", f: () => formulaire({ ...v }, true) }, estMoi(v.chaine) && { i: "poubelle", t: "Supprimer définitivement", f: () => supprimerVideo(id) },
-    ctx === "" && !estMoi(v.chaine) && "-", ctx === "" && !estMoi(v.chaine) && { i: "non", t: "Pas intéressé", f: () => cacher(M.e.masquees, id, "Vidéo masquée") }, ctx === "" && !estMoi(v.chaine) && { i: "non", t: "Ne pas recommander la chaîne", f: () => cacher(M.e.chainesMasquees, v.chaine, "Nous ne vous recommanderons plus les vidéos de cette chaîne") },
+    !estMoi(v.chaine) && "-", ctx === "" && !estMoi(v.chaine) && { i: "non", t: "Pas intéressé", f: () => cacher(M.e.masquees, id, "Vidéo masquée") }, ctx === "" && !estMoi(v.chaine) && { i: "non", t: "Ne pas recommander la chaîne", f: () => cacher(M.e.chainesMasquees, v.chaine, "Nous ne vous recommanderons plus les vidéos de cette chaîne") },
+    !estMoi(v.chaine) && { i: "drapeau", t: "Signaler", f: () => signaler(v) },
   ]);
 }
 function boiteGarder(id) {
@@ -129,7 +130,7 @@ function partager(id) {
 }
 function menuCompte(b) {
   const p = moi(), T3 = { appareil: "Thème de l'appareil", sombre: "Thème sombre", clair: "Thème clair" };
-  ouvrirMenu(b, `<div class="cpt">${avatar(M.e.actif)}<div><strong>${esc(p.nom)}</strong><span>@${p.at}</span><a href="#/c/${M.e.actif}">Voir votre chaîne</a></div></div><hr><button data-a="comptes">${ico("vous")}<span>Changer de compte</span>${ico("droite")}</button><button data-a="profil">${ico("crayon")}<span>Modifier le profil</span></button><a href="#/studio">${ico("creer")}<span>Vos vidéos</span></a><a href="#/studio/stats">${ico("stats")}<span>Statistiques</span></a><a href="#/studio/paliers">${ico("cadeau")}<span>Monétisation</span></a><hr><button data-a="apparence">${ico("theme")}<span>Apparence : ${T3[M.e.theme] || T3.sombre}</span>${ico("droite")}</button>${M.e.masquees.length + M.e.chainesMasquees.length ? `<button data-a="demasquer">${ico("recharger")}<span>Réafficher les vidéos masquées</span></button>` : ""}<button data-a="raccourcis">${ico("clavier")}<span>Raccourcis clavier</span></button>`, "compte");
+  ouvrirMenu(b, `<div class="cpt">${avatar(M.e.actif)}<div><strong>${esc(p.nom)}</strong><span>@${p.at}</span><a href="#/c/${M.e.actif}">Voir votre chaîne</a></div></div><hr><button data-a="comptes">${ico("vous")}<span>Changer de compte</span>${ico("droite")}</button><button data-a="profil">${ico("crayon")}<span>Modifier le profil</span></button><a href="#/studio">${ico("creer")}<span>Vos vidéos</span></a><a href="#/studio/stats">${ico("stats")}<span>Statistiques</span></a><a href="#/studio/paliers">${ico("cadeau")}<span>Monétisation</span></a>${estPatron() ? `<a href="#/patron">${ico("patron")}<span>Espace Patron</span></a>` : ""}<hr><button data-a="apparence">${ico("theme")}<span>Apparence : ${T3[M.e.theme] || T3.sombre}</span>${ico("droite")}</button>${M.e.masquees.length + M.e.chainesMasquees.length ? `<button data-a="demasquer">${ico("recharger")}<span>Réafficher les vidéos masquées</span></button>` : ""}<button data-a="raccourcis">${ico("clavier")}<span>Raccourcis clavier</span></button>`, "compte");
 }
 function boiteProfil(neuf) { const p = neuf ? { nom: "", texte: "", teinte: Math.floor(Math.random() * 360) } : M.e.profil; ouvrir(neuf ? "Ajouter un compte" : "Modifier le profil", `<form class="profil"${neuf ? " data-neuf" : ""}><div class="apercu-p"><span class="pastille xl" style="background:hsl(${Number(p.teinte) || 0} 60% 45%)">${esc([...p.nom][0] || "+").toUpperCase()}</span></div><label class="champ-t"><span>Nom</span><input id="p-nom" required maxlength="50" value="${esc(p.nom)}"></label><label class="champ-t"><span>Description</span><textarea id="p-texte" rows="3" maxlength="1000">${esc(p.texte)}</textarea></label><label class="champ-t"><span>Couleur</span><input id="p-teinte" type="range" min="0" max="359" value="${Number(p.teinte) || 0}"></label><div class="boutons fin-b"><button type="button" class="texte-b" data-a="fermer">Annuler</button><button class="bleu">${neuf ? "Créer le compte" : "Enregistrer"}</button></div></form>`, "petite"); }
 const clair = matchMedia("(prefers-color-scheme:light)");
@@ -215,7 +216,7 @@ document.addEventListener("change", e => {
   if (c.matches("[data-image]") && c.files[0]) { const im = new Image(), u = URL.createObjectURL(c.files[0]); im.onload = () => { const k = document.createElement("canvas"), s = Math.min(1, 640 / Math.max(im.width, im.height)); k.width = im.width * s; k.height = im.height * s; k.getContext("2d").drawImage(im, 0, 0, k.width, k.height); envoi.img = k.toDataURL("image/jpeg", .85); URL.revokeObjectURL(u); $$(".minis button").forEach(x => x.setAttribute("aria-pressed", false)); $(".d-image").innerHTML = `<img src="${envoi.img}" alt="">`; }; im.onerror = () => { URL.revokeObjectURL(u); dire("Cette image ne peut pas être lue"); }; im.src = u; }
 });
 document.addEventListener("submit", async e => {
-  e.preventDefault(); const f = e.target; if (f.matches(".reglage")) return enregistrerReglage(f); if (f.matches(".produit")) return ajouterProduit(f);
+  e.preventDefault(); const f = e.target; if (f.matches(".reglage")) return enregistrerReglage(f); if (f.matches(".patron-f")) return enregistrerPatron(f); if (f.matches(".produit")) return ajouterProduit(f);
   if (f.matches(".recherche")) return rechercher($("#q").value);
   if (f.matches(".ecrire")) {
     const t = $("textarea", f).value.trim(); if (!t) return; const g = f.dataset.genre; const l = M.coms($("[data-coms]").dataset.coms);
@@ -262,6 +263,6 @@ document.addEventListener("error", e => { if (e.target.tagName === "IMG" && e.ta
 
 $(".menu").innerHTML = ico("menu"); $(".loupe").innerHTML = $(".go").innerHTML = ico("loupe"); $(".vider-q").innerHTML = ico("croix"); $(".retour-r").innerHTML = $(".retour").innerHTML = ico("retour"); $(".creer-b").innerHTML = ico("plus") + "<span>Créer</span>";
 function accueillir() { if (!M.e.accueilli) { M.regler("accueilli", true); M.notifier("Bienvenue sur YouVista ! Ajoutez votre première vidéo avec le bouton Créer."); } }
-function compteChange() { if (route.nom === "v") fermerLecteur(); essai = null; clic = true; afficher(true); dire(`Compte actif : ${moi().nom}`); }
+function compteChange() { if (route.nom === "v") fermerLecteur(); clic = true; afficher(true); dire(`Compte actif : ${moi().nom}`); }
 accueillir();
 theme(); document.body.classList.toggle("etroit", M.e.etroit); Coffre.charger().then(() => afficher(false));
