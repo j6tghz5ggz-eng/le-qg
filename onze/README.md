@@ -10,6 +10,9 @@ Jeu de football jouable dans le navigateur, sur téléphone comme sur ordinateur
 - IA d'équipe : bloc qui monte et descend, marquage, appels en profondeur, soutien du porteur, gardien qui lit la trajectoire.
 - Règles : hors-jeu, fautes, cartons, penaltys, coups francs avec mur, corners, touches, prolongations, tirs au but, temps additionnel.
 - Ralentis après les buts, commentaires, statistiques (xG, possession, notes des joueurs).
+- VAR : les hors-jeu très serrés et les fautes au ras de la surface sont revus, avec les lignes tracées sur l'image (option dans les réglages).
+- La météo change le jeu : pluie (ballon qui fuse, gardiens qui relâchent, glissades), neige (ballon orange qui freine), vent qui dévie les ballons aériens.
+- Remise du trophée après une finale gagnée ou un titre : podium, capitaine qui soulève la coupe, confettis.
 - Tactique en direct : 8 formations, mentalité, pressing, ligne, largeur, rythme, style de passe. Remplacements.
 
 **Deux moteurs graphiques, le même jeu**

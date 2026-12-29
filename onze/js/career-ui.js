@@ -814,6 +814,8 @@ function pressModal(back) {
 
 const sideOf = (L, kit) => ({ name: L.club.name, short: L.club.short, kit, tactics: L.tac, players: L.xi, bench: L.bench });
 const isFinal = d => d.type === 'E' && d.round === 3;
+// finale de coupe nationale ou européenne : si un humain la gagne, remise du trophée sur le terrain
+const trophyCfg = (d, m, sides) => (isFinal(d) || (d.type === 'C' && d.round === 4)) ? { trophy: { name: K.compName(C, m.comp), kind: 'cup', sides } } : {};
 
 function simulateG(g, d, pros) {
   const res = K.quickSim(C, g.m, { final: isFinal(d) });
@@ -840,7 +842,7 @@ function playG(g, d, pros, hs, st, lone) {
     if (R() < chance) bench.push({ side: h.ti, pid: h.x.p.id, min: 56 + Math.floor(R() * 20), name: h.name });
     else notes.push(`Le coach n'a pas fait entrer ${h.name}.`);
   }
-  const cfg = { home: sideOf(H, kh), away: sideOf(A, ka), users, knockout: !!m.ko, ...derbyCfg(m) };
+  const cfg = { home: sideOf(H, kh), away: sideOf(A, ka), users, knockout: !!m.ko, ...derbyCfg(m), ...trophyCfg(d, m, [...new Set(hs.map(h => h.ti))]) };
   if (mu && st.coach) cfg.coach = { side: mu.club === m.h ? 0 : 1 };
   if (devs) cfg.devs = devs;
   if (!users.length) cfg.control = { mode: 'none' };
@@ -871,7 +873,7 @@ function playLoneSub(g, d, x, H, A, kh, ka) {
   mine.xi[idx] = me;
   mine.bench = mine.bench.filter(p => p.id !== me.id);
   const who = C.profiles.length > 1 ? me.fn + ' est entré' : 'Tu es entré';
-  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'pro', side: ti, proId: me.id }, users: [{ side: ti, mode: 'pro', proId: me.id, name: me.fn }], knockout: !!m.ko, startMinute: sm, startScore: part.score, ...derbyCfg(m) }, {
+  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'pro', side: ti, proId: me.id }, users: [{ side: ti, mode: 'pro', proId: me.id, name: me.fn }], knockout: !!m.ko, ...trophyCfg(d, m, [ti]), startMinute: sm, startScore: part.score, ...derbyCfg(m) }, {
     kind: 'career', meId: me.id,
     onEnd: res => finishGroup(g, d, mergePart(res, part, sm, outP, ti, me.id), `${who} en jeu à la ${sm}e minute.`),
     onQuit: mm => finishGroup(g, d, mergePart(completeRest(mm, m), part, sm, outP, ti, me.id), null)
@@ -1024,8 +1026,22 @@ function dayRecap(done, dayMatches, conf0) {
 }
 
 // ---------- fin de saison, retraite, licenciement ----------
+// titres de champion gagnés par un club d'humain cette saison
+function titlesOf(s) {
+  const mine = new Set(C.profiles.map(u => u.kind === 'manager' ? u.club : C.world.players[u.pid]?.club).filter(Boolean));
+  const out = [];
+  for (const L of C.world.leagues) for (const dv of ['1', '2']) { const id = s.champs[dv === '1' ? L.id : L.id + '2']; if (id && mine.has(id)) out.push({ id, name: K.compName(C, L.id + dv) }); }
+  return out;
+}
+// remise du trophée seule, dans le stade du club
+function celebrateTitle(x) {
+  if (!x) return;
+  const H = K.lineupFor(C, x.id), A = K.lineupFor(C, C.world.clubs[K.rivalOf(x.id)] ? K.rivalOf(x.id) : Object.keys(C.world.clubs).find(id => id !== x.id));
+  const [kh, ka] = K.kitsFor(H.club, A.club);
+  startMatch({ home: sideOf(H, kh), away: sideOf(A, ka), control: { mode: 'none' }, replays: false, var: false, weather: 'clair', ceremony: { ti: 0, name: x.name, kind: 'league' } }, { kind: 'ceremony', onEnd: () => seasonSummary() });
+}
 function seasonSummary() {
-  const s = C.pending.summary;
+  const s = C.pending.summary, titles = titlesOf(s);
   const cn = id => id && cl(id) ? esc(cl(id).name) : '-';
   const pnm = id => { const p = pl(id); return p ? `${esc(K.fullName(p))} <span class="xs mut">${p.club ? esc(cl(p.club).short) : ''}</span>` : '-'; };
   const line = u => u.kind === 'manager'
@@ -1045,8 +1061,9 @@ function seasonSummary() {
       <tr><td>Meilleur espoir</td><td>${pnm(s.awards.espoir)}</td></tr></tbody></table></div>
    </div>
    <p class="mut sm" style="margin-top:10px">Promus : ${(s.up || []).map(cn).join(', ')}.<br>Relégués : ${(s.down || []).map(cn).join(', ')}.</p>
-   <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-act="ok">Nouvelle saison ▶</button></div></div>`, {
-    ok: async () => { delete C.pending.summary; await save(); TAB = 'home'; hub(); }
+   <div class="row" style="margin-top:14px;justify-content:flex-end">${titles.map((x, k) => `<button class="btn" data-act="cer" data-arg="${k}">🏆 Fêter le titre${titles.length > 1 ? ' de ' + esc(cl(x.id).short) : ''}</button>`).join('')}<button class="btn pri" data-act="ok">Nouvelle saison ▶</button></div></div>`, {
+    ok: async () => { delete C.pending.summary; await save(); TAB = 'home'; hub(); },
+    cer: v => celebrateTitle(titles[+v])
   });
 }
 function forceRetire() {
@@ -1072,3 +1089,5 @@ function sackedScreen() {
     home: async () => { await save(); HOME(); }
   });
 }
+// accès de débogage (tests automatiques)
+window.__onzeCareer = () => ({ C, hub });

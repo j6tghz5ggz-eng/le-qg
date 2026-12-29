@@ -27,8 +27,10 @@ const MATE_AI = { n: 'Équipiers', react: .17, noise: .12, err: .92, boost: 0, p
 // effet d'un style de jeu : a si le joueur l'a, b sinon ; la version « + » renforce l'écart de 60 %
 const tv = (pl, k, a, b) => pl.tr.has(k) ? (pl.tp && pl.tp.has(k) ? b + (a - b) * 1.6 : a) : b;
 const TK_T = .18; // délai entre le début du tacle debout et l'arrivée du pied
+// estrade de la cérémonie (coordonnées terrain) : largeur, profondeur, hauteur des deux marches
+export const CER = { y: -P.HW + 7, w: 9.5, d: 3.4, h1: .32, h2: .64 };
 const ACT_DUR = { dive: .9, slide: .75, tackle: .5, fall: .85, bump: .4 };
-const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff', 'rise', 'jump', 'stance', 'wjump', 'hug', 'cheer', 'bow', 'claim', 'gthrow'];
+const ACT_CODES = ['', 'kick', 'tackle', 'slide', 'dive', 'header', 'fall', 'celeb', 'throw', 'skill', 'hold', 'jockey', 'bump', 'protest', 'argue', 'shove', 'pushed', 'restrain', 'down', 'walkoff', 'rise', 'jump', 'stance', 'wjump', 'hug', 'cheer', 'bow', 'claim', 'gthrow', 'lift'];
 
 // consignes criées depuis le banc : durée d'effet (s de jeu, à l'échelle d'un vrai match)
 export const SHOUTS = {
@@ -47,6 +49,7 @@ export class Match {
     this.cfg = cfg;
     this.r = rng(cfg.seed ?? ((Math.random() * 2 ** 31) | 0));
     this.halfLen = cfg.halfLen || 180;
+    this.wx = weatherParams(cfg.weather || 'clair', cfg.seed != null ? rng(cfg.seed * 7 + 3) : Math.random); // tirage à part : la météo ne change pas le reste du match
     // joueurs humains : de 1 à 4 sur le même écran (chacun contrôle un joueur de son équipe ou son pro)
     const us = cfg.users || (cfg.control?.mode === 'none' ? [] : [{ side: cfg.control?.side ?? 0, mode: cfg.control?.mode || 'team', proId: cfg.control?.proId ?? null }]);
     this.users = us.map((u, i) => ({ id: u.id ?? i, side: u.side ?? 0, mode: u.mode || 'team', proId: u.proId ?? null, name: u.name || 'J' + (i + 1), ctrl: null, inp: { mx: 0, my: 0, held: {}, taps: {} }, prevHeld: {}, charge: null, proSent: false, subbed: false }));
@@ -258,6 +261,7 @@ export class Match {
 
   // ---------- boucle ----------
   step(realDt) {
+    Object.assign(WX, this.wx); // plusieurs matchs peuvent coexister (intro, fond du menu)
     this.acc += Math.min(realDt, .1);
     while (this.acc >= DT) { this.acc -= DT; this._tick(); }
   }
@@ -267,6 +271,8 @@ export class Match {
     if (ph === 'half' || ph === 'end') return;
     if (ph === 'replay') { this._replayTick(); return; }
     this.time += DT;
+    if (ph === 'var') { this._varTick(); return; }
+    if (ph === 'trophy') { this._trophyTick(); return; }
     if (ph === 'incident') { incidentTick(this); this._move(); this._ballPhysics(); this._record(); return; }
     if (ph === 'goal') { for (const pl of this.players) if (pl.act && !pl.sent) { if (/^(celeb|hug|cheer|bow)$/.test(pl.act)) pl.actT += DT; else this._actTick(pl); } this._celebrate(); this._move(); this._ballPhysics(); this._refTick(); this._record(); this.stopTimer -= DT; if (this.stopTimer <= 0) this._afterGoal(); return; }
     if (ph === 'shootout') { this._shootoutTick(); return; }
@@ -1424,12 +1430,17 @@ export class Match {
     if (type === 'header') { pl.act = 'header'; pl.actDur = .5; }
     // hors-jeu : position des coéquipiers au moment de la passe
     const t = this.teams[pl.ti], o = this.opp(t);
-    const defs = this.active(o).map(p => this.N(t, p.x)).sort((a, c) => c - a);
-    const second = defs[1] ?? 1;
+    const defs = this.active(o).map(p => [this.N(t, p.x), p]).sort((a, c) => c[0] - a[0]);
+    const second = defs[1]?.[0] ?? 1, secP = defs[1]?.[1] || null;
     const bn = this.N(t, b.x);
-    b.off = new Set();
+    b.off = new Set(); b.offV = null;
     if (this.sp?.type !== 'throw' && this.sp?.type !== 'corner' && this.sp?.type !== 'goalkick') {
-      for (const m of t.pl) if (m !== pl && !m.sent) { const mn = this.N(t, m.x); if (mn > .5 && mn > bn + .002 && mn > second + .004) b.off.add(m); }
+      for (const m of t.pl) if (m !== pl && !m.sent) {
+        const mn = this.N(t, m.x);
+        if (mn > .5 && mn > bn + .002 && mn > second + .004) b.off.add(m);
+        // l'assistant laisse jouer les positions très serrées (moins de 40 cm) : la VAR pourra revoir
+        else if (mn > .5 && mn > bn + .002 && mn > second - .0095) (b.offV || (b.offV = [])).push({ pl: m, margin: (mn - second) * P.L, attX: m.x, attY: m.y, defX: secP ? secP.x : m.x, defY: secP ? secP.y : 0, ai: this.players.indexOf(m), di: secP ? this.players.indexOf(secP) : -1, head: this.replay.head, tick: this.tick });
+      }
     }
     this.sp_pen = this.sp?.type === 'penalty';
     this.sp = null;
@@ -1439,7 +1450,7 @@ export class Match {
     const b = this.ball;
     const d = hyp(tx - pl.x, ty - pl.y) || 1;
     let arrive = kind === 'through' ? 6 + power * 5 : 7.5 + power * 6.5;
-    let v0 = Math.sqrt(arrive * arrive + 2 * 3.2 * d);
+    let v0 = Math.sqrt(arrive * arrive + 2 * 3.2 * WX.roll * d);
     v0 = Math.min(v0, 15 + pl.A.pas * .13);
     let a = Math.atan2(ty - pl.y, tx - pl.x);
     const body = Math.abs(angDiff(pl.face, a)) > 1.8 ? 1.5 : 1;
@@ -1725,7 +1736,7 @@ export class Match {
     const b = this.ball;
     for (const pl of this.players) {
       if (pl.sent || pl.kRun) continue;
-      let max = pl.maxSpd * (.82 + .18 * Math.min(1, pl.st / .6)) * (pl.inj ? .55 : 1);
+      let max = pl.maxSpd * (.82 + .18 * Math.min(1, pl.st / .6)) * (pl.inj ? .55 : 1) * WX.run;
       if (pl.ord) max *= 1 + .07 * this._oh(pl, 'vite') + .03 * this._oh(pl, 'allez');
       if (!pl.sprint) max *= .78;
       if (b.owner === pl) {
@@ -1754,10 +1765,17 @@ export class Match {
         let dvx = pl.dvx, dvy = pl.dvy;
         const dl = hyp(dvx, dvy);
         if (dl > max) { dvx = dvx / dl * max; dvy = dvy / dl * max; }
+        // pelouse détrempée : un virage sec en pleine course et il peut glisser
+        if (WX.slip && pl.spd > 6.2 && !pl.act && pl.role !== 'G' && this.phase === 'play' && dvx * pl.vx + dvy * pl.vy < -.2 * dl * pl.spd && this.r() < .0013 * WX.slip * (1.3 - pl.A.ctl / 200)) {
+          pl.act = 'fall'; pl.actT = 0; pl.actDur = .85; pl.cd = .6;
+          const b = this.ball; if (b.owner === pl) { b.owner = null; b.vx = pl.vx * .8; b.vy = pl.vy * .8; b.vz = .2; b.last = pl; b.passTo = null; }
+          this.say(pl.name + ' glisse sur la pelouse détrempée !');
+          return;
+        }
         let ax = dvx - pl.vx, ay = dvy - pl.vy;
         const al = hyp(ax, ay);
         const boost = pl.sprint && pl.spd < 5 ? tv(pl, 'eclair', 1.35, 1) : 1;
-        const lim = (al > 0 && (dvx * pl.vx + dvy * pl.vy) < 0 ? pl.accel * 1.7 : pl.accel * boost) * DT;
+        const lim = (al > 0 && (dvx * pl.vx + dvy * pl.vy) < 0 ? pl.accel * (1.7 - WX.slip * .3) : pl.accel * boost) * DT;
         if (al > lim) { ax = ax / al * lim; ay = ay / al * lim; }
         pl.vx += ax; pl.vy += ay;
       }
@@ -1877,6 +1895,7 @@ export class Match {
   }
   _gainBall(pl, hands = false) {
     const b = this.ball;
+    if (this.varPend && pl.ti !== this.varPend.ti) this.varPend = null;
     const lk = b.lk;
     // statistiques de passe
     if (lk && lk.pl && lk.pl !== pl && (lk.type === 'pass' || lk.type === 'through' || lk.type === 'lob' || lk.type === 'cross')) {
@@ -1972,7 +1991,7 @@ export class Match {
       if (sv.will && (d < 1.35 || (passed && d < 2.2))) {
         sv.done = true; b.top = 0; b.kn = 0;
         const speed = hyp(b.vx, b.vy, b.vz);
-        const catchIt = speed < 16 + gk.A.gb * .1 && d < 1 && this.r() < .4 + gk.A.gb / 250;
+        const catchIt = speed < 16 + gk.A.gb * .1 - WX.gk * 25 && d < 1 && this.r() < .4 + gk.A.gb / 250 - WX.gk;
         gk.s.sv++; this.teams[gk.ti].st.sv++;
         if (catchIt) { this._gainBall(gk, true); this.say(gk.name + ' s\'interpose et capte le ballon.'); }
         else {
@@ -1984,11 +2003,13 @@ export class Match {
             this.say(pick(this.r, [gk.name + ' claque le ballon au-dessus de la barre !', 'Quel réflexe de ' + gk.name + ' ! Corner.', gk.name + ' détourne en corner !']));
             this.emit('save', { big: true }); this.save = null; return;
           }
-          const out = this.r() < .45;
-          const vx = t.dir * (3 + this.r() * 6);
+          // sous la pluie, le ballon glisse des gants et reste devant le but
+          const spill = WX.gk && this.r() < WX.gk * 1.1;
+          const out = !spill && this.r() < .45;
+          const vx = t.dir * (spill ? 1 + this.r() * 2 : 3 + this.r() * 6);
           const vy = (b.y >= 0 ? 1 : -1) * (out ? 6 + this.r() * 6 : 2 + this.r() * 5);
           b.vx = vx; b.vy = vy; b.vz = 1.5 + this.r() * 3; b.last = gk; b.lk = { pl: gk, type: 'save', t: this.time };
-          this.say(pick(this.r, ['Parade de ' + gk.name + ' !', 'Superbe arrêt de ' + gk.name + ' !', gk.name + ' repousse du bout des gants !']));
+          this.say(spill ? pick(this.r, ['Le ballon glisse des gants de ' + gk.name + ' !', gk.name + ' relâche le ballon sur la pelouse trempée !']) : pick(this.r, ['Parade de ' + gk.name + ' !', 'Superbe arrêt de ' + gk.name + ' !', gk.name + ' repousse du bout des gants !']));
         }
         this.emit('save', { big: speed > 22 });
         this.save = null;
@@ -2087,12 +2108,12 @@ export class Match {
     }
     if (isGk && !backpass && b.z < 2.7) {
       const speed = rel;
-      if (speed < 14 || this.r() < .5 + pl.A.gb / 200) { this._gainBall(pl, true); pl.act = 'hold'; pl.actT = 0; pl.actDur = .3; return; }
+      if (speed < 14 - WX.gk * 30 || this.r() < .5 + pl.A.gb / 200 - WX.gk) { this._gainBall(pl, true); pl.act = 'hold'; pl.actT = 0; pl.actDur = .3; return; }
       b.vx = -b.vx * .3 + this.teams[pl.ti].dir * 3; b.vy = b.vy * .3 + (this.r() - .5) * 6; b.vz = 2; b.last = pl; pl.cd = .3; this.emit('save'); return;
     }
     // contrôle au sol
     const ctl = pl.A.ctl + (tv(pl, 'aimant', 12, 0));
-    const diff = rel / (8 + ctl * .13);
+    const diff = rel * (1 + WX.slip * .1) / (8 + ctl * .13);
     if (diff > 1 && this.r() < (diff - 1) * .7) {
       const a = Math.atan2(b.vy, b.vx) + this.r.gauss() * .8;
       const s = rel * .35;
@@ -2164,8 +2185,13 @@ export class Match {
       this._stop('freekick', 1 - pl.ti, pl.x, pl.y);
       return true;
     }
+    if (b.offV && b.last && b.last.ti === pl.ti && b.last !== pl) {
+      const e = b.offV.find(x => x.pl === pl);
+      if (e) this.varPend = { ...e, ti: pl.ti, t: this.time, name: pl.name, pid: pl.id };
+    }
     if (b.last && b.last.ti !== pl.ti) b.off = null;
     if (b.last === pl) {} else if (b.off && b.last && b.last.ti === pl.ti) b.off = null;
+    if (!b.off) b.offV = null;
     return false;
   }
 
@@ -2210,7 +2236,17 @@ export class Match {
     vic.act = 'fall'; vic.actT = 0; vic.actDur = 1.1;
     const fx = b.x, fy = b.y;
     const vt = this.teams[vic.ti];
-    const inBox = Math.abs(fx - t.dir * -P.HL) < P.BOXD && Math.abs(fy) < P.BOXW / 2 && Math.sign(fx) === -t.dir;
+    const realIn = Math.abs(fx - t.dir * -P.HL) < P.BOXD && Math.abs(fy) < P.BOXW / 2 && Math.sign(fx) === -t.dir;
+    let inBox = realIn;
+    // faute au ras de la ligne de surface : l'arbitre peut se tromper, la VAR revoit (la scène d'arbitrage est remplacée par la vérification)
+    let vpen = null;
+    if (this.cfg.var !== false && this.phase === 'play' && Math.sign(fx) === -t.dir) {
+      const depth = Math.min(P.BOXD - Math.abs(fx - t.dir * -P.HL), P.BOXW / 2 - Math.abs(fy)); // > 0 dans la surface
+      if (Math.abs(depth) < 1.2) {
+        const err = this.r() < .35;
+        if (err || (realIn && this.r() < .5)) { if (err) inBox = !realIn; vpen = { kind: 'pen', inside: realIn, fx, fy, vti: vic.ti, ti: vic.ti, name: vic.name, depth, given: inBox ? 'penalty' : 'freekick', snap: this._snap(this.replay.head, 26) }; }
+      }
+    }
     // carton ?
     const gx = vt.dir * P.HL;
     const dGoal = hyp(gx - vic.x, vic.y);
@@ -2231,7 +2267,7 @@ export class Match {
       : why === 'homme' ? off.name + ' prend l\'homme sans toucher le ballon : faute.'
       : 'Faute de ' + off.name + ' sur ' + vic.name + '.');
     // scène d'arbitrage (cartons montrés par l'arbitre, contestations, échauffourées) ou sanction immédiate
-    const plan = this.phase === 'play' ? planIncident(this, off, vic, card, slide && behind) : null;
+    const plan = this.phase === 'play' && !vpen ? planIncident(this, off, vic, card, slide && behind) : null;
     if (!plan && card) { const res = this._applyCard(off, card); if (res !== 'yellow') this._sendOff(off); }
     // blessure
     if (this.r() < (slide ? (behind ? .04 : .015) : .005)) {
@@ -2242,7 +2278,8 @@ export class Match {
     this.phase = 'play';
     const after = inBox ? { type: 'penalty', ti: vic.ti, x: -t.dir * (P.HL - P.PEN), y: 0 } : { type: 'freekick', ti: vic.ti, x: clamp(fx, -P.HL + 1, P.HL - 1), y: clamp(fy, -P.HW + 1, P.HW - 1) };
     if (inBox) this.say('Penalty !', 'big');
-    if (plan) { b.vx *= .3; b.vy *= .3; startIncident(this, off, vic, plan, after); }
+    if (vpen) { b.vx = b.vy = b.vz = 0; this._startVar(vpen); }
+    else if (plan) { b.vx *= .3; b.vy *= .3; startIncident(this, off, vic, plan, after); }
     else this._stop(after.type, after.ti, after.x, after.y);
   }
   // un carton : jaune, deuxième jaune (donc rouge), rouge direct ou rouge pour geste violent
@@ -2307,6 +2344,7 @@ export class Match {
   // ---------- coups de pied arrêtés ----------
   _setPiece(type, ti, x, y) {
     const t = this.teams[ti], o = this.opp(t), b = this.ball;
+    this.varPend = null; // le jeu a été arrêté : l'action d'avant ne sera plus revue
     b.owner = null; b.hands = false; b.passTo = null; b.inNet = false; b.off = null; b.lk = null; b.top = 0; b.kn = 0; b.spin = 0;
     b.x = x; b.y = y; b.z = P.BR; b.vx = b.vy = b.vz = 0;
     this.save = null;
@@ -2475,6 +2513,10 @@ export class Match {
     for (const p of this.opp(t).pl) if (!p.sent) p.s.gc++;
     this.goalInfo = info;
     this.goals = this.goals || []; this.goals.push(info);
+    // la VAR revoit le but si l'action est partie d'une position de hors-jeu très serrée
+    const vp = this.varPend; this.varPend = null; this.varCheck = null;
+    if (this.cfg.var !== false && vp && vp.ti === t.i && !og && !this.shoot && this.time - vp.t < 9 && (this.tick - vp.tick) / 2 < 280)
+      this.varCheck = { kind: 'off', ...vp, info, snap: this._snap((vp.head + 1) % 300, 26) };
     this.whistle(1);
     this.emit('goal', info);
     const tx = t.dir * (P.HL - 3), ty = Math.sign(scorer?.y || 1) * (P.HW - 3);
@@ -2530,6 +2572,7 @@ export class Match {
     }
   }
   _afterGoal() {
+    if (this.varCheck) { const v = this.varCheck; this.varCheck = null; this._startVar(v); return; }
     if (this.cfg.replays !== false && this.replay.n > 120) { this._startReplay(); return; }
     this._kickoffAfterGoal();
   }
@@ -2561,23 +2604,22 @@ export class Match {
     R.seg = 0; R.f = 0; R.speed = R.segs[0].speed; R.cam = R.segs[0].cam; R.cut = (R.cut || 0) + 1;
     R.on = true;
     this.phase = 'replay';
-    this.rv = { ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, rx: 0, ry: 0 }, players: this.players.map(p => ({ id: p.id, p: p.p, ti: p.ti, num: p.num, role: p.role, skin: p.skin, hair: p.hair, h: p.h, sent: p.sent, name: p.name, x: 0, y: 0, z: 0, face: 0, spd: 0, act: '', actT: 0, actDir: 0, actH: 0, ctrl: false })) };
+    this.rv = this._makeRv();
     this.emit('replay');
   }
   skipReplay() { if (this.phase === 'replay') this._endReplay(); }
-  _endReplay() { this.replay.on = false; this.rv = null; this._kickoffAfterGoal(); }
-  _replayTick() {
-    const R = this.replay;
-    R.f += R.speed;
-    const sg = R.segs && R.segs[R.seg];
-    if (sg && R.f >= Math.min(sg.to, R.frames) - 1) {
-      R.seg++; const nx = R.segs[R.seg];
-      if (!nx) { this._endReplay(); return; }
-      R.f = nx.from; R.speed = nx.speed; R.cam = nx.cam; R.cut++;
-    } else if (R.f >= R.frames - 1) { this._endReplay(); return; }
-    const S = 3 + 22 * 8, a = R.buf;
-    const i0 = Math.floor(R.f), fr = R.f - i0;
-    const o0 = ((R.start + i0) % 300) * S, o1 = ((R.start + i0 + 1) % 300) * S;
+  _makeRv() {
+    return { ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, rx: 0, ry: 0 }, players: this.players.map(p => ({ id: p.id, p: p.p, ti: p.ti, num: p.num, role: p.role, skin: p.skin, hair: p.hair, h: p.h, sent: p.sent, name: p.name, x: 0, y: 0, z: 0, face: 0, spd: 0, act: '', actT: 0, actDir: 0, actH: 0, ctrl: false })) };
+  }
+  // copie de n images du ralenti finissant juste avant l'image « end » (pour revoir une action même après la célébration)
+  _snap(end, n) {
+    const R = this.replay, S = 3 + 22 * 8, out = new Float32Array(n * S);
+    n = Math.min(n, R.n);
+    for (let i = 0; i < n; i++) { const o = ((end - n + i + 600) % 300) * S; out.set(R.buf.subarray(o, o + S), i * S); }
+    return { a: out, n };
+  }
+  // interpolation entre deux images d'un tampon (ralenti, VAR)
+  _applyFrame(a, o0, o1, fr) {
     const L = (k) => a[o0 + k] + (a[o1 + k] - a[o0 + k]) * fr;
     const v = this.rv;
     const ox = v.ball.x, oy = v.ball.y;
@@ -2593,8 +2635,150 @@ export class Match {
       p.actDur = ACT_DUR[p.act] || .4;
     }
   }
+  // ---------- VAR : on rembobine jusqu'à l'instant clé, image figée, lignes tracées, décision ----------
+  _startVar(vc) {
+    this.phase = 'var'; this.varT = 0; this.var = vc; vc.res = null;
+    this.rv = this._makeRv();
+    this.replay.cut = (this.replay.cut || 0) + 1;
+    this._applyFrame(vc.snap.a, 0, 0, 0);
+    this.emit('var', { st: 'check', kind: vc.kind, name: vc.name });
+    this.say(vc.kind === 'off' ? 'Vérification VAR : possible hors-jeu de ' + vc.name + '…' : 'Vérification VAR : la faute est-elle dans la surface ?', 'big');
+  }
+  _varTick() {
+    const vc = this.var, sn = vc.snap, S = 3 + 22 * 8;
+    this.varT += DT;
+    // 1,4 s de rembobinage au ralenti jusqu'à la passe (ou la faute), puis arrêt sur image
+    const last = sn.n - 1, f = Math.min(last, this.varT / 1.4 * last), i0 = Math.floor(f), i1 = Math.min(last, i0 + 1);
+    this._applyFrame(sn.a, i0 * S, i1 * S, f - i0);
+    // image figée : attaquant et défenseur exactement à leur place au moment de la passe
+    if (vc.kind === 'off' && f >= last) { const ra = this.rv.players[vc.ai], rd = this.rv.players[vc.di]; if (ra) { ra.x = vc.attX; ra.y = vc.attY; } if (rd) { rd.x = vc.defX; rd.y = vc.defY; } }
+    if (!vc.res && this.varT > 5.2) {
+      vc.res = vc.kind === 'off' ? (vc.margin > 0 ? 'no' : 'ok') : vc.inside ? 'pen' : 'fk';
+      const cm = Math.max(1, Math.round(Math.abs(vc.margin || 0) * 100));
+      vc.cm = cm; vc.changed = vc.kind === 'pen' ? vc.given !== (vc.inside ? 'penalty' : 'freekick') : vc.res === 'no';
+      if (vc.kind === 'off') {
+        if (vc.res === 'no') { this._annulGoal(vc.info); this.say('BUT REFUSÉ ! La VAR signale un hors-jeu de ' + vc.name + ' (' + cm + ' cm).', 'big'); }
+        else this.say('BUT VALIDÉ ! ' + vc.name + ' était en jeu (' + cm + ' cm).', 'big');
+      } else this.say(vc.changed ? (vc.inside ? 'La VAR corrige : la faute était dans la surface. Penalty !' : 'La VAR corrige : la faute était hors de la surface. Coup franc.') : (vc.inside ? 'Penalty confirmé par la VAR.' : 'Coup franc confirmé par la VAR.'), 'big');
+      this.emit('var', { st: 'res', kind: vc.kind, res: vc.res, cm, changed: vc.changed, name: vc.name, ti: vc.ti });
+    }
+    if (this.varT > 7.8) this._endVar();
+  }
+  _endVar() {
+    const vc = this.var;
+    this.var = null; this.rv = null; this.replay.cut++;
+    if (vc.kind === 'off') {
+      if (vc.res === 'no') {
+        for (const pl of this.players) if (/^(celeb|hug|cheer|bow)$/.test(pl.act)) pl.act = '';
+        this.celebGroup = null; this.celebBy = null;
+        this.phase = 'setpiece'; this._setPiece('freekick', 1 - vc.ti, clamp(vc.attX, -P.HL + 1, P.HL - 1), clamp(vc.attY, -P.HW + 1, P.HW - 1));
+      } else if (this.cfg.replays !== false && this.replay.n > 120) this._startReplay();
+      else this._kickoffAfterGoal();
+      return;
+    }
+    const vt = this.teams[vc.vti], pen = vc.inside;
+    this.phase = 'setpiece';
+    this._setPiece(pen ? 'penalty' : 'freekick', vc.vti, pen ? vt.dir * (P.HL - P.PEN) : clamp(vc.fx, -P.HL + 1, P.HL - 1), pen ? 0 : clamp(vc.fy, -P.HW + 1, P.HW - 1));
+  }
+  // ---------- cérémonie du trophée : les vainqueurs montent sur le podium, le capitaine soulève la coupe ----------
+  // estrade devant la tribune principale (côté caméra) : marche avant à 35 cm, marche arrière à 70 cm
+  startCeremony(ti, spec = {}) {
+    const t = this.teams[ti], o = this.opp(t), b = this.ball;
+    const win = t.pl.filter(p => !p.sent);
+    const cap = (spec.capId != null && win.find(p => p.id === spec.capId)) || win.slice().sort((a, c) => ((c.p?.age || 25) + (c.role === 'G' ? -4 : 0)) - ((a.p?.age || 25) + (a.role === 'G' ? -4 : 0)) || c.id - a.id)[0];
+    if (spec.fresh) {
+      // cérémonie seule (titre de champion) : les joueurs partent du rond central, les adversaires du jour n'assistent pas
+      win.forEach((p, k) => { const an = k / win.length * Math.PI * 2; p.x = Math.cos(an) * (3 + (k % 3)); p.y = Math.sin(an) * (3 + (k % 3)) - 4; p.vx = p.vy = 0; p.face = an + Math.PI; });
+      for (const p of o.pl) { p.sent = true; p.x = 0; p.y = 80; }
+      if (this.refP) { this.refP.x = -40; this.refP.y = 60; }
+    }
+    const PY = CER.y, rest = win.filter(p => p !== cap).sort((a, c) => a.slot - c.slot), spots = new Map();
+    spots.set(cap, [0, PY - .55, CER.h1]);
+    const back = rest.slice(0, Math.min(6, rest.length)), front = rest.slice(back.length);
+    back.forEach((p, k) => spots.set(p, [(k - (back.length - 1) / 2) * 1.02, PY + .85, CER.h2]));
+    front.forEach((p, k) => { const side = k % 2 ? 1 : -1, n = Math.floor(k / 2) + 1; spots.set(p, [side * (.55 + n * .78), PY - .45, CER.h1]); });
+    o.pl.forEach((p, k) => { if (!p.sent) spots.set(p, [(k - 5) * 1.6 + (k % 2) * .4, PY + 11 + (k % 2) * 1.2, 0]); });
+    this.cer = { ti, t: 0, name: spec.name || 'le trophée', kind: spec.kind || 'cup', cap, spots, ready: 0, lift: 0, done: false };
+    this.phase = 'trophy'; this.celebGroup = 'jump';
+    b.owner = null; b.hands = false; b.x = 0; b.y = 0; b.z = P.BR; b.vx = b.vy = b.vz = 0;
+    for (const p of this.players) { p.act = ''; p.actT = 0; p.stun = 0; p.sprint = false; p.cf = null; p.cz = 0; }
+    this.emit('trophy', { st: 'start', ti, name: this.cer.name, team: t.name, cap: cap?.name });
+    this.say('Place à la cérémonie : ' + t.name + ' va recevoir ' + this.cer.name + ' !', 'big');
+  }
+  _trophyTick() {
+    const c = this.cer; c.t += DT;
+    let allIn = true;
+    for (const pl of this.players) {
+      if (pl.sent) continue;
+      const sp = c.spots.get(pl);
+      if (!sp) { pl.dvx = pl.dvy = 0; continue; }
+      const d = hyp(sp[0] - pl.x, sp[1] - pl.y), win = pl.ti === c.ti;
+      if (d > .12) {
+        const v = Math.min(pl.maxSpd * (win ? (d > 9 ? .95 : .62) : .32), d * 1.6 + .3);
+        pl.dvx = (sp[0] - pl.x) / d * v; pl.dvy = (sp[1] - pl.y) / d * v; pl.sprint = win && d > 9;
+        if (win && d > .6) allIn = false;
+        if (!win && pl.act !== 'walkoff') { pl.act = 'walkoff'; pl.actT = 0; pl.actDur = 99; }
+      } else { pl.dvx = pl.dvy = 0; pl.vx *= .7; pl.vy *= .7; }
+      if (pl.act) pl.actT += DT;
+    }
+    this._move();
+    // on monte sur les marches ; tout le monde regarde la tribune (les battus regardent le podium)
+    for (const pl of this.players) {
+      if (pl.sent) continue;
+      const sp = c.spots.get(pl); if (!sp) continue;
+      const onStage = Math.abs(pl.x) < CER.w / 2 && pl.y > CER.y - CER.d / 2 && pl.y < CER.y + CER.d / 2;
+      const zt = onStage ? (pl.y > CER.y + .3 ? CER.h2 : CER.h1) : 0;
+      pl.cz = (pl.cz || 0) + (zt - (pl.cz || 0)) * .25; pl.z = pl.cz; // _move remet z à 0 : on garde notre hauteur à part
+      // _move oriente les joueurs à sa façon : on garde notre propre angle, lissé
+      if (pl.cf == null) pl.cf = pl.face;
+      if (hyp(sp[0] - pl.x, sp[1] - pl.y) < .6) { const fy = pl.ti === c.ti ? -40 : CER.y; pl.cf += angDiff(pl.cf, Math.atan2(fy - pl.y, (pl.ti === c.ti ? pl.x * .2 : 0) - pl.x)) * .12; pl.face = pl.cf; }
+      else pl.cf = pl.face;
+    }
+    if (!c.ready && (allIn || c.t > 9)) {
+      c.ready = c.t;
+      // la caméra change de plan à cet instant : les retardataires prennent leur place sans qu'on le voie
+      for (const pl of this.teams[c.ti].pl) { const sp = c.spots.get(pl); if (pl.sent || !sp || hyp(sp[0] - pl.x, sp[1] - pl.y) < .6) continue; pl.x = sp[0]; pl.y = sp[1]; pl.vx = pl.vy = 0; pl.cz = pl.z = sp[2]; pl.face = pl.cf = -Math.PI / 2; }
+      this.emit('trophy', { st: 'ready' });
+    }
+    // trois secondes de silence, puis la coupe s'envole au-dessus des têtes
+    if (c.ready && !c.lift && c.t > c.ready + 2.6) {
+      c.lift = c.t;
+      for (const pl of this.teams[c.ti].pl) if (!pl.sent) { pl.act = pl === c.cap ? 'lift' : 'cheer'; pl.actT = 0; pl.actDur = 99; }
+      this.emit('trophy', { st: 'lift', ti: c.ti, name: c.name, cap: c.cap?.name, team: this.teams[c.ti].name });
+      this.say(c.cap.name + ' soulève ' + c.name + ' ! ' + this.teams[c.ti].name + ' est sur le toit !', 'big');
+    }
+    if (c.lift && c.t > c.lift + 10) this.endCeremony();
+  }
+  endCeremony() {
+    if (this.phase !== 'trophy') return;
+    this.cer.done = true; this.phase = 'end'; this.celebGroup = null;
+    this.emit('trophy', { st: 'end' });
+  }
+  _annulGoal(gi) {
+    const t = this.teams[gi.ti];
+    t.score = Math.max(0, t.score - 1);
+    const k = (this.goals || []).lastIndexOf(gi); if (k >= 0) this.goals.splice(k, 1);
+    const sc = gi.id != null && this.players.find(p => p.id === gi.id && p.ti === gi.ti); if (sc) sc.s.g = Math.max(0, sc.s.g - 1);
+    const as = gi.ast != null && this.players.find(p => p.id === gi.ast && p.ti === gi.ti); if (as) as.s.a = Math.max(0, as.s.a - 1);
+    for (const p of this.opp(t).pl) if (!p.sent && p.s.gc > 0) p.s.gc--;
+    gi.annulled = true;
+  }
+  _endReplay() { this.replay.on = false; this.rv = null; this._kickoffAfterGoal(); }
+  _replayTick() {
+    const R = this.replay;
+    R.f += R.speed;
+    const sg = R.segs && R.segs[R.seg];
+    if (sg && R.f >= Math.min(sg.to, R.frames) - 1) {
+      R.seg++; const nx = R.segs[R.seg];
+      if (!nx) { this._endReplay(); return; }
+      R.f = nx.from; R.speed = nx.speed; R.cam = nx.cam; R.cut++;
+    } else if (R.f >= R.frames - 1) { this._endReplay(); return; }
+    const S = 3 + 22 * 8;
+    const i0 = Math.floor(R.f), fr = R.f - i0;
+    this._applyFrame(R.buf, ((R.start + i0) % 300) * S, ((R.start + i0 + 1) % 300) * S, fr);
+  }
   viewState() {
-    if (this.phase === 'replay' && this.rv) return { ball: this.rv.ball, players: this.rv.players, replay: true };
+    if ((this.phase === 'replay' || this.phase === 'var') && this.rv) return { ball: this.rv.ball, players: this.rv.players, replay: true, var: this.phase === 'var' };
     return { ball: this.ball, players: this.players, replay: false };
   }
 
@@ -2793,9 +2977,19 @@ function pick(r, arr) { return arr[Math.floor(r() * arr.length)]; }
 
 // intégration du ballon libre (partagée par la prévision et la simulation)
 // top : effet vertical (> 0 balle brossée sur le dessus qui plonge, < 0 balle qui flotte et monte)
+// météo du match en cours : roulement (pluie : le ballon fuse, neige : il freine), rebond, vent (m/s)
+export const WX = { roll: 1, bx: .78, bz: .5, wx: 0, wy: 0, slip: 0, gk: 0, run: 1 };
+export function weatherParams(w, r = Math.random) {
+  const a = r() * Math.PI * 2;
+  if (w === 'pluie') { const v = 3 + r() * 5; return { kind: w, roll: .76, bx: .88, bz: .4, wx: Math.cos(a) * v, wy: Math.sin(a) * v, slip: 1, gk: .14, run: 1 }; }
+  if (w === 'neige') { const v = 1 + r() * 3; return { kind: w, roll: 1.45, bx: .62, bz: .34, wx: Math.cos(a) * v, wy: Math.sin(a) * v, slip: .5, gk: .06, run: .965 }; }
+  const v = r() * 3; return { kind: 'clair', roll: 1, bx: .78, bz: .5, wx: Math.cos(a) * v, wy: Math.sin(a) * v, slip: 0, gk: 0, run: 1 };
+}
 export function stepBall(x, y, z, vx, vy, vz, spin, h, top = 0) {
   if (z > P.BR + .002 || vz > .01) {
     vz -= G * h;
+    // le vent pousse le ballon en l'air (plus fort quand il monte haut)
+    if (WX.wx || WX.wy) { const kw = .07 * Math.min(1.6, .6 + z * .2); vx += (WX.wx - vx * .02) * kw * h; vy += (WX.wy - vy * .02) * kw * h; }
     if (top) { vz -= top * h; top *= 1 - .25 * h; }
     const sp = Math.hypot(vx, vy, vz);
     const k = 1 - .0055 * sp * h;
@@ -2808,7 +3002,7 @@ export function stepBall(x, y, z, vx, vy, vz, spin, h, top = 0) {
     x += vx * h; y += vy * h; z += vz * h;
     if (z < P.BR) {
       z = P.BR;
-      if (vz < -1.6) { vz = -vz * .5; vx *= .78; vy *= .78; spin *= .5; }
+      if (vz < -1.6) { vz = -vz * WX.bz; vx *= WX.bx; vy *= WX.bx; spin *= .5; }
       else vz = 0;
       top = 0;
     }
@@ -2816,7 +3010,7 @@ export function stepBall(x, y, z, vx, vy, vz, spin, h, top = 0) {
     z = P.BR; vz = 0;
     const sp = Math.hypot(vx, vy);
     if (sp > 0) {
-      const ns = Math.max(0, sp - (2.4 + .03 * sp) * h);
+      const ns = Math.max(0, sp - (2.4 + .03 * sp) * WX.roll * h);
       vx *= ns / sp; vy *= ns / sp;
       if (spin) { vx += -vy / (sp || 1) * spin * h * .3; vy += vx / (sp || 1) * spin * h * .3; spin *= 1 - 2 * h; }
     }

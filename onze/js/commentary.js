@@ -21,6 +21,14 @@ const mine = new Set(); // phrases du commentateur en cours (pour ne couper que 
 const L = {
   kickoff: ['Coup d\'envoi ! {t} contre {o}, c\'est parti.', 'Le ballon roule, on y va entre {t} et {o} !', 'C\'est parti ! Belle ambiance pour ce {t} contre {o}.'],
   kickoffD: ['Coup d\'envoi de ce derby ! {t} contre {o}, toute la ville retient son souffle.', 'Le tifo est magnifique, les tribunes tremblent : le derby est lancé !', 'C\'est LE match de l\'année ici : {t} contre {o}, c\'est parti !'],
+  trophyStart: ['C\'est l\'heure de la remise du trophée. Quelle soirée pour {t} !', 'Les joueurs de {t} montent sur le podium, le stade est debout.'],
+  trophyLift: ['{n} soulève {c} ! {t} entre dans l\'histoire !', 'Le capitaine {n} brandit {c} vers le ciel ! Les confettis pleuvent sur {t} !', 'Et voilà ! {c} est à {t} ! Quelle image !'],
+  varCheck: ['Attention, la VAR regarde l\'action de près…', 'On attend la vidéo : il y a peut-être un hors-jeu.', 'L\'arbitre a la main sur l\'oreillette, vérification en cours.'],
+  varPen: ['La VAR vérifie l\'endroit exact de la faute.', 'Dedans ou dehors ? La vidéo va trancher.'],
+  varNo: ['Et le but est refusé ! Hors-jeu de {n}, une histoire de centimètres.', 'Coup de théâtre : la VAR annule le but pour un hors-jeu de {n} !'],
+  varOk: ['Le but est validé ! {n} était bien en jeu.', 'Ouf ! La VAR confirme, le but compte.'],
+  varFix: ['La VAR corrige la décision de l\'arbitre !', 'Décision changée après vérification vidéo.'],
+  varSame: ['La décision est confirmée par la vidéo.'],
   kickoff2: ['Reprise de la seconde période.', 'C\'est reparti pour quarante-cinq minutes !', 'Le ballon est remis en jeu pour la deuxième mi-temps.'],
   goal: ['BUT ! {n} ! {s}', 'Et c\'est au fond ! {n} trouve le chemin des filets ! {s}', 'BUUUT ! Quelle réalisation de {n} ! {s}', '{n} ne tremble pas, et c\'est le but ! {s}', 'Le stade explose ! {n} ! {s}'],
   goalHead: ['Coup de tête de {n}, et but ! {s}', 'Une tête imparable de {n} ! {s}', '{n} s\'élève plus haut que tout le monde, but ! {s}'],
@@ -159,6 +167,17 @@ export class Commentator {
         else this.line('goal', v, 3);
         if (e.astName && !e.og) setTimeout(() => this.line('goalAst', { a: e.astName }, 1), 2600);
         this.lastShot = null;
+        break;
+      }
+      case 'trophy': {
+        if (e.st === 'start') this.line('trophyStart', { t: e.team || '' }, 3);
+        else if (e.st === 'lift') this.line('trophyLift', { n: e.cap || 'le capitaine', c: e.name || 'le trophée', t: e.team || '' }, 3);
+        break;
+      }
+      case 'var': {
+        if (e.st === 'check') this.line(e.kind === 'off' ? 'varCheck' : 'varPen', {}, 3);
+        else if (e.kind === 'off') this.line(e.res === 'no' ? 'varNo' : 'varOk', { n: e.name || 'l\'attaquant' }, 3);
+        else this.line(e.changed ? 'varFix' : 'varSame', {}, 3);
         break;
       }
       case 'shot': {

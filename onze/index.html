@@ -175,6 +175,22 @@ body:not(.inmatch) .comm{display:none}
 .kickp .kfb.g{color:#45e08a}.kickp .kfb.y{color:#ffe14d}.kickp .kfb.r{color:#ff8d8d}
 .perftip{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:min(560px,92vw);padding:8px 12px;border-radius:12px;background:rgba(8,16,24,.9);border:1px solid rgba(255,255,255,.18);font-size:14px;z-index:30}
 .perftip span{flex:1 1 220px}
+.trophybox{position:absolute;left:0;right:0;bottom:9%;text-align:center;pointer-events:none;text-shadow:0 4px 24px rgba(0,0,0,.65)}
+.trophybox.on .tr-t{animation:trIn .9s cubic-bezier(.2,1.6,.4,1) both}.trophybox.on .tr-s{animation:trIn .9s .25s both}.trophybox.on .tr-cup{animation:trIn .8s both}.trophybox.on .tr-h{animation:trIn 1s 2.5s both}
+.trophybox .tr-cup{font-size:44px}
+.trophybox .tr-t{font:900 clamp(38px,8vw,84px)/1 var(--fc);letter-spacing:.05em;background:linear-gradient(180deg,#fff6cf,#f2c14e 55%,#b07a12);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 10px rgba(0,0,0,.6))}
+.trophybox .tr-s{font:800 clamp(15px,2.6vw,22px) var(--fc);letter-spacing:.08em;text-transform:uppercase;margin-top:6px}
+.trophybox .tr-h{font-size:12px;opacity:.75;margin-top:10px}
+@keyframes trIn{0%{opacity:0;transform:scale(.6) translateY(20px)}100%{opacity:1;transform:none}}
+#hud.cer .bug,#hud.cer #radar{visibility:hidden}
+.varbox{position:absolute;left:50%;top:19%;white-space:nowrap;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 16px 8px 8px;border-radius:12px;background:rgba(10,14,28,.9);border:1px solid rgba(255,255,255,.2);box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;min-width:240px;animation:yellIn .3s ease-out}
+.varbox .vtag{font:900 20px var(--fc);letter-spacing:.06em;background:#fff;color:#0b1020;border-radius:8px;padding:6px 10px}
+.varbox .vt{font:800 18px var(--fc);letter-spacing:.04em;text-transform:uppercase}
+.varbox .vs{font-size:13px;opacity:.85}
+.varbox.no{border-color:#ff4d4d;background:linear-gradient(90deg,rgba(120,10,20,.92),rgba(10,14,28,.92))}
+.varbox.ok{border-color:#3ddc84;background:linear-gradient(90deg,rgba(10,90,50,.92),rgba(10,14,28,.92))}
+.vdots i{font-style:normal;animation:vdot 1.2s infinite}.vdots i:nth-child(2){animation-delay:.2s}.vdots i:nth-child(3){animation-delay:.4s}
+@keyframes vdot{0%,100%{opacity:.2}50%{opacity:1}}
 .yell{position:absolute;left:50%;top:17%;transform:translateX(-50%);font:700 15px var(--fs,system-ui);padding:4px 12px;border-radius:999px;background:rgba(10,18,26,.72);border:1px solid rgba(255,255,255,.18);pointer-events:none;white-space:nowrap}
 .yell.on{animation:yellIn .25s ease-out}
 @keyframes yellIn{from{opacity:0;transform:translate(-50%,6px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
@@ -387,6 +403,8 @@ table.pad{width:100%;border-collapse:collapse}table.pad th{font:700 11px var(--f
     <div class="kickp" id="kickp" hidden><div class="kt" id="kT"></div><div class="kball" id="kBall"><i id="kDot"></i></div><div class="ke" id="kE"></div><div class="kpow"><i id="kPow"></i><b class="kz"></b></div><div class="kfb" id="kFb"></div></div>
     <div class="kflash" id="kflash" hidden></div>
     <div class="yell" id="yell" hidden></div>
+    <div class="varbox" id="varBox" hidden></div>
+    <div class="trophybox" id="trophyBox" hidden></div>
     <div class="perftip" id="perfTip" hidden></div>
     <button class="pausebtn" id="pauseBtn" aria-label="Pause">II</button>
     <div id="shout" hidden></div>

@@ -161,10 +161,16 @@ export async function startMatch(cfg, ctx) {
   cfg.brawls = cfg.brawls ?? S.brawls ?? 1;
   input.padSwap = !!S.padSwap;
   cfg.replays = cfg.replays ?? S.replays;
+  cfg.var = cfg.var ?? S.var !== false;
+  cfg.weather = cfg.weather || pickWeather(); // le moteur en a besoin : la météo change le jeu
   const m = new Match(cfg);
+  { const w = m.wx, v = Math.hypot(w.wx, w.wy) * 3.6;
+    const msg = w.kind === 'pluie' ? '🌧 Pelouse détrempée : le ballon fuse, glisse des gants, et on peut glisser dans les virages.' : w.kind === 'neige' ? '❄ Neige : ballon orange, la pelouse freine les passes et les courses.' : '';
+    const wind = v >= 18 ? ` Vent ${Math.round(v)} km/h : les ballons aériens dérivent.` : '';
+    if (msg || wind) setTimeout(() => toast((msg + wind).trim(), 4200), 2600); }
   input.setPlayers(cfg.devs || m.users.map((_, i) => i === 0 ? 'auto' : ['kbR', 'pad1', 'pad2', 'pad3'][i - 1]));
   const r = await getRenderer();
-  const wx = cfg.weather || pickWeather();
+  const wx = cfg.weather;
   r.setWeather(wx); audio.setWeather(wx); audio.setDerby(!!cfg.derby); r.setMatch(m); r.setCamera(camFor(m));
   $('#boot').hidden = true;
   G = { m, r, ctx, cfg, paused: false, overlay: false, subT: 0, sayT: 0, t: 0, ended: false };
@@ -187,7 +193,11 @@ export async function startMatch(cfg, ctx) {
   $('#hB').innerHTML = hb(t0, 0); $('#aB').innerHTML = hb(t1, 1);
   hudCache = {};
   audio.ambience(true);
-  if (!isTouch() && !S.seen) { showHint('Flèches : bouger · S passe · D tir · W profondeur · A centre · E sprint · F geste · Q changer · Échap pause', 7000); S.seen = true; saveSettings(); }
+  // un clic ou une touche sur l'image passe la cérémonie
+  if (!$('#stage').dataset.tapb) { $('#stage').dataset.tapb = 1; $('#stage').addEventListener('pointerdown', () => { if (G && G.m.phase === 'trophy') G.stageTap = true; }); }
+  if (cfg.ceremony) { m.startCeremony(cfg.ceremony.ti ?? 0, { ...cfg.ceremony, fresh: true }); G.cerDone = true; $('#hud').classList.add('cer'); }
+  else $('#hud').classList.remove('cer');
+  if (cfg.ceremony) {} else if (!isTouch() && !S.seen) { showHint('Flèches : bouger · S passe · D tir · W profondeur · A centre · E sprint · F geste · Q changer · Échap pause', 7000); S.seen = true; saveSettings(); }
   else if (isTouch() && !S.seen) { showHint('Joystick à gauche, actions à droite. Maintiens pour doser la puissance.', 6000); S.seen = true; saveSettings(); }
 }
 // ---------- consignes du coach : boutons, touches 1 à 8, micro (touche H) ----------
@@ -339,6 +349,7 @@ function tick(dt) {
   if (running) {
     const sts = input.pollAll();
     if (m.phase === 'replay') { if (input.anyTap()) m.skipReplay(); input.clearTaps(); }
+    else if (m.phase === 'trophy') { if ((input.anyTap() || G.stageTap) && m.cer.t > 1.5) m.endCeremony(); input.clearTaps(); G.stageTap = false; }
     else if (m.phase === 'incident') { refCheck(m); if (!G.overlay && input.anyTap() && m.inc && !m.inc.quick) m.skipIncident(); input.clearTaps(); }
     else if (!PLAY_PH.has(m.phase)) input.clearTaps();
     sts.forEach((st, k) => m.setInput(st, k));
@@ -349,8 +360,13 @@ function tick(dt) {
     G.subT += dt; if (G.subT > 4) { G.subT = 0; m.aiSubs(); benchEntries(m); }
     for (const e of m.events) onEvent(e);
     m.events.length = 0;
+    // finale gagnée : le capitaine monte sur le podium avant le bilan
+    if (m.phase === 'end' && !G.overlay && G.cfg.trophy && !G.cerDone) {
+      G.cerDone = true; const w = m.result().winner, tr = G.cfg.trophy;
+      if (w >= 0 && (!tr.sides || tr.sides.includes(w))) m.startCeremony(w, tr);
+    }
     if (m.phase === 'half' && !G.overlay) halfTime();
-    else if (m.phase === 'end' && !G.overlay) fullTime();
+    else if (m.phase === 'end' && !G.overlay) { if (G.ctx.kind === 'ceremony') { const ctx = G.ctx; G.overlay = true; setTimeout(() => { endMatchView(); ctx.onEnd?.(); }, 0); } else fullTime(); }
   }
   G.r.render(running || G.cine ? dt : 0);
   m.camYaw = G.r.camYaw;
@@ -480,6 +496,30 @@ function onEvent(e) {
       clearTimeout(f._t); f._t = setTimeout(() => { f.hidden = true; }, 1400);
       break;
     }
+    case 'trophy': {
+      const el = $('#trophyBox'); if (!el) break;
+      if (e.st === 'lift') {
+        el.innerHTML = `<div class="tr-cup">🏆</div><div class="tr-t">${G.m.cer?.kind === 'league' ? 'CHAMPIONS !' : 'VAINQUEURS !'}</div><div class="tr-s">${esc(e.team || '')} · ${esc(e.name || '')}</div><div class="tr-h">${isTouch() ? 'Touche pour continuer' : 'Une touche pour continuer'}</div>`;
+        el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+      } else if (e.st === 'end') el.hidden = true;
+      break;
+    }
+    case 'var': {
+      const el = $('#varBox'); if (!el) break;
+      if (e.st === 'check') {
+        el.className = 'varbox';
+        el.innerHTML = `<b class="vtag">VAR</b><div><div class="vt">Vérification en cours</div><div class="vs">${e.kind === 'off' ? 'Possible hors-jeu de ' + esc(e.name || '') : 'Faute dans la surface ?'}<span class="vdots"><i>.</i><i>.</i><i>.</i></span></div></div>`;
+      } else {
+        const good = e.kind === 'off' ? e.res === 'ok' : !e.changed;
+        el.className = 'varbox ' + (e.kind === 'off' ? (e.res === 'no' ? 'no' : 'ok') : 'ok');
+        const t = e.kind === 'off' ? (e.res === 'no' ? 'BUT REFUSÉ' : 'BUT VALIDÉ') : e.res === 'pen' ? 'PENALTY' : 'COUP FRANC';
+        const sub = e.kind === 'off' ? (e.res === 'no' ? `Hors-jeu de ${esc(e.name || '')} · ${e.cm} cm` : `En jeu · ${e.cm} cm`) : (e.changed ? 'Décision corrigée' : 'Décision confirmée');
+        el.innerHTML = `<b class="vtag">VAR</b><div><div class="vt">${t}</div><div class="vs">${sub}</div></div>`;
+        void good;
+      }
+      el.hidden = false;
+      break;
+    }
     case 'kickfb': {
       // frappe chronométrée : retour immédiat
       const f = $('#kflash'); f.textContent = e.txt; f.className = 'kflash ' + (e.q === 'parfait' ? 'g' : e.q === 'bien' ? 'y' : 'r'); f.hidden = false;
@@ -508,16 +548,23 @@ const LBL = {
 const BTN_IDS = { shoot: 'bShoot', pass: 'bPass', through: 'bThrough', lob: 'bLob', sprint: 'bSprint', skill: 'bSkill' };
 function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $('#' + id).textContent = v; } }
 // panneau des coups francs directs et des penaltys : effet, puissance, sang-froid
+// vent ressenti par le tireur : flèche relative à la direction du but (↑ dans le dos, ↓ de face, ← → de côté)
+function windTxt(m, aim) {
+  const w = m.wx; if (!w) return '';
+  const v = Math.hypot(w.wx, w.wy); if (v < 1.5) return '';
+  let rel = Math.atan2(w.wy, w.wx) - aim; rel = ((rel % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return ' · vent ' + '↑↖←↙↓↘→↗'[Math.round(rel / (Math.PI / 4)) % 8] + ' ' + Math.round(v * 3.6) + ' km/h';
+}
 function kickPanel(m) {
   const el = $('#kickp'), sp = m.sp, kk = sp?.kk;
   const on = kk && (m.phase === 'setpiece' || m.phase === 'shootout') && m.userOf(sp.taker) && kk.st !== 'done' && !(m.phase === 'setpiece' && !sp.ready);
   // le mini-terrain cacherait l'anneau autour du ballon
-  const hideRadar = !!(kk && kk.st !== 'done' && (m.phase === 'setpiece' || m.phase === 'shootout'));
+  const hideRadar = m.phase === 'var' || m.phase === 'trophy' || !!(kk && kk.st !== 'done' && (m.phase === 'setpiece' || m.phase === 'shootout'));
   if (hudCache.kRad !== hideRadar) { hudCache.kRad = hideRadar; $('#radar').style.visibility = hideRadar ? 'hidden' : ''; }
   if (!on) { if (!el.hidden) el.hidden = true; return; }
   el.hidden = false;
   const fk = kk.kind === 'fk';
-  const title = fk ? 'Coup franc · ' + Math.round(Math.hypot(kk.gx - sp.x, sp.y)) + ' m' : 'Penalty';
+  const title = (fk ? 'Coup franc · ' + Math.round(Math.hypot(kk.gx - sp.x, sp.y)) + ' m' : 'Penalty') + (fk ? windTxt(m, Math.atan2(-sp.y, kk.gx - sp.x)) : '');
   if (el._t !== title) { el._t = title; $('#kT').textContent = title; }
   $('#kBall').hidden = !fk;
   if (fk) { const R = $('#kBall').clientWidth * .36; $('#kDot').style.transform = `translate(${(kk.cx * R).toFixed(1)}px, ${(-kk.cy * R).toFixed(1)}px)`; }
@@ -560,6 +607,7 @@ function hud(dt) {
     else if (!tg.cw.hidden) tg.cw.hidden = true;
   });
   kickPanel(m);
+  { const vb = $('#varBox'); if (vb && !vb.hidden && m.phase !== 'var') vb.hidden = true; }
   // indications de coups de pied arrêtés
   let hint = '';
   const tku = m.phase === 'setpiece' && m.sp && m.sp.ready ? m.userOf(m.sp.taker) : null;

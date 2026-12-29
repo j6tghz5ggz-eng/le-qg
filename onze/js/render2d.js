@@ -122,6 +122,13 @@ export class Renderer2D {
         g.fillText(p.num, x, y - r * 1.9);
       }
     }
+    // VAR : lignes de hors-jeu ou point de la faute
+    const vc = m.phase === 'var' && m.varT > 1.6 ? m.var : null;
+    if (vc) {
+      g.lineWidth = Math.max(2, .12 * scale);
+      if (vc.kind === 'off') for (const [x, c] of [[vc.defX, '#3ab6ff'], [vc.attX, '#ff3a3a']]) { g.strokeStyle = c; g.beginPath(); g.moveTo(sx(x), sy(P.HW)); g.lineTo(sx(x), sy(-P.HW)); g.stroke(); }
+      else { g.strokeStyle = '#ff3a3a'; g.beginPath(); g.arc(sx(vc.fx), sy(vc.fy), .6 * scale, 0, Math.PI * 2); g.stroke(); }
+    }
     // l'arbitre (en noir) et son carton
     const rf = m.refP;
     if (rf && !V.replay) {

@@ -339,6 +339,19 @@ export class Audio {
         break;
       case 'bounce': if (e.v > 2.2) this.bounce(e.v); break;
       case 'yell': this.yell(e.txt); break;
+      case 'trophy':
+        if (!crowd) break;
+        if (e.st === 'start') this.applause(5, .22);
+        else if (e.st === 'ready') this.ooh();
+        else if (e.st === 'lift') { this._stopSong(); this.roar(1.3, 6); this.applause(8, .3); setTimeout(() => this.chant(), 2600); }
+        break;
+      case 'var':
+        if (!crowd) break;
+        if (e.st === 'check') { this._stopSong(); this.ooh(); break; }
+        // but refusé : le camp lésé siffle, l'autre exulte ; but validé : on refait la fête
+        if (e.kind === 'off') { const mine = e.ti === H; if (e.res === 'no') { if (mine) { this.groan(2); this.whistles(2.2, .8); } else { this.roar(1, 3); this.applause(2.5, .2); } } else if (mine) this.roar(1.1, 4); else this.groan(1.4); }
+        else if (e.changed) { if (e.ti === H) (e.res === 'pen' ? this.roar(1, 3) : this.whistles(1.8, .7)); else (e.res === 'pen' ? this.whistles(1.8, .7) : this.applause(2, .18)); }
+        break;
       case 'goal':
         this.net();
         if (e.so) { this.roar(.8, 2); break; }

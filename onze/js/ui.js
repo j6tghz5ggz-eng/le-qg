@@ -107,6 +107,7 @@ function settingsScreen() {
        <div><div class="mut sm">Échauffourées après les fautes</div>${seg('brawls', [[0, 'Jamais'], [1, 'Parfois'], [2, 'Souvent']], S.brawls ?? 1)}</div>
        <div><div class="mut sm">Répondre à l'arbitre quand ton joueur est sanctionné</div>${seg('refTalk', [['1', 'Oui'], ['0', 'Non']], S.refTalk !== false ? '1' : '0')}</div>
        <div><div class="mut sm">Ralentis après les buts</div>${seg('replays', [['1', 'Oui'], ['0', 'Non']], S.replays ? '1' : '0')}</div>
+       <div><div class="mut sm">VAR (hors-jeu serrés, fautes au bord de la surface)</div>${seg('var', [['1', 'Oui'], ['0', 'Non']], S.var !== false ? '1' : '0')}</div>
       </div></div>
     <div class="card"><h3>Mi-temps</h3>
       <div class="col">
@@ -140,7 +141,7 @@ function settingsScreen() {
     home,
     gfx: v => setS('gfx', v), quality: v => setS('quality', v), amb: v => setS('amb', v), meteo: v => setS('meteo', v), cam: v => setS('cam', v),
     diff: v => setS('diff', +v), half: v => setS('half', +v), assist: v => setS('assist', +v),
-    autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), scenes: v => setS('scenes', v === '1'), brawls: v => setS('brawls', +v), refTalk: v => setS('refTalk', v === '1'), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', +v), replays: v => setS('replays', v === '1'),
+    autoSwitch: v => setS('autoSwitch', v === '1'), ref: v => setS('ref', +v), scenes: v => setS('scenes', v === '1'), brawls: v => setS('brawls', +v), refTalk: v => setS('refTalk', v === '1'), padSwap: v => setS('padSwap', v === '1'), chase: v => setS('chase', +v), replays: v => setS('replays', v === '1'), var: v => setS('var', v === '1'),
     touch: v => setS('touch', v), sound: v => { setS('sound', v === '1'); audio.setOn(S.sound); },
     shouts: v => setS('shouts', v), coachVoice: v => setS('coachVoice', v === '1'), comm: v => setS('comm', v === '1'),
     locker: v => setS('locker', v), htTalk: v => setS('htTalk', +v),
