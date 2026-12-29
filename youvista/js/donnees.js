@@ -44,6 +44,9 @@ function ilYa(t) {
 }
 
 const T = {
+  don: '<path d="M12 20C5 15.5 3.5 12 3.5 9a4.3 4.3 0 0 1 8.5-1.2A4.3 4.3 0 0 1 20.5 9c0 3-1.5 6.5-8.5 11z"/>', supercom: '<path d="M4 4.5h16V17h-8.5L7 21v-4H4z"/><path d="m12 7 1.2 2.5 2.7.3-2 1.900.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.900 2.7-.3z" fill="currentColor" stroke="none"/>',
+  pub: '<path d="M4 10v4h3l9 4.5v-13L7 10zM19 9.5a4 4 0 0 1 0 5M8 14.5l1 5h2.5l-1-4"/>', club: '<path d="m12 3.5 2.6 5.4 5.900.8-4.3 4.100 1 5.900-5.2-2.800-5.2 2.800 1-5.900-4.3-4.100 5.900-.8z"/>', boutique: '<path d="M5 8h14l1 12H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/>',
+  contrat: '<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M8.5 7.5V5h7v2.5M3 12.5h18M12 11.5v2.5"/>', stats: '<path d="M4 20h16M7 16.5v-5M12 16.5V5M17 16.5V9" stroke-width="2.2"/>', cadeau: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5a4.3 4.3 0 1 0 0 7M7 11h6M7 13.5h5"/>', cadenas: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   play: '<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>', pause: '<path d="M7.5 5.5v13M16.5 5.5v13" stroke-width="4"/>',
   suivant: '<path d="M5 5v14l10-7z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.4"/>',
   son: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
@@ -60,10 +63,10 @@ const T = {
   points: '<g fill="currentColor" stroke="none"><circle cx="12" cy="5.5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/></g>',
   cloche: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"/>', clocheoui: '<path d="M7 16.5V11a5 5 0 0 1 10 0v5.5l1.5 1.5h-13zM10 20.5h4" fill="currentColor"/><path d="M3 9.5a8 8 0 0 1 2.5-5M21 9.5a8 8 0 0 0-2.5-5"/>', clochenon: '<path d="M6 16.5V11c0-1 .3-2 .7-2.800M9 5.7A6 6 0 0 1 18 11v4M16 18H4.5L6 16.5M10 20.5h4M4 3.5l16 17"/>',
   bas: '<path d="m6 9.5 6 6 6-6"/>', droite: '<path d="m9.5 6 6 6-6 6"/>', gauche: '<path d="m14.5 6-6 6 6 6"/>', plus: '<path d="M12 4.5v15M4.5 12h15"/>', creer: '<rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="m15.5 11 5.5-3v8l-5.5-3M9.2 9.5v5M6.7 12h5"/>',
-  reglages: '<circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.600 2 1.2 2.5-.9 1.7 3-2 1.7v2.800l2 1.7-1.7 3-2.5-.9-2 1.2-.5 2.600h-3.4l-.5-2.600-2-1.2-2.5.9-1.7-3 2-1.7v-2.800l-2-1.7 1.7-3 2.5.9 2-1.2z"/>',
+  reglages: '<circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.6 2 1.2 2.5-.9 1.7 3-2 1.7v2.800l2 1.7-1.7 3-2.5-.9-2 1.2-.5 2.6h-3.4l-.5-2.6-2-1.2-2.5.9-1.7-3 2-1.7v-2.800l-2-1.7 1.7-3 2.5.9 2-1.2z"/>',
   non: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>', coche: '<path d="m5 12.5 5 5L19.5 7"/>', crayon: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', tri: '<path d="M4 7h16M4 12h11M4 17h6"/>',
   com: '<path d="M4 5h16v11.5h-8.5L7 20.5v-4H4z"/>', boucle: '<path d="M17 3.5 20 6.5l-3 3M20 6.5H7a3 3 0 0 0-3 3V12M7 20.5l-3-3 3-3M4 17.5h13a3 3 0 0 0 3-3V12"/>', hasard: '<path d="M4 7h3.5l9 10H20M4 17h3.5l2.5-2.800M13.5 9.800 16.5 7H20M17.5 4 20.5 7l-3 3M17.5 14l3 3-3 3"/>',
   lien: '<path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7L12 17"/>', envoi: '<path d="M12 16V4.5M7 9l5-5 5 5M4.5 19.5h15" stroke-width="2.2"/>', clavier: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14.5h8"/>',
-  vitesse: '<path d="M5 18a9 9 0 1 1 14 0M12 14l4-5"/>', lueur: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.4 1.4M18.4 5.600 17 7M7 17l-1.4 1.4"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>', epingle: '<path d="M9 4h6l-.7 6 2.7 3H7l2.7-3zM12 13v7"/>', haut: '<path d="m6 14.5 6-6 6 6"/>', recharger: '<path d="M19.5 5v5h-5M19 10a7.5 7.5 0 1 0 .5 4"/>',
+  vitesse: '<path d="M5 18a9 9 0 1 1 14 0M12 14l4-5"/>', lueur: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>', epingle: '<path d="M9 4h6l-.7 6 2.7 3H7l2.7-3zM12 13v7"/>', haut: '<path d="m6 14.5 6-6 6 6"/>', recharger: '<path d="M19.5 5v5h-5M19 10a7.5 7.5 0 1 0 .5 4"/>',
 };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${T[n]}</svg>`;

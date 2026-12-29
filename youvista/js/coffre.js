@@ -5,7 +5,7 @@ const Coffre = (() => {
   const faire = async (mode, f) => { const d = await ouvrir(); return new Promise((ok, non) => { const t = d.transaction("videos", mode), r = f(t.objectStore("videos")); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => non(t.error || new Error("échec")); }); };
   const montrer = f => {
     const a = video(f.id), src = a && a.src || (f.blob ? URL.createObjectURL(f.blob) : f.lien && !f.embed ? f.lien : "");
-    const v = { id: f.id, titre: f.titre, texte: f.texte, cat: f.cat, duree: f.duree, flash: f.flash, le: f.le, img: f.img, embed: f.embed, lien: f.lien, taille: f.blob ? f.blob.size : 0, chaine: "moi", mots: plat(f.titre), src };
+    const v = { id: f.id, titre: f.titre, texte: f.texte, cat: f.cat, duree: f.duree, flash: f.flash, le: f.le, img: f.img, embed: f.embed, lien: f.lien, taille: f.blob ? f.blob.size : 0, chaine: f.chaine && Object.hasOwn(CHAINES, f.chaine) ? f.chaine : "moi", mots: plat(f.titre), src };
     if (a) Object.assign(a, v); else VIDEOS.unshift(v); return v;
   };
   return {

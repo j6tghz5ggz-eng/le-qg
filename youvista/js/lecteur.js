@@ -34,7 +34,7 @@ function creerLecteur(v, o) {
   const q = s => $(s, L), vid = q("video"), temps = q(".temps"), vol = q(".volume"), fin = q(".fin"), regl = q(".reglages");
   const arret = new AbortController(), on = (el, ev, f) => el.addEventListener(ev, f, { signal: arret.signal });
   const pinceau = lueur.getContext("2d"), chapitres = [...(v.texte || "").matchAll(/^((?:\d+:)?\d{1,2}:\d{2})\s+(.+)$/gm)].map(m => ({ t: secondes(m[1]), nom: m[2] }));
-  let cache, compte, dernier = 0, vue = false, boucle, tape = 0, attente, appui, rapide = false, restant = false, force = false, veille, vapercu, tst, mini = false, vitesse = 1;
+  let cache, compte, dernier = 0, vue = false, boucle, tape = 0, attente, appui, rapide = false, restant = false, force = false, veille, vapercu, tst, mini = false, vitesse = 1, avantT = 0, somme = 0;
   let debut = o.debut || M.reprise(v.id);
   const total = () => isFinite(vid.duration) && vid.duration || v.duree || 1;
   const nomme = (s, n) => { const b = q(s); b.setAttribute("aria-label", n); };
@@ -121,8 +121,9 @@ function creerLecteur(v, o) {
   on(vid, "loadeddata", eclairer); on(vid, "seeked", eclairer); on(vid, "progress", majTemps);
   on(vid, "waiting", () => L.classList.add("attend")); for (const x of ["playing", "canplay", "error"]) on(vid, x, () => L.classList.remove("attend"));
   on(vid, "play", () => { L.classList.add("lancee"); annuler(); if (!vue) { vue = true; M.vue(v.id); if (o.surVue) o.surVue(); } clearInterval(boucle); boucle = setInterval(eclairer, matchMedia("(prefers-reduced-motion:reduce)").matches ? 4000 : 160); majLire(); });
-  on(vid, "pause", () => { clearInterval(boucle); if (vue) M.position(v.id, vid.currentTime); majLire(); });
-  on(vid, "timeupdate", () => { majTemps(); if (vue && Math.abs(vid.currentTime - dernier) > 2) { dernier = vid.currentTime; M.position(v.id, dernier); } });
+  on(vid, "pause", () => { compter(); clearInterval(boucle); if (vue) M.position(v.id, vid.currentTime); majLire(); });
+  const compter = () => { if (somme > 0) M.temps(v.id, somme); somme = 0; };
+  on(vid, "timeupdate", () => { majTemps(); const n = performance.now(); if (!vid.paused) somme += Math.min(1, (n - avantT) / 1000); avantT = n; if (somme > 2) compter(); if (vue && Math.abs(vid.currentTime - dernier) > 2) { dernier = vid.currentTime; M.position(v.id, dernier); } });
   on(vid, "error", () => { q(".panne").hidden = false; });
   on(vid, "ended", () => {
     M.position(v.id, total()); majLire(); const s = o.suite(); let n = 5;
@@ -151,5 +152,5 @@ function creerLecteur(v, o) {
     mini(x) { mini = x; fermerRegl(); annuler(); L.classList.toggle("mini", x); },
     // Déplacer une vidéo dans la page la met en pause : on la relance.
     poser(ou, avant) { const joue = !vid.paused; if (avant) ou.append(lueur); ou.append(L); if (joue) jouer(); },
-    fermer() { if (vue && !vid.ended) M.position(v.id, vid.currentTime); arret.abort(); clearInterval(boucle); clearInterval(compte); clearInterval(tst); clearTimeout(cache); clearTimeout(attente); clearTimeout(appui); if (veille) clearTimeout(veille.t); vid.pause(); vid.removeAttribute("src"); vid.load(); if (vapercu) vapercu.removeAttribute("src"); L.remove(); lueur.remove(); } };
+    fermer() { compter(); if (vue && !vid.ended) M.position(v.id, vid.currentTime); arret.abort(); clearInterval(boucle); clearInterval(compte); clearInterval(tst); clearTimeout(cache); clearTimeout(attente); clearTimeout(appui); if (veille) clearTimeout(veille.t); vid.pause(); vid.removeAttribute("src"); vid.load(); if (vapercu) vapercu.removeAttribute("src"); L.remove(); lueur.remove(); } };
 }
