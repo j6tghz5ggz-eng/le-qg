@@ -1,6 +1,6 @@
 // Ce que chaque page affiche.
 // Les pages personnelles, dans le menu de gauche sur ordinateur et dans « Vous » sur téléphone.
-const LIENS_VOUS = [["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["studio/stats", "stats", "Statistiques"], ["studio/paliers", "cadeau", "Monétisation"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]];
+const LIENS_VOUS = [["historique", "histo", "Historique"], ["playlists", "liste", "Playlists"], ["studio", "creer", "Vos vidéos"], ["studio/stats", "stats", "Statistiques"], ["studio/paliers", "cadeau", "Monétisation"], ["studio/simulation", "simul", "Simulation"], ["l/tard", "tard", "À regarder plus tard"], ["l/aimees", "aime", "Vidéos « J'aime »"]];
 let route = { nom: "", id: "", p: new URLSearchParams() }, filtre = "Tous", triChaine = "recent", filtreSuite = "Tous", filtresOuverts = false;
 const vids = ids => ids.map(video).filter(Boolean);
 const longues = () => VIDEOS.filter(v => !v.flash), flashs = () => VIDEOS.filter(v => v.flash);
