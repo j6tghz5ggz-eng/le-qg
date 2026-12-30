@@ -33,8 +33,17 @@ const Reseau = (() => {
     for (const p of PALIERS) if (r[p.id] && typeof r[p.id] === "object") { const x = o[p.id] = {}; for (const [k, d] of Object.entries(p.base)) { const v = r[p.id][k]; x[k] = Array.isArray(d) ? (Array.isArray(v) ? v : []).slice(0, 30).map(y => ({ id: txt(y.id, 40).replace(/\W/g, ""), nom: txt(y.nom, 80), prix: num(y.prix), lien: lienSur(y.lien) })).filter(y => y.lien) : k === "lien" ? v ? lienSur(v) : "" : k === "montants" ? txt(v, 40).replace(/[^\d,. ]/g, "") || d : typeof v === typeof d ? typeof v === "string" ? v.slice(0, 500) : v : d; } }
     return o;
   }
+  // Posts et playlists publiques voyagent avec le profil, dans la limite de sa taille.
+  function pubSur(t) {
+    let r; try { r = objet(JSON.parse(t)); } catch { r = {}; } const L = x => Array.isArray(x) ? x.filter(y => y && typeof y === "object") : [], ids = x => (Array.isArray(x) ? x : []).filter(i => typeof i === "string" && /^[a-z0-9-]{2,40}$/.test(i));
+    return { posts: L(r.posts).slice(0, 20).filter(p => /^[a-z]{12}$/.test(p.id) && typeof p.t === "string").map(p => ({ id: p.id, t: txt(p.t, 800), v: ids([p.v])[0] || "", s: (Array.isArray(p.s) ? p.s : []).slice(0, 4).map(x => txt(x, 65)).filter(Boolean), le: Math.min(num(p.le), Date.now()) })), listes: L(r.listes).slice(0, 10).filter(l => /^[a-z0-9]{6,30}$/.test(l.id)).map(l => ({ id: l.id, nom: txt(l.nom, 150) || "Playlist", v: ids(l.v).slice(0, 50) })) };
+  }
+  function revTexte() {
+    const { posts: _, listes: __, ...r } = M.e.revenus, posts = [...M.e.posts], listes = M.e.listes.filter(l => l.pub).slice(0, 10).map(l => ({ id: l.id, nom: l.nom, v: l.v.slice(0, 50) })); let t;
+    while ((t = JSON.stringify({ ...r, ...(posts.length ? { posts } : {}), ...(listes.length ? { listes } : {}) })).length > 11500 && (posts.length || listes.length)) (posts.length > 1 || !listes.length ? posts : listes).pop(); return t;
+  }
   function profil(u, p) {
-    if (!bonU(u) || !p || estMoi(u)) return; const x = { nom: txt(p.nom, 50) || "Compte", at: txt(p.at, 30).replace(/[^a-z0-9]/g, "") || "compte", texte: txt(p.texte, 1000), teinte: num(p.teinte), rev: revSur(p.rev || "{}"), moi: true, reseau: true };
+    if (!bonU(u) || !p || estMoi(u)) return; const x = { nom: txt(p.nom, 50) || "Compte", at: txt(p.at, 30).replace(/[^a-z0-9]/g, "") || "compte", texte: txt(p.texte, 1000), teinte: num(p.teinte), rev: { ...revSur(p.rev || "{}"), ...pubSur(p.rev || "{}") }, moi: true, reseau: true };
     Object.defineProperty(CHAINES, u, { enumerable: true, configurable: true, value: x });
   }
   function poser(id, f, vis) {
@@ -61,7 +70,7 @@ const Reseau = (() => {
   }
   const lien = async i => { if (!bonId(i)) return null; try { const f = await lire("liens/" + i); if (f && !Object.hasOwn(CHAINES, f.uid)) profil(f.uid, await lire("profils/" + f.uid)); return f && poser(i, f, f.prog ? "public" : "lien"); } catch { return null; } };
   async function signales() { const l = objet(await lire("signalements").catch(() => null)); M.e.signalements = Object.entries(l).map(([id, x]) => ({ id: id.replace(/[^\w-]/g, ""), v: txt(x.v, 40), motif: txt(x.motif, 100), le: num(x.le) })).sort((a, b) => b.le - a.le); }
-  function nouveautes() { const d = M.e.vuLe || Date.now(); for (const v of VIDEOS) if (v.reseau && v.le > d && M.e.abos.includes(v.chaine) && M.e.cloches[v.chaine] !== "aucune" && listee(v)) M.notifier(`${CHAINES[v.chaine].nom} a mis en ligne : ${v.titre}`, v.id); M.e.vuLe = Date.now(); }
+  function nouveautes() { const d = M.e.vuLe || Date.now(); for (const v of VIDEOS) if (v.reseau && v.le > d && M.e.abos.includes(v.chaine) && M.e.cloches[v.chaine] !== "aucune" && listee(v)) M.notifier(`${CHAINES[v.chaine].nom} a mis en ligne : ${v.titre}`, v.id); for (const c of M.e.abos) if (CHAINES[c] && CHAINES[c].reseau && M.e.cloches[c] !== "aucune") for (const p of postsDe(c)) if (p.le > d) M.notifier(`${CHAINES[c].nom} a publié : ${p.t.slice(0, 80)}`, p.id); M.e.vuLe = Date.now(); }
   function rafraichir() {
     menus(); if (boite.open || $(".ecrire.actif") || pop) return;
     if (route.nom === "v" && $(".detail")) { const v = video(route.id); if (!v) return; majAbo(v.chaine); majAvis(v.id); const b = $(".nb-vues"); if (b) b.textContent = vues_(v); $(".suite-l").innerHTML = suiteHtml(v); rendreComs(); } else if (route.nom !== "flash" || !$(".defile")) refaire();
@@ -127,7 +136,7 @@ const Reseau = (() => {
   function syncComs(id) {
     if (!connecte() || !N.photo[id] || sienne(id)) return; const a = N.photo[id], b = aPlat(id), u = uid(), c = {};
     for (const [i, x] of b.m) { const y = a.m.get(i); if (!y) { c[`coms/${id}/${i}`] = { uid: u, t: x.t, le: MAINTENANT, ...(x.parent ? { parent: x.parent } : {}) }; c[`prive/${u}/coms/${i}`] = id; } else if (y.t !== x.t) { c[`coms/${id}/${i}/t`] = x.t; c[`coms/${id}/${i}/mod`] = true; } }
-    for (const [i, x] of a.m) if (!b.m.has(i) && (x.par === u || estMoi(video(id).chaine))) { c[`coms/${id}/${i}`] = null; if (x.par === u) c[`prive/${u}/coms/${i}`] = null; } if (a.epin !== b.epin) c["epingles/" + id] = b.epin || null;
+    for (const [i, x] of a.m) if (!b.m.has(i) && (x.par === u || estMoi((video(id) || {}).chaine))) { c[`coms/${id}/${i}`] = null; if (x.par === u) c[`prive/${u}/coms/${i}`] = null; } if (a.epin !== b.epin) c["epingles/" + id] = b.epin || null;
     N.photo[id] = b; if (Object.keys(c).length) ecrire(c).catch(e => { rate(e); lireComs(id, true); });
   }
   const compterComs = async ids => { await Promise.all(ids.filter(i => actif && !sienne(i) && !N.luLe[i]).map(async i => { try { N.nbComs[i] = Object.keys(objet(await lire("coms/" + i, { shallow: true }))).length; } catch {} })); };
@@ -145,12 +154,12 @@ const Reseau = (() => {
   async function supprimer(id) { const v = video(id); await ecrire(effacement(id)); VIDEOS.splice(VIDEOS.indexOf(v), 1); }
 
   // Réglages du compte : historique, playlists, profil, revenus, et le site pour le patron.
-  const PUBLIC = ["services", "pubs", "avant", "premium", "commission"], siteTexte = () => JSON.stringify(Object.fromEntries(PUBLIC.map(k => [k, k === "pubs" ? { ...patron().pubs, l: patron().pubs.l.map(({ vues, clics, ...x }) => x) } : patron()[k]]))), profTexte = () => JSON.stringify([M.e.profil, M.e.revenus]);
+  const PUBLIC = ["services", "pubs", "avant", "premium", "commission", "retires"], siteTexte = () => JSON.stringify(Object.fromEntries(PUBLIC.map(k => [k, k === "pubs" ? { ...patron().pubs, l: patron().pubs.l.map(({ vues, clics, ...x }) => x) } : patron()[k]]))), profTexte = () => JSON.stringify([M.e.profil, revTexte()]);
   let maj = num(Number(localStorage.getItem("youvista-maj"))), minuteur, sitePhoto = "", profPhoto = profTexte(), etatPhoto = "";
   async function sauver(fin) {
     if (!connecte() || !N.pret || M.e.actif !== uid()) return; const u = uid(), c = {}, { profil: _, revenus: __, ...etat } = M.perso(), t = JSON.stringify({ ...etat, histo: etat.histo.slice(0, 200), vuLe: M.e.vuLe, maj }), pt = profTexte();
     if (t !== etatPhoto && t.length < 4e5) c[`prive/${u}/etat`] = t;
-    if (pt !== profPhoto) { const p = M.e.profil, vieux = p.at, at = slug(p.nom) === vieux.replace(/\d+$/, "") || slug(p.nom) === vieux ? vieux : await pseudoLibre(p.nom, u); p.at = at; for (const [k, v] of Object.entries({ nom: p.nom, texte: p.texte, teinte: num(p.teinte), at, rev: JSON.stringify(M.e.revenus) })) c[`profils/${u}/${k}`] = v; if (at !== vieux) { c["pseudos/" + at] = u; c["pseudos/" + vieux] = null; } }
+    if (pt !== profPhoto) { const p = M.e.profil, vieux = p.at, at = slug(p.nom) === vieux.replace(/\d+$/, "") || slug(p.nom) === vieux ? vieux : await pseudoLibre(p.nom, u); p.at = at; for (const [k, v] of Object.entries({ nom: p.nom, texte: p.texte, teinte: num(p.teinte), at, rev: revTexte() })) c[`profils/${u}/${k}`] = v; if (at !== vieux) { c["pseudos/" + at] = u; c["pseudos/" + vieux] = null; } }
     let st = ""; if (estPatron()) { st = siteTexte(); if (st !== sitePhoto) c.site = st; c[`prive/${u}/patron`] = JSON.stringify({ caisse: patron().caisse, objectif: patron().objectif, ouvert: !!patron().ouvert }); }
     if (!Object.keys(c).length) return; await ecrire(c, fin); etatPhoto = t; profPhoto = profTexte(); if (c.site) sitePhoto = st;
   }

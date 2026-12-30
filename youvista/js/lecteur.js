@@ -127,7 +127,7 @@ function creerLecteur(v, o) {
   on(vid, "play", () => { L.classList.add("lancee"); annuler(); if (!vue) { vue = true; M.vue(v.id); if (o.surVue) o.surVue(); } clearInterval(boucle); boucle = setInterval(eclairer, matchMedia("(prefers-reduced-motion:reduce)").matches ? 4000 : 160); majLire(); });
   on(vid, "pause", () => { compter(); clearInterval(boucle); if (vue) M.position(v.id, vid.currentTime); majLire(); });
   const compter = () => { if (somme > 0) M.temps(v.id, somme); somme = 0; };
-  on(vid, "timeupdate", () => { majTemps(); const n = performance.now(); if (!vid.paused) somme += Math.min(1, (n - avantT) / 1000); avantT = n; if (somme > 2) compter(); if (vue && Math.abs(vid.currentTime - dernier) > 2) { dernier = vid.currentTime; M.position(v.id, dernier); } });
+  on(vid, "timeupdate", () => { majTemps(); if (o.surTemps) o.surTemps(vid.currentTime); const n = performance.now(); if (!vid.paused) somme += Math.min(1, (n - avantT) / 1000); avantT = n; if (somme > 2) compter(); if (vue && Math.abs(vid.currentTime - dernier) > 2) { dernier = vid.currentTime; M.position(v.id, dernier); } });
   on(vid, "error", () => { q(".panne").hidden = false; });
   on(vid, "ended", () => {
     M.position(v.id, total()); majLire(); const s = o.suite(); let n = 5;
