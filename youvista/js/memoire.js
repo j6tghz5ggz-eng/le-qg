@@ -1,6 +1,6 @@
 // Tout ce que YouVista retient. Pour l'instant c'est gardé sur l'appareil ; l'étape 4 le reliera aux comptes.
 const Memoire = (() => {
-  const CLE = "youvista";
+  const CLE = SIMU ? "youvista-simulation" : "youvista";
   const vide = { theme: "sombre", etroit: false, auto: true, volume: 1, muet: false, lueur: true, soustitres: false, flashAuto: false, apercus: true, avis: {}, abos: [], cloches: {}, histo: [], pauseHisto: false, cherches: [], tard: [], listes: [], com: {}, vuesN: {}, masquees: [], chainesMasquees: [], notifs: [], accueilli: false, profil: { nom: "Moi", texte: "", teinte: 270 }, avisCom: {}, revenus: {}, paliersVus: [], actif: "moi", sacs: {}, jours: {}, joursAbo: {}, patron: {}, posts: [], pauseMin: 0, coucher: "", signalements: [], vuLe: 0 };
   // Ces données changent avec le compte sélectionné ; le reste est commun à l'appareil.
   const PERSO = ["avis", "abos", "cloches", "histo", "pauseHisto", "cherches", "tard", "listes", "masquees", "chainesMasquees", "notifs", "accueilli", "profil", "avisCom", "revenus", "paliersVus", "posts"];
@@ -9,7 +9,7 @@ const Memoire = (() => {
     const lu = JSON.parse(localStorage.getItem(CLE));
     if (lu && typeof lu === "object") for (const k in vide) if (lu[k] !== null && typeof lu[k] === typeof vide[k] && Array.isArray(lu[k]) === Array.isArray(vide[k])) e[k] = lu[k];
   } catch {}
-  const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(e)); } catch {} dispatchEvent(new Event("memoire")); };
+  const garder = () => { if (SIMU && Horloge.efface) return; try { localStorage.setItem(CLE, JSON.stringify(e)); } catch {} dispatchEvent(new Event("memoire")); };
   const bascule = (t, v) => { const i = t.indexOf(v); i < 0 ? t.unshift(v) : t.splice(i, 1); garder(); return i < 0; };
   if (e.actif !== "moi" && !e.sacs.moi) e.actif = "moi";
   const comptes = () => [...new Set(["moi", ...Object.keys(e.sacs), e.actif])], sac = c => c === e.actif ? e : e.sacs[c] || vide;
@@ -50,6 +50,6 @@ const Memoire = (() => {
 })();
 const M = Memoire;
 const slug = n => plat(n).replace(/[^a-z0-9]/g, "") || "moi";
-function declarer(c) { if (!Object.hasOwn(CHAINES, c)) Object.defineProperty(CHAINES, c, { enumerable: true, configurable: true, get: () => { const p = M.sac(c).profil; return { nom: p.nom, at: p.at || slug(p.nom), texte: p.texte, teinte: Number(p.teinte) || 0, moi: true }; } }); }
+function declarer(c) { if (!Object.hasOwn(CHAINES, c)) Object.defineProperty(CHAINES, c, { enumerable: true, configurable: true, get: () => { const p = M.sac(c).profil; return { nom: p.nom, at: p.at || slug(p.nom), texte: p.texte, teinte: Number(p.teinte) || 0, logo: p.logo || p.logoM || "", banniere: p.banniere || p.banniereM || "", moi: true }; } }); }
 M.comptes().forEach(declarer);
 const estMoi = c => c === M.e.actif, moi = () => CHAINES[M.e.actif];

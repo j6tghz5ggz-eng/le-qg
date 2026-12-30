@@ -6,7 +6,7 @@ const PATRON = {
   pubs: { actif: false, prix: 25, l: [] }, avant: { actif: false, prix: 10, v: "", qui: "" }, premium: { actif: false, prix: 3, lien: "" }, retires: [],
 };
 function patron() { const p = M.e.patron; for (const k of Object.keys(PATRON)) if (p[k] === undefined) p[k] = structuredClone(PATRON[k]); return p; }
-const estPatron = () => Reseau.actif ? Reseau.estPatron() : M.e.actif === "moi";
+const estPatron = () => SIMU ? false : Reseau.actif ? Reseau.estPatron() : M.e.actif === "moi";
 // Le lien n'apparaît dans les menus qu'après avoir ouvert une première fois l'adresse #/patron : un visiteur ne le voit pas.
 const patronVisible = () => estPatron() && M.e.patron.ouvert === true;
 const lienSur = t => { try { const u = new URL(String(t).trim()); return u.protocol === "https:" ? u.href : ""; } catch { return ""; } };

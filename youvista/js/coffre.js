@@ -1,7 +1,7 @@
 // Les vidéos ajoutées par l'utilisateur. Les fichiers vont dans la base du navigateur ; un lien ne prend aucune place.
 const Coffre = (() => {
   let db;
-  const ouvrir = () => db ? Promise.resolve(db) : new Promise((ok, non) => { const r = indexedDB.open("youvista", 1); r.onupgradeneeded = () => r.result.createObjectStore("videos", { keyPath: "id" }); r.onsuccess = () => ok(db = r.result); r.onerror = () => non(r.error); });
+  const ouvrir = () => db ? Promise.resolve(db) : new Promise((ok, non) => { const r = indexedDB.open(SIMU ? "youvista-simulation" : "youvista", 1); r.onupgradeneeded = () => r.result.createObjectStore("videos", { keyPath: "id" }); r.onsuccess = () => ok(db = r.result); r.onerror = () => non(r.error); });
   const faire = async (mode, f) => { const d = await ouvrir(); return new Promise((ok, non) => { const t = d.transaction("videos", mode), r = f(t.objectStore("videos")); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => non(t.error || new Error("échec")); }); };
   const montrer = f => {
     const a = video(f.id), src = a && a.src || (f.blob ? URL.createObjectURL(f.blob) : f.lien && !f.embed ? f.lien : "");
@@ -11,7 +11,7 @@ const Coffre = (() => {
   // Les fichiers lourds vont dans le disque privé du site quand le navigateur le permet, sinon dans la base.
   // Efface les restes d'un envoi interrompu depuis plus d'un jour.
   const menage = async l => { try { const d = await dossier(), noms = new Set(l.map(f => f.fichier)); for await (const [n, h] of d.entries()) if (!noms.has(n) && Date.now() - (await h.getFile()).lastModified > 864e5) await jeterFichier(n); } catch {} };
-  const dossier = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("videos", { create: true });
+  const dossier = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(SIMU ? "videos-simulation" : "videos", { create: true });
   const lireFichier = async n => (await (await dossier()).getFileHandle(n)).getFile(), jeterFichier = async n => { try { await (await dossier()).removeEntry(n); } catch {} };
   const fichierNeuf = async nom => { try { const h = await (await dossier()).getFileHandle(nom, { create: true }); if (!h.createWritable) { await jeterFichier(nom); return null; } return { nom, flux: await h.createWritable() }; } catch { return null; } };
   const pret = async f => { if (f.fichier && !f.blob) try { f.blob = await lireFichier(f.fichier); } catch {} return f; };

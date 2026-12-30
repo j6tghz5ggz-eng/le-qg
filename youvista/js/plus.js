@@ -20,7 +20,7 @@ const carteP = (p, c, seul) => {
 function majPost(id) { const x = trouverPost(id); if (x) $$(`[data-post="${x.p.id}"]`).forEach(e => { e.outerHTML = carteP(x.p, x.c, route.nom === "post"); }); }
 const fluxPosts = l => l.length ? `<div class="posts">${l.map(({ p, c }) => carteP(p, c)).join("")}</div>` : "";
 function boitePost(id) {
-  if (Reseau.exige("publier")) return; const x = id && trouverPost(id), p = x ? x.p : { t: "", v: "", s: [] }, miennes = VIDEOS.filter(v => estMoi(v.chaine) && regardable(v) && visDe(v) === "public");
+  if (Reseau.exige("publier") || exigeChaine(() => boitePost(id))) return; const x = id && trouverPost(id), p = x ? x.p : { t: "", v: "", s: [] }, miennes = VIDEOS.filter(v => estMoi(v.chaine) && regardable(v) && visDe(v) === "public");
   ouvrir(x ? "Modifier le post" : "Créer un post", `<form class="post-f" data-id="${x ? p.id : ""}"><label class="champ-t"><span>Votre message<b data-compte="po-t"></b></span><textarea id="po-t" rows="5" maxlength="800" placeholder="Partagez une nouvelle, une question, une idée...">${esc(p.t)}</textarea></label>
     ${x ? "" : `<div class="po-sond" hidden><h3>Sondage</h3>${[1, 2, 3, 4].map(i => `<label class="champ-t"><span>Choix ${i}${i > 2 ? " (facultatif)" : ""}</span><input name="choix" maxlength="65"></label>`).join("")}</div><button type="button" class="gris" data-a="post-sondage" aria-pressed="false">${ico("stats")}Ajouter un sondage</button>`}
     ${miennes.length ? `<label class="champ-t"><span>Joindre une de vos vidéos</span><select id="po-v"><option value="">Aucune</option>${miennes.map(v => `<option value="${v.id}"${v.id === p.v ? " selected" : ""}>${esc(v.titre)}</option>`).join("")}</select></label>` : ""}
@@ -88,7 +88,7 @@ const pageTemps = () => {
 let assis = 0, couche = "";
 const lectureEnCours = () => { if (document.hidden) return null; const x = lecteur && lecteur.vid || $$(".f-page video").find(v => !v.paused); return x && !x.paused ? x : $(".f-embed iframe,.lecteur iframe"); };
 function veiller(pas = 15) {
-  const x = lectureEnCours(); if (!x) return; assis += pas; const pause = () => { if (x.pause) x.pause(); }, d = new Date(), h = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; if (boite.open) return;
+  const x = !SIMU && lectureEnCours(); if (!x) return; assis += pas; const pause = () => { if (x.pause) x.pause(); }, d = new Date(), h = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; if (boite.open) return;
   const rappel = (i, t, p) => { pause(); ouvrir(t, `<div class="rappel">${ico(i)}<p class="b-texte">${p}</p></div><div class="boutons fin-b"><a class="texte-b" href="#/temps">Réglages</a><button class="bleu" data-a="fermer">D'accord</button></div>`, "petite"); };
   if (M.e.coucher && h === M.e.coucher && couche !== M.jour()) { couche = M.jour(); return rappel("theme", "Il est l'heure de dormir", "La vidéo vous attendra demain, là où vous l'avez laissée."); }
   if (M.e.pauseMin && assis >= M.e.pauseMin * 60) { assis = 0; rappel("tard", "Une petite pause ?", `Vous regardez des vidéos depuis ${enClair(M.e.pauseMin * 60)}.`); }

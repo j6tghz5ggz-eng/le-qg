@@ -1,6 +1,6 @@
 // Les comptes en ligne et tout ce qui est partagé : profils, vidéos par lien, vues, abonnés, « j'aime », commentaires.
 const Reseau = (() => {
-  const S = SERVEUR, actif = !!S.cle, CLE = "youvista-compte", MAINTENANT = { ".sv": "timestamp" }, plus = n => ({ ".sv": { increment: n } });
+  const S = SERVEUR, actif = !!S.cle && !SIMU, CLE = "youvista-compte", MAINTENANT = { ".sv": "timestamp" }, plus = n => ({ ".sv": { increment: n } });
   const N = { vues: {}, nbAbos: {}, nbAimes: {}, coms: {}, photo: {}, luLe: {}, nbComs: {}, patron: "", pret: false };
   let s = null; try { s = JSON.parse(localStorage.getItem(CLE)); } catch {}
   const connecte = () => actif && !!s, uid = () => s && s.uid, erreur = (code, m) => Object.assign(new Error(m || code), { code });
@@ -33,6 +33,11 @@ const Reseau = (() => {
     for (const p of PALIERS) if (r[p.id] && typeof r[p.id] === "object") { const x = o[p.id] = {}; for (const [k, d] of Object.entries(p.base)) { const v = r[p.id][k]; x[k] = Array.isArray(d) ? (Array.isArray(v) ? v : []).slice(0, 30).map(y => ({ id: txt(y.id, 40).replace(/\W/g, ""), nom: txt(y.nom, 80), prix: num(y.prix), lien: lienSur(y.lien) })).filter(y => y.lien) : k === "lien" ? v ? lienSur(v) : "" : k === "montants" ? txt(v, 40).replace(/[^\d,. ]/g, "") || d : typeof v === typeof d ? typeof v === "string" ? v.slice(0, 500) : v : d; } }
     return o;
   }
+  // Le logo et la bannière voyagent aussi dans le profil, en version légère.
+  const photoSur = (t, n) => typeof t === "string" && t.length <= n && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(t) ? t : "";
+  function photosDe(t) { let r; try { r = objet(JSON.parse(t)); } catch { r = {}; } return { logoM: photoSur(r.logo, 3400), banniereM: photoSur(r.ban, 3900) }; }
+  // Garde la grande image de cet appareil si c'est toujours la même.
+  function profilDe(p) { const x = photosDe(p.rev || "{}"), a = M.e.profil; return { nom: txt(p.nom, 50), texte: txt(p.texte, 1000), teinte: num(p.teinte), at: txt(p.at, 30), cree: true, ...x, logo: x.logoM && x.logoM === a.logoM ? a.logo : x.logoM, banniere: x.banniereM && x.banniereM === a.banniereM ? a.banniere : x.banniereM }; }
   // Posts et playlists publiques voyagent avec le profil, dans la limite de sa taille.
   function pubSur(t) {
     let r; try { r = objet(JSON.parse(t)); } catch { r = {}; } const L = x => Array.isArray(x) ? x.filter(y => y && typeof y === "object") : [], ids = x => (Array.isArray(x) ? x : []).filter(i => typeof i === "string" && /^[a-z0-9-]{2,40}$/.test(i));
@@ -40,10 +45,10 @@ const Reseau = (() => {
   }
   function revTexte() {
     const { posts: _, listes: __, ...r } = M.e.revenus, posts = [...M.e.posts], listes = M.e.listes.filter(l => l.pub).slice(0, 10).map(l => ({ id: l.id, nom: l.nom, v: l.v.slice(0, 50) })); let t;
-    while ((t = JSON.stringify({ ...r, ...(posts.length ? { posts } : {}), ...(listes.length ? { listes } : {}) })).length > 11500 && (posts.length || listes.length)) (posts.length > 1 || !listes.length ? posts : listes).pop(); return t;
+    const { logoM, banniereM } = M.e.profil; while ((t = JSON.stringify({ ...r, ...(logoM ? { logo: logoM } : {}), ...(banniereM ? { ban: banniereM } : {}), ...(posts.length ? { posts } : {}), ...(listes.length ? { listes } : {}) })).length > 11500 && (posts.length || listes.length)) (posts.length > 1 || !listes.length ? posts : listes).pop(); return t;
   }
   function profil(u, p) {
-    if (!bonU(u) || !p || estMoi(u)) return; const x = { nom: txt(p.nom, 50) || "Compte", at: txt(p.at, 30).replace(/[^a-z0-9]/g, "") || "compte", texte: txt(p.texte, 1000), teinte: num(p.teinte), rev: { ...revSur(p.rev || "{}"), ...pubSur(p.rev || "{}") }, moi: true, reseau: true };
+    if (!bonU(u) || !p || estMoi(u)) return; const x = { nom: txt(p.nom, 50) || "Compte", at: txt(p.at, 30).replace(/[^a-z0-9]/g, "") || "compte", texte: txt(p.texte, 1000), teinte: num(p.teinte), rev: { ...revSur(p.rev || "{}"), ...pubSur(p.rev || "{}") }, ...(z => ({ logo: z.logoM, banniere: z.banniereM }))(photosDe(p.rev || "{}")), moi: true, reseau: true };
     Object.defineProperty(CHAINES, u, { enumerable: true, configurable: true, value: x });
   }
   function poser(id, f, vis) {
@@ -57,7 +62,7 @@ const Reseau = (() => {
   async function charger() {
     const quand = Date.now(), moiU = uid(), [vids, progs, profs, vuesN, abosN, aimesN, site, chef, pubs, mien] = await Promise.all([lire("videos", { orderBy: '"le"', limitToLast: 300 }), lire("programmes"), lire("profils"), lire("vues"), lire("nbAbos"), lire("nbAimes"), lire("site"), lire("patron/uid"), lire("pubs"), moiU ? lire("prive/" + moiU) : null]);
     N.vues = objet(vuesN); N.nbAbos = objet(abosN); N.nbAimes = objet(aimesN); N.patron = typeof chef === "string" ? chef : "";
-    for (const [u, p] of Object.entries(objet(profs))) profil(u, p); const lui = moiU && uid() === moiU && objet(profs)[moiU]; if (lui && profTexte() === profPhoto) { M.e.profil = { nom: txt(lui.nom, 50), texte: txt(lui.texte, 1000), teinte: num(lui.teinte), at: txt(lui.at, 30) }; M.e.revenus = revSur(lui.rev || "{}"); profPhoto = profTexte(); } const vus = new Set();
+    for (const [u, p] of Object.entries(objet(profs))) profil(u, p); const lui = moiU && uid() === moiU && objet(profs)[moiU]; if (lui && profTexte() === profPhoto) { M.e.profil = profilDe(lui); M.e.revenus = revSur(lui.rev || "{}"); profPhoto = profTexte(); } const vus = new Set();
     for (const [i, f] of Object.entries(objet(vids))) if (poser(i, f, "public")) vus.add(i);
     const p = objet(mien), autres = new Set([...Object.entries(objet(progs)).filter(([, t]) => t <= Date.now()).map(([i]) => i), ...Object.keys(objet(p.liens))]);
     await Promise.all([...autres].map(i => lien(i).then(v => { if (v) vus.add(i); })));
@@ -90,10 +95,10 @@ const Reseau = (() => {
     try { await creerProfil(nom, garde && garde.profil); } catch (e) { s = null; retenir(); throw e; } if (garde) { for (const k of ["histo", "tard", "listes", "cherches"]) M.e[k] = garde[k]; M.garder(); await Coffre.reprendre("moi", uid()); }
     N.pret = true; await charger();
   }
-  async function creerProfil(nom, p = {}) { const u = uid(), at = await pseudoLibre(nom, u), x = { nom, texte: p.texte || "", teinte: num(p.teinte) }; await ecrire({ ["pseudos/" + at]: u, ["profils/" + u]: { ...x, at, rev: "{}", le: MAINTENANT } }); delete CHAINES[u]; M.changer(u, { ...x, at }); declarer(u); profPhoto = profTexte(); }
+  async function creerProfil(nom, p = {}) { const u = uid(), at = await pseudoLibre(nom, u), x = { nom, texte: p.texte || "", teinte: num(p.teinte) }, ph = Object.fromEntries(["logo", "logoM", "banniere", "banniereM"].filter(k => p[k]).map(k => [k, p[k]])); await ecrire({ ["pseudos/" + at]: u, ["profils/" + u]: { ...x, at, rev: "{}", le: MAINTENANT } }); delete CHAINES[u]; M.changer(u, { ...x, ...ph, cree: true, at }); declarer(u); profPhoto = ph.logoM || ph.banniereM ? "" : profTexte(); }
   async function entrer(mail, mdp) {
     ouvrirSession(await auth("signInWithPassword", { email: mail, password: mdp, returnSecureToken: true }), mail); const u = uid();
-    try { const p = await lire("profils/" + u); if (!p) await creerProfil(mail.split("@")[0].slice(0, 30)); else { delete CHAINES[u]; M.changer(u, { nom: txt(p.nom, 50), texte: txt(p.texte, 1000), teinte: num(p.teinte), at: txt(p.at, 30) }); M.e.revenus = revSur(p.rev || "{}"); declarer(u); profPhoto = profTexte(); } N.pret = false; maj = 0; await charger(); } catch (e) { s = null; retenir(); if (M.e.actif === u) M.changer("moi"); throw e; }
+    try { const p = await lire("profils/" + u); if (!p) await creerProfil(mail.split("@")[0].slice(0, 30)); else { delete CHAINES[u]; M.changer(u, profilDe(p)); M.e.revenus = revSur(p.rev || "{}"); declarer(u); profPhoto = profTexte(); } N.pret = false; maj = 0; await charger(); } catch (e) { s = null; retenir(); if (M.e.actif === u) M.changer("moi"); throw e; }
   }
   const oubli = mail => auth("sendOobCode", { requestType: "PASSWORD_RESET", email: mail });
   function quitter(m) { const u = uid(); s = null; retenir(); clearTimeout(minuteur); if (M.e.actif === u) { M.changer("moi"); delete M.e.sacs[u]; } for (let i = VIDEOS.length; i--;) if (VIDEOS[i].reseau && VIDEOS[i].chaine === u && !listee(VIDEOS[i])) VIDEOS.splice(i, 1); M.e.signalements = []; for (const k of ["caisse", "ouvert", "objectif"]) delete M.e.patron[k]; N.coms = {}; M.garder(); fermerLecteur(); clic = true; afficher(true); dire(m || "Vous êtes déconnecté"); charger().then(rafraichir).catch(() => {}); }

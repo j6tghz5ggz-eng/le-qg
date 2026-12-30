@@ -1,3 +1,12 @@
+// Dans la simulation, tout le site suit une horloge à part, que l'on peut accélérer. Le vrai site garde l'heure normale.
+const SIMU = new URLSearchParams(location.search).has("simulation");
+const Horloge = SIMU ? (() => {
+  const D = Date, CLE = "youvista-horloge"; let h = { t: D.now(), v: 600 }, reel = D.now(), dort = false, efface = false;
+  try { const x = JSON.parse(localStorage.getItem(CLE)); if (x && x.t > 0) { h = { t: x.t, v: [0, 60, 600, 3600].includes(x.v) ? x.v : 600 }; if (h.v) h.t += Math.min(6048e5, Math.max(0, reel - x.reel || 0)); } } catch {}
+  const t = () => h.t + (D.now() - reel) * (dort ? Math.min(1, h.v) : h.v), caler = () => { h.t = t(); reel = D.now(); }, garder = () => { caler(); if (!efface) try { localStorage.setItem(CLE, JSON.stringify({ ...h, reel })); } catch {} };
+  globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(t()); } static now() { return t(); } };
+  return { t, garder, get v() { return h.v; }, get efface() { return efface; }, regler(v) { caler(); h.v = v; garder(); }, sauter(n) { h.t += n; }, dormir(o) { caler(); dort = o; }, oublier() { efface = true; localStorage.removeItem(CLE); } };
+})() : null;
 // Vidéos de démonstration, en attendant celles des membres.
 const CHAINES = {
   large:  { nom: "Grand Large", at: "grandlarge", image: "mer", texte: "Des paysages calmes à regarder, ou à laisser tourner en fond." },
@@ -69,10 +78,24 @@ const T = {
   non: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>', coche: '<path d="m5 12.5 5 5L19.5 7"/>', crayon: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', tri: '<path d="M4 7h16M4 12h11M4 17h6"/>',
   com: '<path d="M4 5h16v11.5h-8.5L7 20.5v-4H4z"/>', boucle: '<path d="M17 3.5 20 6.5l-3 3M20 6.5H7a3 3 0 0 0-3 3V12M7 20.5l-3-3 3-3M4 17.5h13a3 3 0 0 0 3-3V12"/>', hasard: '<path d="M4 7h3.5l9 10H20M4 17h3.5l2.5-2.800M13.5 9.800 16.5 7H20M17.5 4 20.5 7l-3 3M17.5 14l3 3-3 3"/>',
   post: '<path d="M4 5h16v14H4zM8 9.500h8M8 14h5"/>', micro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>', explorer: '<circle cx="12" cy="12" r="9"/><path d="m15.800 8.200-2.300 5.300-5.300 2.300 2.300-5.300z"/>', clip: '<circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="m8.200 8 11.300 9M8.200 16 19.500 7"/>', tendance: '<path d="M3.500 17 9.500 11l4 4 7-8M15 7h5.500v5.500"/>', bas2: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
+  simulation: '<path d="M9 3h6M10.200 3v6.200L4.900 18.300A1.800 1.800 0 0 0 6.500 21h11a1.800 1.800 0 0 0 1.600-2.700L13.800 9.200V3M7.300 15h9.400"/>',
   coeurv: '<path d="M12 20.5S3.5 15.6 3.5 9.2A4.7 4.7 0 0 1 12 6.4 4.7 4.7 0 0 1 20.5 9.2c0 6.4-8.5 11.3-8.5 11.3z"/>',
   coeur: '<path d="M12 20.5S3.5 15.6 3.5 9.2A4.7 4.7 0 0 1 12 6.4A4.7 4.7 0 0 1 20.5 9.2c0 6.4-8.5 11.3-8.5 11.3z" fill="currentColor"/>',
   st: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M10.5 10.3a2 2 0 1 0 0 3.4M17.5 10.3a2 2 0 1 0 0 3.4"/>',
   lien: '<path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7L12 17"/>', envoi: '<path d="M12 16V4.5M7 9l5-5 5 5M4.5 19.5h15" stroke-width="2.2"/>', clavier: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14.5h8"/>',
   vitesse: '<path d="M5 18a9 9 0 1 1 14 0M12 14l4-5"/>', lueur: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>', epingle: '<path d="M9 4h6l-.7 6 2.7 3H7l2.7-3zM12 13v7"/>', haut: '<path d="m6 14.5 6-6 6 6"/>', recharger: '<path d="M19.5 5v5h-5M19 10a7.5 7.5 0 1 0 .5 4"/>',
 };
-const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${T[n]}</svg>`;
+// Quand on est dans un endroit, son icône est pleine.
+const VIDE_ = 'fill="var(--fond)" stroke="none"', TRAIT_ = 'stroke="var(--fond)" stroke-width="2"', PLEINES = {
+  abos: `<rect x="3" y="9" width="18" height="11" rx="2" fill="currentColor"/><path d="M5.5 5.5h13M8 2.5h8" stroke-width="2.2"/><path d="M10.200 11.500v6l5-3z" ${VIDE_}/>`,
+  explorer: `<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m15.800 8.200-2.300 5.300-5.300 2.300 2.300-5.300z" ${VIDE_}/>`,
+  histo: `<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M12 7v5.500l3.500 2" ${TRAIT_}/>`, tard: `<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M12 7v5.500l3.500 2" ${TRAIT_}/>`,
+  cadeau: `<circle cx="12" cy="12" r="9.500" fill="currentColor"/><path d="M15.500 8.500a4.300 4.300 0 1 0 0 7M7 11h6M7 13.500h5" ${TRAIT_}/>`,
+  vous: `<circle cx="12" cy="12" r="9.500" fill="currentColor"/><circle cx="12" cy="10" r="3" ${VIDE_}/><path d="M6.500 18.500c1-3 3-4 5.500-4s4.500 1 5.500 4" ${TRAIT_}/>`,
+  creer: `<rect x="3" y="6" width="12.500" height="12" rx="2.500" fill="currentColor"/><path d="m15.500 11 5.500-3v8l-5.500-3" fill="currentColor"/><path d="M9.200 9.500v5M6.700 12h5" ${TRAIT_}/>`,
+  stats: T.stats.replace('"2.2"', '"4"'), liste: '<path d="M4 6h16M4 12h9M4 18h9" stroke-width="3"/><path d="M16 12v7l5-3.500z" fill="currentColor"/>',
+  simulation: '<path d="M9 3h6" stroke-width="2.600"/><path d="M10.200 3v6.200L4.900 18.300A1.800 1.800 0 0 0 6.500 21h11a1.800 1.800 0 0 0 1.600-2.700L13.800 9.200V3z" fill="currentColor"/>',
+  contrat: `<path d="M8.500 7.500V5h7v2.500"/><rect x="3" y="7.500" width="18" height="12" rx="2" fill="currentColor"/><path d="M3 12.500h18" ${TRAIT_}/>`,
+};
+for (const n of ["accueil", "flash", "aime", "club", "patron"]) PLEINES[n] = T[n].replace("/>", ' fill="currentColor"/>');
+const ico = (n, plein) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${plein && PLEINES[n] || T[n]}</svg>`;

@@ -7,7 +7,7 @@ function creerLecteur(v, o) {
     M.vue(v.id); return { v, el: L, lueur, embed: true, options: o, temps: () => 0, aller() {}, mini() {}, fermer() { L.remove(); lueur.remove(); } };
   }
   L.innerHTML = `
-  <video src="${esc(v.src)}"${v.img ? ` poster="${esc(v.img)}"` : ""} playsinline preload="auto"></video>
+  <video src="${esc(v.src)}"${v.img ? ` poster="${esc(v.img)}"` : ""} playsinline preload="auto"${v.filtre ? ` style="filter:${v.filtre}"` : ""}></video>
   <button class="gros" data-l="lire" aria-label="Lire">${ico("play")}</button>
   <div class="rond-attente" aria-hidden="true"></div><div class="bulle" aria-hidden="true"></div><div class="etiquette" aria-hidden="true"></div>
   <div class="saut" aria-hidden="true"></div><button class="activer" data-l="muet" hidden>${ico("muet")}Appuyez pour activer le son</button>
