@@ -14,7 +14,7 @@ function ouvrirMenu(b, contenu, k = "") {
   const voile = document.createElement("div"); voile.className = "voile-m"; voile.onclick = () => fermerMenu(true);
   pop = document.createElement("div"); pop.className = "menu-pop " + k; pop.setAttribute("role", Array.isArray(contenu) ? "menu" : "dialog");
   if (Array.isArray(contenu)) {
-    const l = contenu.filter(Boolean); pop.innerHTML = l.map((x, i) => x === "-" ? "<hr>" : `<button role="${x.c === undefined ? "menuitem" : "menuitemradio"}"${x.c === undefined ? "" : ` aria-checked="${x.c}"`} data-i="${i}">${x.i ? ico(x.i) : ""}<span>${esc(x.t)}</span></button>`).join("");
+    const l = contenu.filter(Boolean); pop.innerHTML = l.map((x, i) => x === "-" ? "<hr>" : x.h ? `<h2 class="m-titre">${esc(x.h)}</h2>` : `<button role="${x.c === undefined ? "menuitem" : "menuitemradio"}"${x.c === undefined ? "" : ` aria-checked="${x.c}"`} data-i="${i}">${x.i ? ico(x.i) : ""}<span>${esc(x.t)}</span>${x.e ? `<em>${esc(x.e)}</em>` : ""}</button>`).join("");
     pop.onclick = e => { const b = e.target.closest("[data-i]"); if (b) { fermerMenu(true); l[b.dataset.i].f(); } };
   } else pop.innerHTML = contenu;
   document.body.append(voile, pop);
@@ -63,6 +63,8 @@ function poserLecteur() {
 
 // Flashs : une vidéo à la fois, on passe à la suivante en faisant défiler.
 let vitesseF = 1;
+// Le menu s'ouvre sous le doigt : tant qu'on n'a pas touché de nouveau l'écran, le relâchement ne choisit rien.
+function relache() { const k = new AbortController(), o = { capture: true, signal: k.signal }; document.addEventListener("click", e => { if (e.detail) { e.preventDefault(); e.stopPropagation(); } }, o); document.addEventListener("pointerdown", () => k.abort(), o); }
 function lancerFlashs() {
   const d = $(".defile"); if (!d) return; let ici = null, muet = M.e.muet, tst; const vues = new Set(), stop = new AbortController(), pages = $$(".f-page", d), calme = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const vid = s => s && $("video", s), rejouer = (s, c, h) => { const b = $(c, s); if (h) b.innerHTML = h; b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); };
@@ -70,7 +72,7 @@ function lancerFlashs() {
   const jouer = x => { x.muted = muet; x.volume = M.e.volume || 1; x.playbackRate = vitesseF; const p = x.play(); if (p) p.catch(e => { if (e.name === "NotAllowedError" && !muet) { muet = true; son(); jouer(x); } }); };
   const bascule = (x, sans) => { const p = x.paused; if (p) jouer(x); else x.pause(); if (!sans) rejouer(ici, ".bulle", ico(p ? "play" : "pause")); };
   const vers = s => { if (s) s.scrollIntoView({ behavior: calme ? "auto" : "smooth" }); }, pas = n => vers(pages[pages.indexOf(ici) + n]);
-  const reposer = s => { const x = vid(s); if (x) { x.pause(); x.currentTime = 0; } const f = $("iframe", s); if (f) f.remove(); };
+  const reposer = s => { s.classList.remove("vite", "verrou"); const x = vid(s); if (x) { x.pause(); x.currentTime = 0; } const f = $("iframe", s); if (f) f.remove(); };
   const boucler = () => { const x = vid(ici); if (x) x.loop = !M.e.flashAuto; };
   const sousTitres = () => { const x = vid(ici), v = ici && video(ici.dataset.f); if (!x) return; const p = $(".f-st", ici); if (!M.e.soustitres || !v.st) { p.textContent = ""; return; } if (!x.textTracks.length) { const u = URL.createObjectURL(new Blob([v.st], { type: "text/vtt" })), k = Object.assign(document.createElement("track"), { kind: "subtitles", src: u }); x.append(k); k.addEventListener("load", () => URL.revokeObjectURL(u), { once: true }); } const t = x.textTracks[0]; t.mode = "hidden"; t.oncuechange = () => { const c = t.activeCues && t.activeCues[0]; p.textContent = c && M.e.soustitres ? c.text.replace(/<[^>]+>/g, "") : ""; }; t.oncuechange(); };
   const activer = s => {
@@ -80,26 +82,44 @@ function lancerFlashs() {
     if (!vues.has(id)) { vues.add(id); M.vue(id); } route.id = id; document.title = v.titre + " | YouVista"; history.replaceState(history.state, "", "#/flash/" + id); adresse = location.hash; majTiroir(id);
   };
   const io = new IntersectionObserver(l => { const e = l.filter(e => e.isIntersecting).pop(); if (e) activer(e.target); }, { root: d, threshold: .6 }); pages.forEach(s => io.observe(s));
-  // Un appui : pause. Deux appuis : j'aime. Appui long : vitesse x2.
+  // Un Short YouTube reçoit ses ordres par message : seule la vitesse peut changer d'ici.
+  const vitesseYT = () => { const f = ici && $("iframe", ici); if (f && f.src.includes("youtube")) try { f.contentWindow.postMessage(JSON.stringify({ event: "command", func: "setPlaybackRate", args: [vitesseF] }), "https://www.youtube-nocookie.com"); } catch {} };
+  // Écran dégagé : plus rien que l'image, jusqu'au prochain appui.
+  const degager = o => { document.body.classList.toggle("degage", o); if (o) dire("Touchez l'écran pour tout réafficher"); };
+  addEventListener("keydown", e => { if (e.key === "Escape" && !pop && !boite.open) degager(false); }, { signal: stop.signal });
+  // Un appui : pause. Deux appuis : j'aime. Appui long : les options, ou la vitesse x2 sur les bords. En glissant vers le bas, x2 reste.
   const aimer = (s, e) => { if (Reseau.exige("aime")) return; const c = $(".f-coeur", s), r = $(".f-cadre", s).getBoundingClientRect(); c.style.left = e.clientX - r.left + "px"; c.style.top = e.clientY - r.top + "px"; rejouer(s, ".f-coeur"); if (M.e.avis[s.dataset.f] !== 1) { M.avis(s.dataset.f, 1); majAvis(s.dataset.f); $('[data-a="aime"]', s).classList.add("eclat"); } };
   for (const s of pages) {
-    const x = vid(s), cadre = $(".f-cadre", s); if (!cadre) continue; let un = null, fini = 0, long = false;
+    const x = vid(s), cadre = $(".f-cadre", s); if (!cadre) continue; let un = null, fini = 0, long = false, appui, dep = null;
     // Partout sur l'image : le deuxième appui met « j'aime » tout de suite, et les suivants relancent le cœur.
     cadre.onclick = e => {
-      if (long || e.target.closest("a,button,input,iframe,.f-lien .f-infos button")) return; const n = performance.now();
+      if (long || e.target.closest("a,button,input,iframe,.f-lien .f-infos button")) return; const n = performance.now(); if (s.classList.contains("verrou")) return normal();
       if (n - fini < 600) { fini = n; return aimer(s, e); } if (un) { clearTimeout(un); un = null; fini = n; return aimer(s, e); }
-      un = setTimeout(() => { un = null; if (x && ici === s) bascule(x); }, 280);
-    }; if (!x) continue; const t = $(".f-temps", s), bulle = $(".f-tps", s); let avantT = 0, somme = 0, appui, glisse = false;
+      un = setTimeout(() => { un = null; if (document.body.classList.contains("degage")) degager(false); else if (x && ici === s) bascule(x); }, 280);
+    };
+    const normal = () => { if (x) x.playbackRate = vitesseF; s.classList.remove("vite", "verrou"); }, options = () => { const b = $('[data-a="carte-menu"]', s); clearTimeout(un); un = null; menuCarte(b); relache(); };
+    const fin = () => { clearTimeout(appui); dep = null; if (long) { if (!s.classList.contains("verrou")) normal(); setTimeout(() => { long = false; }, 60); } };
+    cadre.addEventListener("pointerdown", e => {
+      if (e.button || !e.isPrimary || e.target.closest("a,button,input,iframe")) return; clearTimeout(appui); long = false; dep = [e.clientX, e.clientY]; const r = cadre.getBoundingClientRect(), k = (e.clientX - r.left) / r.width, bord = x && (k < .2 || k > .8);
+      appui = setTimeout(() => { if (ici !== s || pop) return; long = true; if (navigator.vibrate) navigator.vibrate(12); if (bord && !x.paused) { x.playbackRate = 2; $(".f-vite", s).textContent = "Vitesse x2"; s.classList.remove("verrou"); s.classList.add("vite"); } else options(); }, 450);
+    });
+    cadre.addEventListener("pointermove", e => {
+      if (!dep) return; const dx = e.clientX - dep[0], dy = e.clientY - dep[1]; if (!long) { if (Math.hypot(dx, dy) > 10) { clearTimeout(appui); dep = null; } return; }
+      if (dy > 50 && s.classList.contains("vite") && !s.classList.contains("verrou")) { s.classList.add("verrou"); $(".f-vite", s).textContent = "x2 verrouillé, touchez pour arrêter"; }
+    });
+    for (const n of ["pointerup", "pointercancel", "pointerleave"]) cadre.addEventListener(n, fin);
+    // Sans cela, relâcher le doigt compterait comme un appui et refermerait les options.
+    for (const n of ["touchmove", "touchend"]) cadre.addEventListener(n, e => { if (long && e.cancelable) e.preventDefault(); }, { passive: false });
+    cadre.oncontextmenu = e => { if (e.target.closest("a,input")) return; e.preventDefault(); if (e.pointerType !== "touch" && !long && !pop && ici === s) options(); };
+    if (!x) continue; suivreDebit(x, video(s.dataset.f)); const t = $(".f-temps", s), bulle = $(".f-tps", s); let avantT = 0, somme = 0, glisse = false;
     x.ontimeupdate = () => { const n = performance.now(); if (!x.paused) somme += Math.min(1, (n - avantT) / 1000); avantT = n; if (somme > 2) { M.temps(s.dataset.f, somme); somme = 0; } if (x.duration) t.max = x.duration; if (!glisse) t.value = x.currentTime; t.style.setProperty("--p", t.value / t.max * 100 + "%"); };
     x.onplay = x.onpause = () => { $(".f-lire", s).innerHTML = ico(x.paused ? "play" : "pause"); s.classList.toggle("en-pause", x.paused); }; x.onended = () => { if (M.e.flashAuto && !document.hidden && $(".tiroir").hidden && !boite.open && !pop) pas(1); else if (ici === s) { x.currentTime = 0; jouer(x); } }; x.onwaiting = () => s.classList.add("attend"); x.onplaying = () => s.classList.remove("attend");
-    const fin = () => { clearTimeout(appui); if (long) { x.playbackRate = vitesseF; s.classList.remove("vite"); setTimeout(() => { long = false; }, 60); } };
-    x.onpointerdown = e => { if (e.button) return; clearTimeout(appui); long = false; appui = setTimeout(() => { if (!x.paused) { long = true; x.playbackRate = 2; s.classList.add("vite"); } }, 480); }; x.onpointerup = x.onpointercancel = x.onpointerleave = fin; x.oncontextmenu = e => { if (long || e.pointerType === "touch") e.preventDefault(); };
     t.oninput = () => { glisse = true; x.currentTime = t.value; t.style.setProperty("--p", t.value / t.max * 100 + "%"); bulle.hidden = false; bulle.textContent = `${duree(+t.value)} / ${duree(+t.max)}`; }; t.onchange = () => { glisse = false; bulle.hidden = true; };
     $(".f-vol input", s).oninput = e => { const n = +e.target.value; muet = !n; if (n) M.regler("volume", n); M.regler("muet", muet); x.volume = n || 1; x.muted = muet; $(".f-son", s).innerHTML = ico(muet ? "muet" : "son"); };
   }
-  addEventListener("message", e => { if (e.origin !== "https://www.youtube-nocookie.com" || !M.e.flashAuto || !ici) return; const f = $("iframe", ici); if (!f || e.source !== f.contentWindow) return; try { const m = JSON.parse(e.data); if ((m.event === "onStateChange" ? m.info : (m.info || {}).playerState) === 0 && $(".tiroir").hidden) pas(1); } catch {} }, { signal: stop.signal });
+  addEventListener("message", e => { if (e.origin !== "https://www.youtube-nocookie.com" || !ici) return; const f = $("iframe", ici); if (!f || e.source !== f.contentWindow) return; try { const m = JSON.parse(e.data); if ((m.event === "onReady" || m.event === "initialDelivery") && vitesseF !== 1) vitesseYT(); if (M.e.flashAuto && (m.event === "onStateChange" ? m.info : (m.info || {}).playerState) === 0 && $(".tiroir").hidden) pas(1); } catch {} }, { signal: stop.signal });
   son(); d.focus({ preventScroll: true });
-  flashsActifs = { pas, boucler, sousTitres, debut: () => vers(pages[0]), vitesse(n) { vitesseF = n; const x = vid(ici); if (x) x.playbackRate = n; }, muet() { muet = !muet; M.regler("muet", muet); son(); const x = vid(ici); if (x) x.muted = muet; }, pause(sans) { const x = vid(ici); if (x) bascule(x, sans === true); }, aussi: () => vid(ici), fermer() { io.disconnect(); stop.abort(); clearTimeout(tst); $$("video", d).forEach(x => { x.onpause = x.ontimeupdate = x.onended = null; x.pause(); x.removeAttribute("src"); x.load(); }); } };
+  flashsActifs = { pas, boucler, sousTitres, debut: () => vers(pages[0]), vitesse(n) { vitesseF = n; const x = vid(ici); if (x) { x.playbackRate = n; ici.classList.remove("vite", "verrou"); } else vitesseYT(); dire(`Vitesse : ${motVitF(n).toLowerCase()}`); }, degager, qualite(q) { M.regler("qualite", q); for (const s of pages) { const x = vid(s), v = video(s.dataset.f); if (x && v) changerSrc(x, srcQ(v)); } dire("Qualité : " + motQ(video(ici.dataset.f), vid(ici))); }, muet() { muet = !muet; M.regler("muet", muet); son(); const x = vid(ici); if (x) x.muted = muet; }, pause(sans) { const x = vid(ici); if (x) bascule(x, sans === true); }, aussi: () => vid(ici), fermer() { io.disconnect(); stop.abort(); document.body.classList.remove("degage"); clearTimeout(tst); $$("video", d).forEach(x => { x.onpause = x.ontimeupdate = x.onended = null; x.pause(); x.removeAttribute("src"); x.load(); }); } };
 }
 // Panneau des Flashs : commentaires ou description.
 function ouvrirTiroir(mode, id) { const t = $(".tiroir"); if (!t.hidden && t.dataset.mode === mode) return fermerTiroir(); t.hidden = false; t.dataset.mode = mode; page.classList.add("avec-tiroir"); majTiroir(id); $(".t-x", t).focus({ focusVisible: false }); }
@@ -145,10 +165,21 @@ function majAvis(id) { const v = video(id); if (!v) return majPost(id); if (rout
 function tard(id) { const o = M.tard(id); dire(o ? "Ajoutée à la playlist \"À regarder plus tard\"" : "Supprimée de la playlist \"À regarder plus tard\"", o ? "Afficher" : "Annuler", () => { if (o) aller("#/l/tard"); else { M.tard(id); if (route.nom === "l") refaire(); } }); if (route.nom === "l" && route.id === "tard") refaire(); }
 
 function basculerStF() { M.regler("soustitres", !M.e.soustitres); flashsActifs.sousTitres(); dire(M.e.soustitres ? "Sous-titres activés" : "Sous-titres désactivés"); }
-const menuFlash = (b, v) => [innerWidth <= 700 && { i: "non", t: M.e.avis[v.id] === -1 ? "Retirer « Je n'aime pas »" : "Je n'aime pas", f: () => actions.aimepas({ dataset: { id: v.id } }) }, { i: "liste", t: "Description", f: () => ouvrirTiroir("desc", v.id) }, !v.embed && v.st && { i: "st", t: M.e.soustitres ? "Désactiver les sous-titres" : "Activer les sous-titres", f: basculerStF }, !v.embed && { i: "vitesse", t: `Vitesse de lecture : ${vitesseF === 1 ? "normale" : String(vitesseF).replace(".", ",")}`, f: () => ouvrirMenu(b, [.5, .75, 1, 1.25, 1.5, 2].map(n => ({ i: "coche", t: n === 1 ? "Normale" : String(n).replace(".", ","), c: n === vitesseF, f: () => flashsActifs.vitesse(n) }))) }, { i: "bas", t: M.e.flashAuto ? "Désactiver le défilement automatique" : "Activer le défilement automatique", f: () => { M.regler("flashAuto", !M.e.flashAuto); flashsActifs.boucler(); dire(M.e.flashAuto ? "Le Flash suivant se lancera tout seul" : "Chaque Flash se répète"); } }, "-"];
+const motVitF = n => n === 1 ? "Normale" : String(n).replace(".", ",") + "x";
+// Les options d'un Flash : par un appui long sur l'image, ou par les trois points.
+const menuFlash = (b, v) => {
+  const x = flashsActifs.aussi(), yt = v.embed && v.embed.includes("youtube"), q = choixQ(v);
+  return [
+    { i: "reglages", t: "Qualité", e: v.embed ? "Auto" : motQ(v, x), f: () => { if (v.embed) return dire("La qualité de ce Flash est réglée par le site d'où il vient"); if (!q) return dire(`Ce Flash n'existe que dans sa qualité d'origine${tailleDe(x) ? ", " + tailleDe(x) : ""}`); ouvrirMenu(b, [{ h: "Qualité" }, ...q.map(([t, n, c]) => ({ i: "coche", t: n ? t : `Auto (${autoQ()}p)`, c, f: () => flashsActifs.qualite(n) }))]); } },
+    (!v.embed || yt) && { i: "vitesse", t: "Vitesse de lecture", e: motVitF(vitesseF), f: () => ouvrirMenu(b, [{ h: "Vitesse de lecture" }, ...[.25, .5, .75, 1, 1.25, 1.5, 1.75, 2].map(n => ({ i: "coche", t: motVitF(n), c: n === vitesseF, f: () => flashsActifs.vitesse(n) }))]) },
+    !v.embed && { i: "st", t: "Sous-titres", e: !v.st ? "Aucun" : M.e.soustitres ? "Activés" : "Désactivés", f: () => v.st ? basculerStF() : dire("Ce Flash n'a pas de sous-titres") },
+    !v.embed && { i: "plein", t: "Écran dégagé", f: () => flashsActifs.degager(true) },
+    { i: "bas", t: "Défilement automatique", e: M.e.flashAuto ? "Activé" : "Désactivé", f: () => { M.regler("flashAuto", !M.e.flashAuto); flashsActifs.boucler(); dire(M.e.flashAuto ? "Le Flash suivant se lancera tout seul" : "Chaque Flash se répète"); } },
+    { i: "liste", t: "Description", f: () => ouvrirTiroir("desc", v.id) }, innerWidth <= 700 && { i: "non", t: M.e.avis[v.id] === -1 ? "Retirer « Je n'aime pas »" : "Je n'aime pas", f: () => actions.aimepas({ dataset: { id: v.id } }) }, "-"];
+};
 function menuCarte(b) {
   const id = b.dataset.id, v = video(id), ctx = b.dataset.ctx, l = ctx.startsWith("liste:") && prendreListe(ctx.slice(6)), c = b.closest("[data-carte]");
-  const cacher = (liste, val, mot) => { M.bascule(liste, val); if (!c || !["", undefined].includes(route.nom)) { dire(mot, "Annuler", () => { M.bascule(liste, val); }); return; } const t = document.createElement("div"); t.className = "retiree"; t.innerHTML = `<p>${mot}</p><button class="bleu-t">Annuler</button>`; t.lastChild.onclick = () => { M.bascule(liste, val); t.replaceWith(c); }; c.replaceWith(t); t.lastChild.focus(); };
+  const cacher = (liste, val, mot) => { M.bascule(liste, val); if (ctx === "flash" && flashsActifs) flashsActifs.pas(1); if (!c || !["", undefined].includes(route.nom)) { dire(mot, "Annuler", () => { M.bascule(liste, val); }); return; } const t = document.createElement("div"); t.className = "retiree"; t.innerHTML = `<p>${mot}</p><button class="bleu-t">Annuler</button>`; t.lastChild.onclick = () => { M.bascule(liste, val); t.replaceWith(c); }; c.replaceWith(t); t.lastChild.focus(); };
   const deplacer = fin => { const p = M.liste(l.id), a = p.v.filter(x => x !== id); fin ? a.push(id) : a.unshift(id); p.v = a; M.garder(); refaire(); };
   ouvrirMenu(b, [
     ...(ctx === "flash" ? menuFlash(b, v) : []), !v.flash && (file.includes(id) ? { i: "liste", t: "Retirer de la file d'attente", f: () => { file = file.filter(x => x !== id); majFile(); dire("Retirée de la file d'attente"); } } : { i: "liste", t: "Ajouter à la file d'attente", f: () => enFile(id) }), !v.flash && lecteur && lecteur.v.id !== id && { i: "suivant", t: "Lire juste après", f: () => enFile(id, true) }, { i: "tard", t: M.e.tard.includes(id) ? "Retirer de « À regarder plus tard »" : "Enregistrer dans « À regarder plus tard »", f: () => tard(id) }, { i: "garder", t: "Enregistrer dans une playlist", f: () => boiteGarder(id) }, { i: "partage", t: "Partager", f: () => partager(id) }, estMoi(v.chaine) && v.src && !v.embed && { i: "bas2", t: "Télécharger", f: () => { const a = Object.assign(document.createElement("a"), { href: v.src, download: v.titre.replace(/[\\/:*?"<>|]+/g, " ").trim() + ".mp4" }); a.click(); } },

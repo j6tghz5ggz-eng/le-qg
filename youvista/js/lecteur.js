@@ -7,7 +7,7 @@ function creerLecteur(v, o) {
     M.vue(v.id); return { v, el: L, lueur, embed: true, options: o, temps: () => 0, aller() {}, mini() {}, fermer() { L.remove(); lueur.remove(); } };
   }
   L.innerHTML = `
-  <video src="${esc(v.src)}"${v.img ? ` poster="${esc(v.img)}"` : ""} playsinline preload="auto"${v.filtre ? ` style="filter:${v.filtre}"` : ""}></video>
+  <video src="${esc(srcQ(v))}"${v.img ? ` poster="${esc(v.img)}"` : ""} playsinline preload="auto"${v.filtre ? ` style="filter:${v.filtre}"` : ""}></video>
   <button class="gros" data-l="lire" aria-label="Lire">${ico("play")}</button>
   <div class="rond-attente" aria-hidden="true"></div><div class="bulle" aria-hidden="true"></div><div class="etiquette" aria-hidden="true"></div>
   <div class="saut" aria-hidden="true"></div><button class="activer" data-l="muet" hidden>${ico("muet")}Appuyez pour activer le son</button>
@@ -70,7 +70,7 @@ function creerLecteur(v, o) {
   const ligne = (a, i, t, val, coche) => `<button data-l="${a}" role="${coche === undefined ? "menuitem" : "menuitemcheckbox"}"${coche === undefined ? "" : ` aria-checked="${coche}"`}>${ico(i)}<span>${t}</span>${coche === undefined ? `<em>${val || ""}</em>${val ? ico("droite") : ""}` : "<i></i>"}</button>`;
   const panneau = (html, x) => { regl.innerHTML = html; regl.hidden = false; regl.classList.toggle("libre", !!x); regl.style.cssText = x ? `left:${Math.max(0, Math.min(x[0], L.clientWidth - 300))}px;top:${Math.max(0, Math.min(x[1], L.clientHeight - regl.offsetHeight))}px` : ""; montrer(); const b = $("button", regl); if (b) b.focus({ focusVisible: false }); };
   const fermerRegl = () => { if (!regl.hidden) { regl.hidden = true; montrer(); } };
-  const pagePrinc = () => panneau(ligne("r-lueur", "lueur", "Lueur d'ambiance", "", M.e.lueur) + ligne("r-boucle", "boucle", "Lecture en boucle", "", vid.loop) + ligne("r-veille", "tard", "Minuteur de veille", veille ? "Activé" : "Désactivé") + ligne("r-vit", "vitesse", "Vitesse de lecture", motVit(vitesse)));
+  const pagePrinc = () => panneau(ligne("r-lueur", "lueur", "Lueur d'ambiance", "", M.e.lueur) + ligne("r-boucle", "boucle", "Lecture en boucle", "", vid.loop) + ligne("r-veille", "tard", "Minuteur de veille", veille ? "Activé" : "Désactivé") + ligne("r-vit", "vitesse", "Vitesse de lecture", motVit(vitesse)) + ligne("r-qual", "reglages", "Qualité", motQ(v, vid)));
   const sous = (titre, l) => panneau(`<button class="retour" data-l="r-retour">${ico("gauche")}<span>${titre}</span></button>${l.map(([t, a, x, c]) => `<button data-l="${a}" data-x="${x}" role="menuitemradio" aria-checked="${c}">${ico("coche")}<span>${t}</span></button>`).join("")}`);
   const majStats = () => { const f = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : {}, b = vid.buffered; q(".stats").innerHTML = `<button data-l="stats" aria-label="Fermer les statistiques">${ico("croix")}</button><dl>${[["ID de la vidéo", v.id], ["Fenêtre", `${L.clientWidth}×${L.clientHeight}`], ["Résolution", `${vid.videoWidth}×${vid.videoHeight}`], ["Images perdues", `${f.droppedVideoFrames || 0} sur ${f.totalVideoFrames || 0}`], ["Volume", Math.round(vid.volume * 100) + " %"], ["Vitesse", vitesse + "x"], ["Mémoire tampon", (b.length ? Math.max(0, b.end(b.length - 1) - vid.currentTime) : 0).toFixed(1).replace(".", ",") + " s"]].map(([a, c]) => `<dt>${a}</dt><dd>${esc(c)}</dd>`).join("")}</dl>`; };
   const actions = {
@@ -83,6 +83,7 @@ function creerLecteur(v, o) {
     "r-lueur"() { M.regler("lueur", !M.e.lueur); lueur.hidden = !M.e.lueur; eclairer(); pagePrinc(); },
     "r-boucle"() { vid.loop = !vid.loop; if (regl.classList.contains("libre")) fermerRegl(); else pagePrinc(); },
     "r-vit"() { sous("Vitesse de lecture", VIT.map(x => [motVit(x), "vit", x, x === vitesse])); }, vit(b) { reglerVit(+b.dataset.x); fermerRegl(); },
+    "r-qual"() { sous("Qualité", (choixQ(v) || [[motQ(v, vid), 0, true]]).map(([t, x, c]) => [t, "qual", x, c])); }, qual(b) { if (choixQ(v)) { M.regler("qualite", +b.dataset.x); changerSrc(vid, srcQ(v)); rejouer(".etiquette", motQ(v, vid)); } fermerRegl(); },
     "r-veille"() { sous("Minuteur de veille", [["Désactivé", 0], ["10 minutes", 10], ["20 minutes", 20], ["30 minutes", 30], ["45 minutes", 45], ["60 minutes", 60]].map(([t, x]) => [t, "veille", x, x === (veille ? veille.x : 0)])); },
     veille(b) { const x = +b.dataset.x; if (veille) clearTimeout(veille.t); veille = x ? { x, t: setTimeout(() => { vid.pause(); veille = null; dire("Le minuteur de veille a mis la vidéo en pause"); }, x * 6e4) } : null; fermerRegl(); dire(x ? `La vidéo s'arrêtera dans ${x} minutes` : "Minuteur de veille désactivé"); },
     url() { fermerRegl(); copier(lien()); }, urlt() { fermerRegl(); copier(lien(vid.currentTime)); },
@@ -90,7 +91,7 @@ function creerLecteur(v, o) {
     retenter() { q(".panne").hidden = true; vid.load(); jouer(); }, revoir() { annuler(); vid.currentTime = 0; jouer(); }, rester: annuler,
   };
 
-  vid.volume = M.e.volume; vid.muted = M.e.muet; lueur.hidden = !M.e.lueur; majSon(); majLire(); majTemps(); majAuto(); majSt();
+  suivreDebit(vid, v); vid.volume = M.e.volume; vid.muted = M.e.muet; lueur.hidden = !M.e.lueur; majSon(); majLire(); majTemps(); majAuto(); majSt();
   if (chapitres.length > 1) temps.style.setProperty("--marques", chapitres.filter(c => c.t).map(c => { const p = c.t / (v.duree || 1) * 100; return `linear-gradient(90deg,transparent calc(${p}% - 2px),#000 calc(${p}% - 2px),#000 calc(${p}% + 1px),transparent calc(${p}% + 1px))`; }).join(","));
   on(L, "click", e => { const b = e.target.closest("[data-l]"); if (b) { e.stopPropagation(); actions[b.dataset.l](b); } else if (!e.target.closest(".reglages")) fermerRegl(); });
   on(document, "pointerdown", e => { if (!e.target.closest(".reglages,.b-regl")) { const o = !regl.hidden; fermerRegl(); if (o && e.target === vid) tape = -1; } });

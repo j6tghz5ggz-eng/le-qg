@@ -1,7 +1,7 @@
 // Tout ce que YouVista retient. Pour l'instant c'est gardé sur l'appareil ; l'étape 4 le reliera aux comptes.
 const Memoire = (() => {
   const CLE = SIMU ? "youvista-simulation" : "youvista";
-  const vide = { theme: "sombre", etroit: false, auto: true, volume: 1, muet: false, lueur: true, soustitres: false, flashAuto: false, apercus: true, avis: {}, abos: [], cloches: {}, histo: [], pauseHisto: false, cherches: [], tard: [], listes: [], com: {}, vuesN: {}, masquees: [], chainesMasquees: [], notifs: [], accueilli: false, profil: { nom: "Moi", texte: "", teinte: 270 }, avisCom: {}, revenus: {}, paliersVus: [], actif: "moi", sacs: {}, jours: {}, joursAbo: {}, patron: {}, posts: [], pauseMin: 0, coucher: "", signalements: [], vuLe: 0 };
+  const vide = { theme: "sombre", etroit: false, auto: true, volume: 1, muet: false, lueur: true, soustitres: false, flashAuto: false, qualite: 0, apercus: true, avis: {}, abos: [], cloches: {}, histo: [], pauseHisto: false, cherches: [], tard: [], listes: [], com: {}, vuesN: {}, masquees: [], chainesMasquees: [], notifs: [], accueilli: false, profil: { nom: "Moi", texte: "", teinte: 270 }, avisCom: {}, revenus: {}, paliersVus: [], actif: "moi", sacs: {}, jours: {}, joursAbo: {}, patron: {}, posts: [], pauseMin: 0, coucher: "", signalements: [], vuLe: 0 };
   // Ces données changent avec le compte sélectionné ; le reste est commun à l'appareil.
   const PERSO = ["avis", "abos", "cloches", "histo", "pauseHisto", "cherches", "tard", "listes", "masquees", "chainesMasquees", "notifs", "accueilli", "profil", "avisCom", "revenus", "paliersVus", "posts"];
   let e = structuredClone(vide);

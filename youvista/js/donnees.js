@@ -99,3 +99,23 @@ const VIDE_ = 'fill="var(--fond)" stroke="none"', TRAIT_ = 'stroke="var(--fond)"
 };
 for (const n of ["accueil", "flash", "aime", "club", "patron"]) PLEINES[n] = T[n].replace("/>", ' fill="currentColor"/>');
 const ico = (n, plein) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${plein && PLEINES[n] || T[n]}</svg>`;
+
+// Qualité : les vidéos du site existent en trois tailles. 0 veut dire « Auto ». Les autres vidéos n'ont que leur qualité d'origine.
+const QUALITES = [540, 360, 240], aQualites = v => /^videos\/[a-z]+\.mp4$/.test(v.src || "");
+let frein = 540;
+const autoQ = () => { const c = navigator.connection || {}, r = c.saveData || /2g/.test(c.effectiveType) ? 240 : c.effectiveType === "3g" ? 360 : 540; return Math.min(r, frein); };
+const qualiteDe = () => QUALITES.includes(M.e.qualite) ? M.e.qualite : autoQ();
+const srcQ = v => { const q = qualiteDe(); return aQualites(v) && q !== 540 ? v.src.replace("videos/", `videos/${q}/`) : v.src; };
+const tailleDe = x => x && x.videoWidth ? Math.min(x.videoWidth, x.videoHeight) + "p" : "";
+const motQ = (v, x) => aQualites(v) ? QUALITES.includes(M.e.qualite) ? M.e.qualite + "p" : `Auto (${qualiteDe()}p)` : `Originale${tailleDe(x) ? ` (${tailleDe(x)})` : ""}`;
+const choixQ = v => aQualites(v) ? [[`Auto`, 0, !QUALITES.includes(M.e.qualite)], ...QUALITES.map(q => [q + "p", q, q === M.e.qualite])] : null;
+// Change de fichier sans perdre l'endroit, la vitesse ni la lecture.
+function changerSrc(x, src) {
+  if (x.getAttribute("src") === src) return; const t = x.currentTime, joue = !x.paused, r = x.playbackRate; x.src = src;
+  x.addEventListener("loadedmetadata", () => { if (t) x.currentTime = t; x.playbackRate = r; }, { once: true }); if (joue) { const p = x.play(); if (p) p.catch(() => {}); }
+}
+// En « Auto », si la vidéo attend plus de 3 secondes, on passe à la taille en dessous.
+function suivreDebit(x, v) {
+  let t; const stop = () => clearTimeout(t), voir = () => { stop(); t = setTimeout(() => { if (x.paused || x.readyState > 2 || !x.isConnected || !aQualites(v) || QUALITES.includes(M.e.qualite)) return; const n = QUALITES.find(q => q < qualiteDe()); if (n) { frein = n; changerSrc(x, srcQ(v)); voir(); } }, 3000); };
+  x.addEventListener("waiting", voir); for (const e of ["playing", "pause", "emptied"]) x.addEventListener(e, stop);
+}
