@@ -27,7 +27,7 @@ const LIEN_SIMU = "?simulation#/", Simu = (() => {
     bulles: ["Bulles de couleur", "bullesdecouleur", "Art", ["lave", "kaleido"], 310, 1, "Regardez, respirez."],
     rythme: ["Rythme et rebond", "rythmeetrebond", "Musique", ["balles", "lave"], 88700, 1.4, "Chaque balle est une note."],
     tempo: ["Tempo doux", "tempodoux", "Musique", ["pluie", "balles", "feu"], 5600, 2, "Des sons pour travailler ou dormir."],
-  }, ANCIENNES = { large: [126000, 3], cosmos: [64000, 3.5], arcade: [38500, 2.5], formes: [21900, 3] };
+  }, ANCIENNES = { murmure: [87000, 4], large: [126000, 3], cosmos: [64000, 3.5], arcade: [38500, 2.5], formes: [21900, 3] };
   const TITRES = {
     mer: ["10 minutes de calme au bord de l'eau", "Le soleil se couche et tout ralentit", "Vagues du soir, sans musique", "La plage quand tout le monde est parti", "Respirez avec la mer"],
     aurore: ["Le ciel a changé de couleur cette nuit", "Aurores au-dessus des sapins", "Ce que l'on voit très au nord", "Une nuit entière sous les aurores"],

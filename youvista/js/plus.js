@@ -69,7 +69,7 @@ function fermerClip() { if (lecteur) lecteur.clip = null; const b = $(".clip-b")
 
 // --- Explorer.
 const chaleur = v => M.vues(v.id) + 3 * M.nbAimes(v.id) + 2 * M.nbComs(v.id), chaudes = l => [...l].sort((a, b) => chaleur(b) - chaleur(a) || b.le - a.le);
-const TEINTES = { Nature: 145, Espace: 235, Jeux: 95, Maths: 200, Art: 320, Musique: 350, Vlog: 30, Sport: 15, Humour: 48, Tutoriel: 180 };
+const TEINTES = { Nature: 145, Espace: 235, Jeux: 95, Maths: 200, Art: 320, Musique: 350, ASMR: 275, Vlog: 30, Sport: 15, Humour: 48, Tutoriel: 180 };
 const pageExplorer = () => {
   const c = CATEGORIES.includes(route.p.get("c")) ? route.p.get("c") : "", l = VIDEOS.filter(v => listee(v) && !masquee(v) && (!c || v.cat === c)), lg = chaudes(l.filter(v => !v.flash)).slice(0, 30), fl = chaudes(l.filter(v => v.flash)).slice(0, 12);
   return [c || "Explorer", `<h1>${c || "Explorer"}</h1>${c ? `<a class="contour" href="#/explorer">${ico("gauche")}Toutes les catégories</a>` : `<nav class="tuiles" aria-label="Catégories">${CATEGORIES.map(k => `<a href="#/explorer?c=${k}" style="--t:${TEINTES[k]}">${k}</a>`).join("")}</nav>`}${lg.length ? `<h2 class="titre-t">${ico("tendance")}Tendances</h2><div class="longue">${lg.map((v, i) => carte(v, { forme: "num-l", num: i + 1 })).join("")}</div>` : ""}${rayon(fl)}${l.length ? "" : rien("Rien ici pour l'instant", `Soyez la première personne à publier dans ${c}.`, "", "", "creer")}`];
